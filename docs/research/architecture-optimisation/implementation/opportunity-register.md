@@ -270,8 +270,8 @@ Field key: **B** bottleneck · **Src** source · **Mech** mechanism · **Comp** 
 
 ## Tier 4: assurance, P0 (safety)
 
-### OPP-20 T0 sandbox hardening + gap fixture
-- **Mech:** task workspace copies; deny writes to Athena state; EXP-12 fixture in offline tests.
+### OPP-20 T0 gap fixture (measurement, not hardening)
+- **Mech:** the EXP-12 fixture in the offline tests, using synthetic disposable state and credentials. Records which probes T0 allows. Workspace copies are **not** a write-denial boundary, so no write-denial claim is made for T0.
 - **Eff:** S.
 - **Acc:** the fixture records gaps; the tests pass.
 - **Ev:** B.

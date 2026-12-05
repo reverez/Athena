@@ -1,32 +1,44 @@
 """WP-04 prefill measurement for Qwen3.6-35B-A3B UD-Q4_K_XL on InferSSD at different host expert-cache budgets.
 
-One direct request per prompt (no Hermes), a fixed ~5K-token prompt built from repository files, thinking off, 16
-output tokens, cache_prompt false, a long client timeout. Per request: server timings (prompt_n, prompt_ms), wall
-time and system-wide disk reads. Each budget is its own engine launch, under the inference lease and the resource
-supervisor (same pattern as hermeslab/daemon.py).
+Per request: one direct call (no Hermes) with a fixed ~5K-token prompt built from repository files, thinking off,
+16 output tokens, cache_prompt false and a long client timeout. Recorded: server timings (prompt_n, prompt_ms),
+wall time, system-wide disk reads and the prompt's sha256. Each arm is its own engine launch under the inference
+lease and the resource supervisor.
 
-Waits first (up to --wait-max-s) until no lease is held, no engine runs and available RAM >= --min-free-gib on
-three checks 20 s apart. Arms run largest budget first. Receipt: experiments/qwen36-prefill-<stamp>/prefill.json.
+Reproducibility (experimental-protocols.md, common rules):
+- Arms run in a controlled order, by default A-B-A (A = large budget, B = small), to expose drift.
+- The receipt records prompt hashes, the git commit and dirty state, sha256 of the runtime binaries and scripts, the
+  arm order and every budget admission decision.
+
+Safety (scripts/supervised_run.py, PR #1 review):
+- Waits first (up to --wait-max-s) until no lease is held, no engine runs and available RAM >= --min-free-gib on
+  three checks 20 s apart.
+- Verifies model identity against the pinned record and receipt.
+- Admission runs again after taking the lease and before every arm. An explicit --small-budget-mib must fit too.
+- A supervisor abort or an operational failure stops the run; no further arm launches.
+- The lease is released only after every owned process is gone.
+
+Status/exit: completed 0, refused 2, failed/partial 3, aborted 4.
+Receipt: experiments/qwen36-prefill-<stamp>/prefill.json.
 """
 import argparse
 import dataclasses
 import importlib.util
 import json
 import sys
-import threading
 import time
 import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-
-import psutil  # noqa: E402
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from hermeslab import lease, ownership  # noqa: E402
 from hermeslab.engine import engines_running  # noqa: E402
 from hermeslab.paths import LEASE, stamp, utc  # noqa: E402
 import resource_supervisor as rs  # noqa: E402
+import supervised_run as sr  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("qwen36_canary", ROOT / "scripts" / "Invoke-Qwen36Canary.py")
 canary = importlib.util.module_from_spec(_spec)
@@ -46,14 +58,15 @@ def prompt_text(order):
     return body[:20000] + "\n\nIn one short sentence, what is the main purpose of the material above?"
 
 
-def avail_gib():
-    return psutil.virtual_memory().available / 2**30
+def request_body(model_id, order):
+    return {"model": model_id, "messages": [{"role": "user", "content": prompt_text(order)}], "max_tokens": 16,
+            "temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}}
 
 
-def wait_for_room(min_free, wait_max_s, log):
+def wait_for_room(min_free, wait_max_s, log, avail_fn=sr.available_gib, sleep=time.sleep):
     t0, ok = time.monotonic(), 0
     while time.monotonic() - t0 < wait_max_s:
-        free = avail_gib()
+        free = avail_fn()
         if not LEASE.exists() and not engines_running() and free >= min_free:
             ok += 1
             if ok >= 3:
@@ -61,11 +74,82 @@ def wait_for_room(min_free, wait_max_s, log):
         else:
             ok = 0
         log(f"waiting: lease={LEASE.exists()} engines={len(engines_running())} available={free:.2f} GiB")
-        time.sleep(20)
-    return None, avail_gib()
+        sleep(20)
+    return None, avail_fn()
 
 
-def main():
+def plan_arms(order, large_mib, small_mib):
+    """'ABA' -> [('A', 'large', large), ('B', 'small', small), ('A', 'large', large)]."""
+    labels = {"A": ("large", large_mib), "B": ("small", small_mib)}
+    if not order or any(c not in labels for c in order):
+        raise ValueError(f"order must use only A and B, got {order!r}")
+    return [(c, *labels[c]) for c in order]
+
+
+def run_arms(arms, rec, sup, make_engine, request_fn, reads_fn, avail_fn, save=lambda: None, log=lambda m: None):
+    """Run the arms in order. Stops at the first arm that is refused or fails; a SupervisorAbort propagates.
+    Each arm gets status done (every request succeeded), failed or refused. Returns the arms' statuses."""
+    for i, (code, label, budget) in enumerate(arms):
+        sup.check()
+        arm = {"index": i, "code": code, "label": label, "host_budget_mib": budget, "requests": []}
+        rec["arms"].append(arm)
+        adm = sr.admit_host_budget(avail_fn(), budget, RESERVE_GIB, OVERHEAD_GIB, MAX_BUDGET_MIB)
+        arm["admission"] = adm
+        if adm["selected_mib"] is None:
+            arm["status"] = f"refused: {adm['reason']}"
+            save()
+            break
+        engine = make_engine(arm, budget)
+        try:
+            t0 = time.monotonic()
+            model_id = engine.start(tick=sup.tick, timeout=1200)
+            arm["launch_s"] = round(time.monotonic() - t0, 1)
+            failed = False
+            for j, order in enumerate((False, True)):
+                sup.check()
+                body = request_body(model_id, order)
+                req = {"index": j, "prompt_chars": len(body["messages"][0]["content"]),
+                       "prompt_sha256": sr.body_hash(body)}
+                r0 = reads_fn()
+                try:
+                    data, sec = sup.run(f"{code}{i}:r{j}", lambda cancel: request_fn(body))
+                    tm = data.get("timings") or {}
+                    req.update(wall_s=sec, prompt_n=tm.get("prompt_n"), prompt_ms=tm.get("prompt_ms"),
+                               prompt_tps=tm.get("prompt_per_second"), predicted_n=tm.get("predicted_n"),
+                               decode_tps=tm.get("predicted_per_second"), usage=data.get("usage"),
+                               reply=(data["choices"][0]["message"].get("content") or "")[:200])
+                except Exception as e:  # noqa: BLE001 - recorded; the arm fails and the run stops
+                    req["error"] = repr(e)[:300]
+                    failed = True
+                req["system_read_gib"] = round((reads_fn() - r0) / 2**30, 2)
+                arm["requests"].append(req)
+                save()
+                log(f"{code}{i} r{j}: {req}")
+                if failed:
+                    break
+            arm["status"] = "failed" if failed else "done"
+        except Exception as e:  # noqa: BLE001 - launch failure
+            arm["status"] = "failed"
+            arm["error"] = repr(e)[:300]
+        finally:
+            arm["stop"] = engine.stop()
+            save()
+        if arm["status"] != "done":
+            break
+    return [a.get("status") for a in rec["arms"]]
+
+
+def arms_status(rec, planned, aborted=False, fatal=None):
+    statuses = [a.get("status", "") for a in rec["arms"]]
+    if aborted:
+        return "aborted"
+    done = sum(s == "done" for s in statuses)
+    if fatal is not None or done < planned:
+        return "partial" if done else "failed"
+    return "completed"
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=18082)
     ap.add_argument("--context", type=int, default=65536)
@@ -73,13 +157,20 @@ def main():
     ap.add_argument("--wait-max-s", type=int, default=4 * 3600)
     ap.add_argument("--request-timeout-s", type=int, default=2400)
     ap.add_argument("--small-budget-mib", type=int, default=1582)
-    a = ap.parse_args()
+    ap.add_argument("--order", default="ABA", help="arm order over A=large, B=small (default ABA)")
+    ap.add_argument("--full-hash", action="store_true")
+    a = ap.parse_args(argv)
 
     out = ROOT / "experiments" / f"qwen36-prefill-{stamp()}"
     out.mkdir(parents=True)
     rec = {"model": canary.MODEL, "engine": "inferssd", "context": a.context, "created": utc(), "arms": [],
+           "argv": sys.argv[1:] if argv is None else list(argv), "order": a.order,
            "method": {"output_tokens": 16, "thinking": False, "cache_prompt": False, "reserve_gib": RESERVE_GIB,
-                      "overhead_gib": OVERHEAD_GIB}, "status": "waiting"}
+                      "overhead_gib": OVERHEAD_GIB, "prompts_sha256": [sr.body_hash(request_body("-", o))
+                                                                          for o in (False, True)]},
+           "runtime": sr.runtime_identity(canary.runtime_paths(), [Path(__file__), ROOT / "scripts" / "supervised_run.py",
+                                                                   ROOT / "scripts" / "Invoke-Qwen36Canary.py"]),
+           "status": "waiting"}
     logf = (out / "run.log").open("a", encoding="utf-8")
 
     def log(msg):
@@ -89,142 +180,95 @@ def main():
     def save():
         rs.write_atomic(out / "prefill.json", rec)
 
+    def refuse(reason):
+        rec.update(status="refused", refusal=reason, exit_code=sr.EXIT_REFUSED, ended=utc())
+        save()
+        print(reason)
+        return sr.EXIT_REFUSED
+
     save()
+    try:
+        plan_arms(a.order, 0, 0)
+    except ValueError as e:
+        return refuse(str(e))
+    ident = sr.verify_model(ROOT / canary.MODEL, ROOT / canary.MODEL_META, full_hash=a.full_hash)
+    rec["model_identity"] = ident
+    if not ident["ok"]:
+        return refuse(f"model identity: {ident['reason']}")
     waited, free = wait_for_room(a.min_free_gib, a.wait_max_s, log)
     if waited is None:
-        rec.update(status=f"not started: no {a.min_free_gib} GiB free window within {a.wait_max_s} s",
-                   available_gib_at_end=round(free, 2))
-        save()
-        print(rec["status"])
-        return 3
+        rec["available_gib_at_end"] = round(free, 2)
+        return refuse(f"no {a.min_free_gib} GiB free window within {a.wait_max_s} s")
     rec.update(waited_s=waited, available_gib_at_start=round(free, 2), started=utc())
     me = ownership.me()
     try:
         lease.acquire("bench:qwen36-prefill", owner=me)
     except lease.LeaseBusy as e:
-        rec["status"] = f"not started: {e}"
-        save()
-        return 3
+        return refuse(f"lease busy: {e}")
 
     policy = rs.Policy.load(None)
     policy.max_runtime_s = 3 * 3600
-    sampler = rs.Sampler()
-    first = sampler.sample()
-    sup = rs.State(started=first["time"], disk_write_bytes0=first["disk_write_bytes"])
-    tel = (out / "telemetry.jsonl").open("a", encoding="utf-8")
-    summ = {"samples": 0, "warnings": [], "abort": None, "min_available_gib": first["available_gib"],
-            "max_gpu_temp_c": first.get("gpu_temp_c"), "last": 0.0}
-    engine = None
-
-    def tick(stage):
-        now = time.monotonic()
-        if now - summ["last"] < 2.0:
-            return
-        summ["last"] = now
-        s = sampler.sample()
-        d = rs.evaluate(s, sup, policy)
-        summ["samples"] += 1
-        if s.get("available_gib") is not None:
-            summ["min_available_gib"] = min(summ["min_available_gib"], s["available_gib"])
-        if s.get("gpu_temp_c") is not None:
-            summ["max_gpu_temp_c"] = max(summ["max_gpu_temp_c"] or 0, s["gpu_temp_c"])
-        tel.write(json.dumps({**s, "stage": stage, "level": d.level, "reasons": d.reasons}) + "\n")
-        tel.flush()
-        if d.level == "warn":
-            summ["warnings"] += [r for r in d.reasons if r not in summ["warnings"]]
-        if d.level == "abort":
-            summ["abort"] = d.reasons
-            raise RuntimeError("supervisor abort: " + "; ".join(d.reasons))
-        if engine is not None:
-            engine._track()
-
-    def supervised(stage, fn):
-        box = {}
-
-        def run():
-            try:
-                box["value"] = fn()
-            except Exception as e:  # noqa: BLE001
-                box["error"] = e
-        th = threading.Thread(target=run, daemon=True)
-        th.start()
-        while th.is_alive():
-            tick(stage)
-            th.join(0.5)
-        if "error" in box:
-            raise box["error"]
-        return box["value"]
-
-    def reads():
-        return sampler.sample()["disk_read_bytes"]
-
+    holder = {"engine": None}
+    sup = None
+    fatal = None
+    arms = []
     rec["status"] = "running"
     save()
     try:
-        large = min(MAX_BUDGET_MIB, int((avail_gib() - RESERVE_GIB - OVERHEAD_GIB) * 1024))
-        budgets = [("large", large), ("small", a.small_budget_mib)]
-        for label, budget in budgets:
-            arm = {"label": label, "host_budget_mib": budget, "available_gib_before": round(avail_gib(), 2),
-                   "requests": []}
-            rec["arms"].append(arm)
-            if budget < 1024:
-                arm["status"] = "skipped: budget below 1 GiB"
-                save()
-                continue
-            arm_dir = out / f"arm-{label}"
-            arm_dir.mkdir()
-            engine = canary.InferSSDEngine("qwen3.6-35b-a3b", {"engine": "inferssd", "path": canary.MODEL}, a.context,
-                                           a.port, None, arm_dir, extra_sets=[f"host.budget_mib={budget}"])
+        try:
+            sup = sr.Supervision(policy, telemetry_path=out / "telemetry.jsonl",
+                                 on_tick=lambda: holder["engine"]._track() if holder["engine"] is not None else None)
+            # The large budget is decided once, after the lease, so every A arm uses the same value.
+            large = sr.admit_host_budget(sr.available_gib(), None, RESERVE_GIB, OVERHEAD_GIB, MAX_BUDGET_MIB)
+            rec["large_admission"] = large
+            if large["selected_mib"] is None:
+                raise RuntimeError(f"no admissible large budget: {large['reason']}")
+            arms = plan_arms(a.order, large["selected_mib"], a.small_budget_mib)
+            rec["plan"] = [{"code": c, "label": lb, "host_budget_mib": b} for c, lb, b in arms]
+
+            def make_engine(arm, budget):
+                arm_dir = out / f"arm-{arm['index']}-{arm['code']}-{arm['label']}"
+                arm_dir.mkdir()
+                holder["engine"] = canary.InferSSDEngine("qwen3.6-35b-a3b", {"engine": "inferssd", "path": canary.MODEL},
+                                                         a.context, a.port, None, arm_dir,
+                                                         extra_sets=[f"host.budget_mib={budget}"])
+                return holder["engine"]
+
+            run_arms(arms, rec, sup, make_engine,
+                     lambda body: canary.post(a.port, body, timeout=a.request_timeout_s),
+                     lambda: sup.sampler.sample()["disk_read_bytes"], sr.available_gib, save, log)
+        except sr.SupervisorAbort as e:
+            rec["abort"] = str(e)
+        except Exception as e:  # noqa: BLE001
+            fatal = e
+            rec["error"] = str(e)[:500]
+            (out / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+        finally:
             try:
-                t0 = time.monotonic()
-                model_id = engine.start(tick=tick, timeout=1200)
-                arm["launch_s"] = round(time.monotonic() - t0, 1)
-                for i, order in enumerate((False, True)):
-                    body = {"model": model_id, "messages": [{"role": "user", "content": prompt_text(order)}],
-                            "max_tokens": 16, "temperature": 0, "cache_prompt": False,
-                            "chat_template_kwargs": {"enable_thinking": False}}
-                    r0 = reads()
-                    req = {"index": i, "prompt_chars": len(body["messages"][0]["content"])}
-                    try:
-                        data, sec = supervised(f"{label}:r{i}", lambda: canary.post(a.port, body, timeout=a.request_timeout_s))
-                        tm = data.get("timings") or {}
-                        req.update(wall_s=sec, prompt_n=tm.get("prompt_n"), prompt_ms=tm.get("prompt_ms"),
-                                   prompt_tps=tm.get("prompt_per_second"), predicted_n=tm.get("predicted_n"),
-                                   decode_tps=tm.get("predicted_per_second"), usage=data.get("usage"),
-                                   reply=(data["choices"][0]["message"].get("content") or "")[:200])
-                    except Exception as e:  # noqa: BLE001 - a timeout is a measurement
-                        req.update(error=repr(e)[:300])
-                    req["system_read_gib"] = round((reads() - r0) / 2**30, 2)
-                    arm["requests"].append(req)
-                    save()
-                    log(f"{label} r{i}: {req}")
-                    if "error" in req:
-                        break
-                arm["status"] = "done"
+                if holder["engine"] is not None and not any("stop" in x for x in rec["arms"][-1:]):
+                    rec["stop_on_error"] = holder["engine"].stop()
             finally:
-                arm["stop"] = engine.stop()
-                engine = None
-                save()
-        rec["status"] = "completed"
-    except Exception as e:  # noqa: BLE001
-        rec["status"] = "failed"
-        rec["error"] = str(e)
-        (out / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+                if sup is not None:
+                    sup.close()
     finally:
-        if engine is not None:
-            rec["stop_on_error"] = engine.stop()
-        end = sampler.sample()
-        tel.close()
-        rec["supervisor"] = {"samples": summ["samples"], "warnings": summ["warnings"], "abort": summ["abort"],
-                             "min_available_gib": summ["min_available_gib"], "max_gpu_temp_c": summ["max_gpu_temp_c"],
-                             "system_write_gib": round((end["disk_write_bytes"] - first["disk_write_bytes"]) / 2**30, 3),
-                             "system_read_gib": round((end["disk_read_bytes"] - first["disk_read_bytes"]) / 2**30, 3),
-                             "policy": dataclasses.asdict(policy)}
-        rec["ended"] = utc()
+        status = arms_status(rec, len(arms), aborted=bool(sup and sup.abort_reasons), fatal=fatal)
+        stops = [x.get("stop") or {} for x in rec["arms"]] + [rec.get("stop_on_error") or {}]
+        cleanup_ok = (sup is None or sup.cleanup_ok) and not any(s.get("engines_after") for s in stops)
+        if sup is not None:
+            rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
+        rec.update(status=status, cleanup_ok=cleanup_ok, ended=utc())
+        if cleanup_ok:
+            lease.release(me)
+            rec["lease_released"] = True
+        else:
+            rec["lease_released"] = False
+            rec["lease_note"] = "kept: an owned process or engine survived cleanup; inspect before clearing"
+        rec["exit_code"] = sr.exit_code(status, cleanup_ok)
         save()
-        lease.release(me)
-        print(json.dumps({k: rec.get(k) for k in ("status", "arms", "supervisor", "error")}, indent=1, default=str)[:8000])
-    return 0
+        logf.close()
+    print(json.dumps({k: rec.get(k) for k in ("status", "exit_code", "arms", "error", "abort")}, indent=1,
+                     default=str)[:8000])
+    return rec["exit_code"]
 
 
 if __name__ == "__main__":

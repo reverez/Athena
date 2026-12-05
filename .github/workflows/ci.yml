@@ -57,6 +57,9 @@ jobs:
       - name: Restricted interpreter
         run: python -B scripts/Test-RestrictedStatements.py
 
+      - name: Supervised experiment safety (abort, cancellation, admission, identity)
+        run: python -B scripts/Test-SupervisedRun.py
+
       - name: Benchmark fixture validity
         run: python -B scripts/Test-MultiFileTask.py --task all
 

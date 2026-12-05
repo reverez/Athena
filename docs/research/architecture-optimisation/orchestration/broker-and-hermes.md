@@ -96,7 +96,7 @@ checkpoints: {enabled: true}
 kanban: {dispatch_in_gateway: false}
 ```
 
-Plus: strip cloud keys from the environment on **every** launch path (already done for one-shot; extend it to interactive `agent`), and run an **egress assertion** in the canary (zero non-loopback connections from the Hermes process tree during a session).
+Plus: strip cloud keys from the environment on **every** launch path (already done for one-shot; extend it to interactive `agent`), and run an **egress assertion** in the canary (zero non-loopback connections from the Hermes process tree during a session). The assertion is **evidence from a test run, not enforcement**: it detects a fallback path but cannot prevent one. Prevention needs sandbox tier T2/T3 ([R11](../assurance/windows-sandboxing.md)).
 
 **Useful Hermes features to adopt rather than rebuild:**
 - `delegation.worktree_isolation` (CAID-style subtasks, WP-08).

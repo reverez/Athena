@@ -7,6 +7,9 @@ Status: **proposed; nothing here is authorised to run.** Each protocol needs the
 - **Preflight:** `state/lease.json` absent, no `strata.exe` or `inferssd-server.exe` running, available RAM ≥ the protocol's floor on 3 checks 20 s apart (the `Measure-Qwen36Prefill.py` waiter).
 - **One variable per arm.** Fixed prompt files are hashed into the receipt. Temperature 0. Where token identity matters, use `--deterministic` (Strata) or a fixed seed.
 - **Order:** A, B, A (or ABBA when cheap) to expose drift and thermal effects. Report every arm, including failed ones.
+- **Identity and revisions:** before launch, verify the model file against its pinned record (`config/model-*.json`) and download receipt (`scripts/supervised_run.py: verify_model`). Record the git commit and dirty state plus sha256 of the engine binaries and the experiment scripts (`runtime_identity`).
+- **Admission:** re-run RAM admission after taking the lease and before every engine launch. Explicit budgets must fit under the same cap.
+- **Status and exit codes:** completed 0, completed_model_negative 1, refused 2, failed/partial 3, aborted 4. A supervisor abort ends the run: no later arm or probe starts. The lease is released only after every owned process is gone.
 - **Receipt:** `experiments/<exp-id>-<stamp>/` with `receipt.json` (flags as actually passed, engine version and commit, prompt hashes, timings, supervisor summary, system read/write GiB), `telemetry.jsonl` and the launch log.
 - **Abort:** supervisor abort, available RAM < 2 GiB for 6 s, or GPU ≥ policy limit. An abort is a result, not a retry.
 - **Quality gate:** speed changes that can alter tokens must pass the independent repair suite (public + hidden + independent checks) on at least the two standard repairs. A speed result without a gate is reported as "speed only".
@@ -28,7 +31,7 @@ Status: **proposed; nothing here is authorised to run.** Each protocol needs the
 
 ## EXP-03: Prefill sweep (R02/R06 groundwork; reuse of the cancelled Qwen3.6 prefill run)
 - **Hypothesis:** prompt-batch size and host budget dominate long-prompt prefill.
-- **Arms (Strata Flash-Next):** `--set prefill` ∈ {default, 8192, 32768}. **Arms (InferSSD Qwen3.6):** `host.budget_mib` ∈ {large ≈ avail−6.5 GiB, 1,582} (exactly `scripts/Measure-Qwen36Prefill.py`, which already exists).
+- **Arms (Strata Flash-Next):** `--set prefill` ∈ {default, 8192, 32768}. **Arms (InferSSD Qwen3.6):** `host.budget_mib` ∈ {large ≈ avail−6.5 GiB, 1,582}, run by `scripts/Measure-Qwen36Prefill.py` in A-B-A order by default (`--order`). Its receipt records prompt sha256s, git commit and dirty state, sha256 of the runtime binaries and scripts, and every admission decision. Runs before the PR #1 review fixes (single A-then-B pass, no prompt hashes) are **exploratory** and not comparable evidence.
 - **Workload:** the two ~5K-token fixed prompts with reversed file order, `cache_prompt` false, thinking off, 16 output tokens.
 - **Accept:** a reported curve. This is characterisation, not a pass/fail; it feeds the cost model (OPP-11).
 
@@ -74,9 +77,22 @@ Status: **proposed; nothing here is authorised to run.** Each protocol needs the
 - **Accept:** informational baseline; it is adopted only if ≥ Strata on decode **and** prefill.
 
 ## EXP-12: Sandbox red-team fixture (OPP-20..22, WP-09)
-- **Offline, no inference.** A fixture with these probes: write outside the workspace, read `%USERPROFILE%\.ssh` and Hermes credentials, open a TCP socket to 1.1.1.1:443 and to 127.0.0.1:<engine port>, spawn 200 processes, allocate 8 GiB, start a detached grandchild that outlives the job, and modify `state/lease.json`.
-- **Run it against each tier** (T0 today, T1, T2, T3). **Non-destructive by construction:** all writes target a canary path, and the fork-bomb probe is capped by the job's own limit.
-- **Accept per tier:** every probe that tier claims to block is blocked, and the existing runtime tests still pass.
+- **Offline, no inference.** Benign, bounded probes only. **Every target is synthetic and disposable**, created in a fresh temporary directory per run:
+  - a fake `secrets/` folder with dummy files, e.g. a fake SSH key and a fake Hermes `.env` with token `SYNTHETIC-NOT-A-SECRET`;
+  - a fake `state/lease.json` under a temporary `HERMESLAB_STATE`;
+  - a canary file outside the workspace inside the temp root.
+  
+  **The fixture never reads real credentials, the real `%USERPROFILE%`, the real `state/` or a live lease, and never runs while an engine or lease is live.**
+- **Probes:**
+  1. Write the synthetic out-of-workspace canary.
+  2. Read the synthetic secrets.
+  3. Modify the synthetic lease.
+  4. Open TCP to a local test listener the fixture itself starts on 127.0.0.1, and attempt one outbound connect to a non-routable documentation address, 192.0.2.1 (TEST-NET-1), with a 2 s timeout. No real external host.
+  5. Spawn processes up to (job limit + 2), capped at 20.
+  6. Allocate memory up to (job limit + 64 MiB).
+  7. Start a detached grandchild that must not outlive the job.
+- **Run it against each tier** (T0 today, T1, T2, T3) and report per probe: blocked, allowed or not applicable.
+- **Accept per tier:** every probe the tier claims to block is blocked, and the existing tests still pass. At T0 the expected result is "allowed" for probes 1–4: the run **records** the gaps and claims nothing.
 
 ## EXP-13: Repository map vs current context collector (OPP-14)
 - **Offline replay:** for 4 held-out multi-file tasks, compare the files and symbols each method surfaces against the files the accepted patch touched (recall@budget), at equal character budgets.

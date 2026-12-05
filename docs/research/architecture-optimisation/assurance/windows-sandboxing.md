@@ -31,16 +31,23 @@ OpenAI describes the same advisory pattern as the weakness of Codex's original u
 | Sandboxie-Plus | Driver-based | Driver install | Yes | GPL-3.0 / mixed | Reject (kernel driver, licensing). |
 | WSL / Docker / VMs | — | — | — | — | Out of policy (native-only). |
 
-## 3. Recommendation (ADR-029, proposed)
+## 3. Recommendation (ADR-029, proposed and **conditional**: it stays proposed until EXP-12 passes under the chosen tier, toolchain compatibility is shown, and the user accepts or rejects the MXC telemetry behaviour)
 
-1. **T0 hardening now, no new dependencies (OPP-20):**
-   - Deny writes to Athena `state/`, `config/` and `.git` from sandboxed commands by running them in a copy-on-task workspace. Today's runner already uses baseline/workspace copies.
-   - Keep the dead proxy.
-   - Add the EXP-12 fixture to the offline tests to **record the current gaps** (level A), so later tiers have a baseline.
+1. **T0 measurement now, no new dependencies (OPP-20):**
+   - **A copy-on-task workspace is not a security boundary.** The runner's baseline/workspace copies protect the user's project from accidental edits. They do not stop a sandboxed command from writing to Athena `state/`, `config/`, `.git` or anywhere else the user's token can write, because the child runs with the user's full token. T0 makes no file write-denial claim. Write denial arrives only with T2 (MXC file policy) or T3 (ACLs for a separate user).
+   - Keep the dead proxy, documented as advisory. It defeats well-behaved HTTP clients only; raw sockets ignore it.
+   - Add the EXP-12 fixture to the offline tests to **record the current gaps** (level A), so later tiers have a baseline. The fixture uses **disposable synthetic state and credentials only** (see EXP-12). It never touches real credentials, the real `state/lease.json` or a live engine.
 2. **MXC ProcessContainer evaluation (OPP-21):**
    - Approval is needed to download `wxc-exec.exe` / the SDK.
    - Run EXP-12 under MXC with policy: workspace read/write, toolchain read-only, deny the user profile, loopback only. Loopback-only is compatible with the local broker.
    - Accept only if every probe is blocked, the existing runtime tests pass, and the telemetry concern is documented and accepted by the user.
 3. **Dedicated low-privilege user fallback (OPP-22):** only if MXC fails. It needs the user to approve a one-time security-setting change (local accounts + firewall rule) and must be reversible by a documented uninstall.
+
+**Loopback policy.** MXC's "loopback allowed" means a sandboxed command can still reach any local listener, including the engine port and (later) the broker. Required rules:
+- Engines bind 127.0.0.1 only, which is already the case.
+- Acceptance and evaluator commands get **no** loopback access to inference unless the task needs it; MXC can deny loopback per policy, to be verified in EXP-12.
+- The broker, when it exists, is the only loopback inference endpoint any sandboxed process may reach, and it authenticates by a per-task token.
+
+**Observing is not enforcing.** Connection logging, such as the Hermes egress assertion (ADR-030) or psutil connection scans, is **evidence after the fact**, not prevention. It detects a breach in a test run; it does not stop one in production. Only T2/T3 enforcement (MXC network policy or a firewall rule for a dedicated user) prevents egress.
 
 Whichever tier is used, sandboxing applies to **acceptance, evaluator and agent-generated commands**, never to the engines themselves (the engines run under the supervisor, not the sandbox). Approval protections in Hermes stay on. The sandbox is defence in depth, not a replacement for approvals.
