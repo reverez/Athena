@@ -1,0 +1,30 @@
+def covered_minutes(intervals):
+    """Return minutes covered by half-open intervals."""
+    if not intervals:
+        return 0
+
+    # Validate intervals and create a copy to avoid mutation
+    validated_intervals = []
+    for start, end in intervals:
+        if end < start:
+            raise ValueError("End time must be greater than or equal to start time.")
+        validated_intervals.append((start, end))
+
+    # Sort by start time
+    sorted_intervals = sorted(validated_intervals, key=lambda x: x[0])
+
+    merged = []
+    for start, end in sorted_intervals:
+        if not merged or start >= merged[-1][1]:
+            # New interval or no overlap/touch
+            merged.append((start, end))
+        else:
+            # Overlap or touching, merge by extending the end
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+
+    # Calculate total length of merged intervals
+    total_covered = 0
+    for start, end in merged:
+        total_covered += end - start
+
+    return total_covered

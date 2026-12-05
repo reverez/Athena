@@ -1,0 +1,20 @@
+def rolling_max(values, k):
+    if k <= 0:
+        raise ValueError("k must be greater than 0")
+
+    # Convert iterator to list to handle length and multiple passes
+    if not hasattr(values, '__iter__') or isinstance(values, type(iter([]))):
+        values = list(values)
+
+    n = len(values)
+
+    if k > n:
+        return []
+    if k == 1:
+        return list(values)
+
+    result = []
+    for i in range(n - k + 1):
+        window = values[i:i+k]
+        result.append(max(window))
+    return result

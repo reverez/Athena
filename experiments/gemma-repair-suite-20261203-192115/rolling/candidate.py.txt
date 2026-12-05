@@ -1,0 +1,18 @@
+def rolling_max(values, k):
+    if k <= 0:
+        raise ValueError("k must be greater than 0")
+
+    # Convert iterator to list to handle length and multiple passes and ensure non-mutation
+    values_list = list(values)
+    n = len(values_list)
+
+    if k > n:
+        return []
+    if k == 1:
+        return list(values_list)
+
+    result = []
+    for i in range(n - k + 1):
+        window = values_list[i:i+k]
+        result.append(max(window))
+    return result

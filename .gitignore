@@ -75,6 +75,9 @@ experiments/**
 !experiments/**/routing-summary.json
 !experiments/**/routing-attempt-*.json
 !experiments/**/independent-score*.json
+# reviewed candidates replayed by scripts/Test-RepairRoutingState.py
+!experiments/gemma-repair-suite-20261203-191935/*/candidate.py.txt
+!experiments/gemma-repair-suite-20261203-192115/*/candidate.py.txt
 # raw system diagnostics (process lists etc.)
 experiments/ram-audit-*.json
 # never re-include anything inside an agent home or workspace copy

@@ -1,0 +1,43 @@
+import collections
+
+def topological_order(graph):
+    if not graph:
+        return []
+
+    all_tasks = set(graph.keys())
+    for prereqs in graph.values():
+        for prereq in prereqs:
+            if prereq not in all_tasks:
+                raise ValueError(f"Missing prerequisite: {prereq}")
+
+    in_degree = {task: 0 for task in all_tasks}
+    adj = {task: [] for task in all_tasks}
+
+    for task, prerequisites in graph.items():
+        for prereq in prerequisites:
+            # prereq -> task (prereq must come before task)
+            adj[prereq].append(task)
+            in_degree[task] += 1
+
+    queue = sorted([task for task in all_tasks if in_degree[task] == 0])
+    result = []
+
+    while queue:
+        # Choose the lexicographically smallest available task
+        current_task = queue.pop(0)
+        result.append(current_task)
+
+        # Process neighbors
+        neighbors_to_update = sorted(adj[current_task])
+        for neighbor in neighbors_to_update:
+            in_degree[neighbor] -= 1
+            if in_degree[neighbor] == 0:
+                queue.append(neighbor)
+        
+        # Re-sort the queue to maintain the lexicographically smallest property for the next step
+        queue.sort()
+
+    if len(result) != len(all_tasks):
+        raise ValueError("Cycle detected")
+
+    return result
