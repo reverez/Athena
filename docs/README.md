@@ -31,4 +31,4 @@ New developer: charter -> status -> operations -> roadmap. Performance researche
 
 ## Strategic architecture workstream (proposed, 2026-12-05)
 
-[Strategy](strategy/README.md) — vision, target architecture, workflows, evaluation strategy and prioritized backlog. [Integrations](integrations/README.md) — Hermes capability audit, ecosystem atlas and feasibility matrix. Proposals only: they do not change runtime, the manifest or accepted ADRs.
+[Strategy](strategy/README.md) — vision, target architecture, workflows, evaluation strategy and prioritized backlog. [Integrations](integrations/README.md) — Hermes capability audit, ecosystem atlas and feasibility matrix. Proposals only: they do not change runtime, the manifest or accepted ADRs. [Architecture optimisation research](research/architecture-optimisation/README.md) — installed-engine capability audit, SSD/expert caching, speculation and context reuse, broker and Hermes boundary, repository context, Windows sandboxing, opportunity register, protocols and roadmap (2026-12-05).

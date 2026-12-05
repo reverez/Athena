@@ -64,3 +64,8 @@ Which bottleneck dominates: CPU pool synchronization, GPU compute, PCIe, physica
 ## Model ecosystem research extension — 2026-12-03
 
 See [reviewed model ecosystem registry](model-ecosystem/candidates.md), [evidence reconciliation](model-ecosystem/reconciliation.md) and [model selection plan](model-ecosystem/experiment-plan.md). LFM3-1.7B controller and Qwen3.6-35B-A3B intermediate reasoning are P0 research leads; MiMo 9B, Gemma 26B and LFM2.5-8B are challengers. Publisher evidence is not local validation. Keep existing Gemma and Flash-Next controls.
+
+
+## Architecture optimisation research — 2026-12-05
+
+See [architecture optimisation research](research/architecture-optimisation/README.md) for the source-level pass over R01–R12 (installed Strata/InferSSD capabilities, expert caching and trace replay, speculation on offloaded MoE, prefix/state reuse, broker, Hermes, repository context, Windows sandboxing). Its [academic atlas](research/architecture-optimisation/academic-atlas.md) extends the literature map above.
