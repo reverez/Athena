@@ -1,0 +1,42 @@
+{
+  "sample_count": 8,
+  "start": "2026-12-03T19:45:01.4893555+00:00",
+  "end": "2026-12-03T19:45:21.2968228+00:00",
+  "physical_read_mib_s": {
+    "min": 145,
+    "median": 313.0,
+    "max": 506.5,
+    "mean": 333.05
+  },
+  "physical_write_mib_s": {
+    "min": 0,
+    "median": 0.65,
+    "max": 27.9,
+    "mean": 4.7
+  },
+  "available_gib": {
+    "min": 3.17,
+    "median": 3.645,
+    "max": 3.86,
+    "mean": 3.55375
+  },
+  "page_inputs_per_s": {
+    "min": 60530,
+    "median": 97138.0,
+    "max": 136613,
+    "mean": 97719.375
+  },
+  "page_outputs_per_s": {
+    "min": 0,
+    "median": 489.0,
+    "max": 16549,
+    "mean": 3659.375
+  },
+  "engine_working_set_gib": {
+    "min": 12,
+    "median": 12.0,
+    "max": 12,
+    "mean": 12
+  },
+  "scope": "Brief system-wide formatted-counter sample, not whole-run totals or per-process SSD I/O; page input includes file-backed mappings and is not proof of pagefile usage."
+}

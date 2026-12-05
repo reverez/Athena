@@ -1,0 +1,63 @@
+﻿{
+    "configuration":  "host up to 10240 MiB; headroom 3072; VRAM reserve 512; 4K",
+    "timestamp":  "2026-12-03T17:53:02.2585344+00:00",
+    "model":  "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "results":  [
+                    {
+                        "answer":  "95",
+                        "finish_reason":  "stop",
+                        "prompt":  "What is 37 + 58? Reply only with the integer, no reasoning.",
+                        "timings":  {
+                                        "cache_n":  0,
+                                        "prompt_n":  31,
+                                        "prompt_ms":  18094.404,
+                                        "prompt_per_token_ms":  583.6904516129032,
+                                        "prompt_per_second":  1.7132368659393258,
+                                        "predicted_n":  3,
+                                        "predicted_ms":  3077.833,
+                                        "predicted_per_token_ms":  1025.9443333333334,
+                                        "predicted_per_second":  0.9747117533667355
+                                    },
+                        "usage":  {
+                                      "completion_tokens":  3,
+                                      "prompt_tokens":  31,
+                                      "total_tokens":  34,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  21.2118215
+                    },
+                    {
+                        "answer":  "95",
+                        "finish_reason":  "stop",
+                        "prompt":  "What is 37 + 58? Reply only with the integer, no reasoning.",
+                        "timings":  {
+                                        "cache_n":  0,
+                                        "prompt_n":  31,
+                                        "prompt_ms":  6098.702,
+                                        "prompt_per_token_ms":  196.73232258064516,
+                                        "prompt_per_second":  5.0830488192405525,
+                                        "predicted_n":  3,
+                                        "predicted_ms":  1177.766,
+                                        "predicted_per_token_ms":  392.5886666666667,
+                                        "predicted_per_second":  2.547195283273587
+                                    },
+                        "usage":  {
+                                      "completion_tokens":  3,
+                                      "prompt_tokens":  31,
+                                      "total_tokens":  34,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  7.2973886
+                    },
+                    {
+                        "prompt":  "Count from one to twenty in decimal integers separated by spaces. Output only the sequence.",
+                        "answer":  null,
+                        "seconds":  45.8585329,
+                        "error":  "HTTP connection closed; previous response erroneously reused by non-terminating PowerShell error. Invalid trial, no timing available."
+                    }
+                ]
+}

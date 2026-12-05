@@ -1,0 +1,17 @@
+# Normalise text in the repository; Windows scripts keep CRLF in the working tree.
+* text=auto
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.py text
+*.md text
+*.json text
+*.yml text
+*.yaml text
+
+# Binary artifacts never belong in Git (see .gitignore); mark them binary if one slips through review.
+*.gguf binary
+*.bin binary
+*.pack binary
+*.exe binary
+*.dll binary

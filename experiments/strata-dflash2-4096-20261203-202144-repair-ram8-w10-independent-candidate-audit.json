@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "candidate_sha256": "da7f08054a973f11886fcc578970cc83d4d9b7dc93b804a59d3120926f2fbac6",
+  "run": "strata-dflash2-4096-20261203-202144-repair-ram8-w10",
+  "scope": "independent review of intermediate snapshot, not final agent completion",
+  "seed": 182936,
+  "cases": 558,
+  "checks": 1116,
+  "passed_checks": 1116,
+  "elapsed_seconds": 0.005163199995877221,
+  "failures": []
+}

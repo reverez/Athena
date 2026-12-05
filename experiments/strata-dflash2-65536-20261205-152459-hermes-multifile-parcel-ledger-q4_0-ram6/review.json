@@ -1,0 +1,34 @@
+﻿{
+    "reviewed_utc":  "2026-12-05T15:32:00Z",
+    "reviewer":  "Claude Code (manual source review)",
+    "verdict":  "accepted",
+    "notes":  "Pure functions; imports only re and package-relative modules; no file, network, process or eval use. Matches TASK.md: units case-insensitive incl. lb/oz, whitespace/tab tolerant, comments and blanks skipped with original line numbers, negative/non-numeric/unknown-unit errors carry line N, rounding once per destination, generator input, no mutation. Regex additionally accepts exponent notation (harmless).",
+    "files":  [
+                  {
+                      "file":  "ledger/parse.py",
+                      "sha256":  "b2373099a632dd79f5a8f7dc6800cc83389b82772628c5deddaac2f84a1e2987"
+                  },
+                  {
+                      "file":  "ledger/report.py",
+                      "sha256":  "012beea45ba804b17998802ebc1e99512500e5a7ce01c939f10e971d02725e8d"
+                  },
+                  {
+                      "file":  "ledger/units.py",
+                      "sha256":  "cae588fd8331fd7fe028626505ed2003dc738480b4a3f11037afd7aa67f4ab2e"
+                  },
+                  {
+                      "file":  "ledger/__init__.py",
+                      "sha256":  "18573c80cfecd6a0b7e6ba1bff88bb215539af6e1926e18a9501a256fe84d8d1"
+                  }
+              ],
+    "supervisor_reconstructed_from_telemetry":  {
+                                                    "samples":  146,
+                                                    "levels":  "ok:146",
+                                                    "min_available_gib":  5.838,
+                                                    "max_gpu_temp_c":  73.81,
+                                                    "max_page_write_mib_s":  4.96,
+                                                    "system_write_gib":  0.157,
+                                                    "seconds":  339.2,
+                                                    "note":  "supervisor.json not written: cleanup raised AccessDenied on a reused PID before the receipt step (fixed; see journal)"
+                                                }
+}

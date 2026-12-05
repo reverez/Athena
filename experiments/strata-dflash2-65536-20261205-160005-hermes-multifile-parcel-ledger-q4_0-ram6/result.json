@@ -1,0 +1,66 @@
+{
+  "passed": false,
+  "task": "parcel-ledger",
+  "task_version": 1,
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "context": 65536,
+  "max_turns": 14,
+  "agent_seconds": 318.75,
+  "hermes_exit": 0,
+  "public_before_exit": 1,
+  "public_after_exit": 0,
+  "hidden_exit": 1,
+  "hidden_checks_passed": 11,
+  "hidden_checks_total": 13,
+  "changed_files": [
+    "ledger/parse.py",
+    "ledger/report.py",
+    "ledger/units.py"
+  ],
+  "changed_outside_editable": [],
+  "protected_unchanged": true,
+  "tool_calls": 4,
+  "tool_results": 4,
+  "calls": [
+    {
+      "id": "call_755b9495af144f0fb10038e3",
+      "call_id": "call_755b9495af144f0fb10038e3",
+      "response_item_id": "fc_755b9495af144f0fb10038e3",
+      "type": "function",
+      "function": {
+        "name": "terminal",
+        "arguments": "{\"command\":\"cd /c/Users/arnav/Documents/dev/Projects/Hermes-Lab/experiments/strata-dflash2-65536-20261205-160005-hermes-multifile-parcel-ledger-q4_0-ram6/fixture && echo \\\"=== TASK.md ===\\\" && cat TASK.md && for f in ledger/*; do echo \\\"=== $f ===\\\"; cat \\\"$f\\\"; done && echo \\\"=== test_ledger.py ===\\\" && cat test_ledger.py && echo \\\"=== TESTS ===\\\" && \\\"C:/Users/arnav/Documents/dev/Projects/Hermes-Lab/runtimes/strata-0.2.24/control/python/python.exe\\\" -B -m unittest -v 2>&1\",\"timeout\":120}"
+      }
+    },
+    {
+      "id": "call_834b5db5a71f4ebd88418bc9",
+      "call_id": "call_834b5db5a71f4ebd88418bc9",
+      "response_item_id": "fc_834b5db5a71f4ebd88418bc9",
+      "type": "function",
+      "function": {
+        "name": "terminal",
+        "arguments": "{\"command\":\"cd /c/Users/arnav/Documents/dev/Projects/Hermes-Lab/experiments/strata-dflash2-65536-20261205-160005-hermes-multifile-parcel-ledger-q4_0-ram6/fixture && cat > ledger/units.py <<'EOF'\\nGRAMS_PER_UNIT = {\\n    \\\"g\\\": 1.0,\\n    \\\"kg\\\": 1000.0,\\n    \\\"lb\\\": 453.59237,\\n    \\\"oz\\\": 28.349523125,\\n}\\n\\n\\ndef to_grams(value, unit):\\n    \\\"\\\"\\\"Convert a weight in the given unit to grams.\\n\\n    Units are case-insensitive; an unknown unit raises ValueError.\\n    \\\"\\\"\\\"\\n    key = unit.strip().lower()\\n    if key not in GRAMS_PER_UNIT:\\n        raise ValueError(\\\"unknown unit {!r}\\\".format(unit))\\n    return value * GRAMS_PER_UNIT[key]\\nEOF\\necho done units.py\",\"timeout\":60}"
+      }
+    },
+    {
+      "id": "call_582dea27c2484f27a5113e1c",
+      "call_id": "call_582dea27c2484f27a5113e1c",
+      "response_item_id": "fc_582dea27c2484f27a5113e1c",
+      "type": "function",
+      "function": {
+        "name": "terminal",
+        "arguments": "{\"command\":\"cd /c/Users/arnav/Documents/dev/Projects/Hermes-Lab/experiments/strata-dflash2-65536-20261205-160005-hermes-multifile-parcel-ledger-q4_0-ram6/fixture && cat > ledger/parse.py <<'EOF'\\nfrom collections import namedtuple\\n\\nfrom .units import to_grams\\n\\nParcel = namedtuple(\\\"Parcel\\\", \\\"dest grams\\\")\\n\\n\\ndef parse_line(line, line_number):\\n    \\\"\\\"\\\"Parse one manifest line such as 'OSL; 1.5 kg'.\\n\\n    Returns None for blank lines and comment lines (first non-space\\n    character is '#'). Malformed lines raise ValueError whose message\\n    contains 'line N' with the 1-based line number.\\n    \\\"\\\"\\\"\\n    stripped = line.strip()\\n    if not stripped or stripped.startswith(\\\"#\\\"):\\n        return None\\n\\n    if \\\";\\\" not in stripped:\\n        raise ValueError(\\\"line {}: missing ';' separator\\\".format(line_number))\\n\\n    dest, weight = stripped.split(\\\";\\\", 1)\\n    dest = dest.strip()\\n    if not dest:\\n        raise ValueError(\\\"line {}: missing destination\\\".format(line_number))\\n\\n    parts = weight.split()\\n    if len(parts) != 2:\\n        raise ValueError(\\n            \\\"line {}: expected 'WEIGHT UNIT' after ';'\\\".format(line_number))\\n\\n    number, unit = parts\\n    try:\\n        value = float(number)\\n    except ValueError:\\n        raise ValueError(\\n            \\\"line {}: non-numeric weight {!r}\\\".format(line_number, number))\\n    if value < 0:\\n        raise ValueError(\\\"line {}: negative weight\\\".format(line_number))\\n\\n    return Parcel(dest.upper(), to_grams(value, unit))\\n\\n\\ndef parse_lines(lines):\\n    for line_number, line in enumerate(lines, 1):\\n        parcel = parse_line(line, line_number)\\n        if parcel is not None:\\n            yield parcel\\nEOF\\necho done parse.py\",\"timeout\":60}"
+      }
+    },
+    {
+      "id": "call_907ede625080447ab92077bb",
+      "call_id": "call_907ede625080447ab92077bb",
+      "response_item_id": "fc_907ede625080447ab92077bb",
+      "type": "function",
+      "function": {
+        "name": "terminal",
+        "arguments": "{\"command\":\"cd /c/Users/arnav/Documents/dev/Projects/Hermes-Lab/experiments/strata-dflash2-65536-20261205-160005-hermes-multifile-parcel-ledger-q4_0-ram6/fixture && cat > ledger/report.py <<'EOF'\\nfrom .parse import parse_lines\\n\\n\\ndef totals_by_destination(lines):\\n    \\\"\\\"\\\"Total grams per destination.\\n\\n    Accepts any iterable of strings (including a generator) without\\n    modifying it. Values are summed as floats and rounded to the nearest\\n    integer once per destination after summing.\\n    \\\"\\\"\\\"\\n    totals = {}\\n    for parcel in parse_lines(lines):\\n        totals[parcel.dest] = totals.get(parcel.dest, 0.0) + parcel.grams\\n    return {dest: round(grams) for dest, grams in totals.items()}\\nEOF\\necho done report.py && \\\"C:/Users/arnav/Documents/dev/Projects/Hermes-Lab/runtimes/strata-0.2.24/control/python/python.exe\\\" -B -m unittest -v 2>&1\",\"timeout\":120}"
+      }
+    }
+  ]
+}

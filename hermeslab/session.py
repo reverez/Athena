@@ -1,0 +1,154 @@
+"""Client side of the session lifecycle: start, reuse, switch and stop the daemon-owned engine."""
+import json
+import subprocess
+import sys
+import time
+import urllib.request
+
+from . import lease, ownership, registry
+from .engine import engines_running, port_free
+from .paths import (DEFAULT_PORT, ROOT, SESSION, SESSION_ACTIVITY, SESSION_STOP, STATE, ensure_state, read_json,
+                    write_json, utc)
+
+
+def current():
+    """Session state, corrected if its daemon died without cleaning up."""
+    s = read_json(SESSION)
+    if not s:
+        return None
+    if s.get("status") in ("starting", "ready", "stopping") and not ownership.alive(s.get("daemon")):
+        s["status"] = "lost"
+    return s
+
+
+def ready():
+    s = current()
+    return s if s and s.get("status") == "ready" else None
+
+
+def touch():
+    SESSION_ACTIVITY.touch()
+
+
+def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minutes=20, max_hours=4,
+          wait=True, timeout=540, echo=print):
+    ensure_state()
+    model = registry.resolve(model)
+    registry.launchable(model)
+    s = current()
+    if s and s["status"] == "ready" and s["model"] == model and (context is None or s["context"] == context):
+        touch()
+        return s
+    if s and s["status"] in ("starting", "ready", "stopping"):
+        raise RuntimeError(f"a {s['model']} session is {s['status']}; stop it first (hermeslab stop)")
+    if s and s["status"] == "lost":
+        recover(echo=echo)
+    holder = lease.holder()
+    if holder:
+        raise RuntimeError(f"inference lease is held by {holder['purpose']} (pid {holder['owner']['pid']}); "
+                           "not overlapping inference")
+    if engines_running():
+        raise RuntimeError(f"an engine not owned by a Hermes-Lab session is running: {engines_running()}")
+    if not port_free(port):
+        raise RuntimeError(f"port {port} is busy")
+    cmd = [sys.executable, "-B", "-m", "hermeslab.daemon", "--model", model, "--port", str(port),
+           "--ram-budget-gib", str(ram_budget), "--idle-minutes", str(idle_minutes), "--max-hours", str(max_hours)]
+    if context:
+        cmd += ["--context", str(context)]
+    log = (STATE / "daemon.log").open("a", encoding="utf-8")
+    log.write(f"\n=== {utc()} {' '.join(cmd)}\n")
+    log.flush()
+    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    old = read_json(SESSION) or {}
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                            creationflags=flags, close_fds=True)
+    if not wait:
+        return {"status": "starting", "daemon_pid": proc.pid}
+    deadline = time.monotonic() + timeout
+    shown = None
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        s = read_json(SESSION) or {}
+        if s.get("daemon", {}).get("pid") != proc.pid:
+            if proc.poll() is not None:
+                raise RuntimeError(f"session daemon exited {proc.returncode}; see state/daemon.log")
+            continue
+        if s.get("status") != shown:
+            shown = s.get("status")
+            extra = f" (RAM budget {s['ram_budget_gib']} GiB)" if s.get("ram_budget_gib") else ""
+            echo(f"session {model}: {shown}{extra}")
+        if s.get("status") == "ready":
+            return s
+        if s.get("status") in ("failed", "stopped"):
+            raise RuntimeError(f"session failed: {s.get('reason')}")
+    raise TimeoutError("session did not become ready in time; it will stop itself, see state/daemon.log")
+
+
+def stop(timeout=90, echo=print):
+    s = current()
+    if not s or s["status"] in ("stopped", "failed"):
+        return s
+    if s["status"] == "lost":
+        return recover(echo=echo)
+    SESSION_STOP.touch()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        s = current()
+        if s["status"] in ("stopped", "failed", "lost"):
+            break
+    if s["status"] == "lost" or s["status"] not in ("stopped", "failed"):
+        return recover(echo=echo)
+    echo(f"session stopped ({s.get('reason')})")
+    return s
+
+
+def recover(echo=print):
+    """Clean up after a daemon that died: terminate only its recorded, still-matching processes."""
+    s = read_json(SESSION) or {}
+    report = {"recovered": utc()}
+    if ownership.alive(s.get("daemon")):
+        raise RuntimeError("session daemon is alive; use stop")
+    records = s.get("engine_processes") or []
+    report["cleanup"] = ownership.terminate_owned(records) if records else None
+    report["stale_lease"] = lease.clear_stale()
+    SESSION_STOP.unlink(missing_ok=True)
+    s.update(status="stopped", reason=(s.get("reason") or "") + " | recovered after daemon loss", recovery=report,
+             engine_processes=[])
+    write_json(SESSION, s)
+    echo(f"recovered lost session: {json.dumps(report)}")
+    return s
+
+
+def ensure(model, context=None, echo=print, **kw):
+    """Make sure `model` is the ready session, switching (stop then start) if another model is loaded."""
+    model = registry.resolve(model)
+    s = ready()
+    if s and s["model"] == model and (context is None or s["context"] == context):
+        touch()
+        return s
+    if s:
+        echo(f"switching session {s['model']} -> {model}")
+        stop(echo=echo)
+    return start(model, context=context, echo=echo, **kw)
+
+
+def chat(messages, max_tokens=1024, temperature=0.2, timeout=900, session=None):
+    """One chat completion against the ready session. Returns (text, usage, seconds)."""
+    s = session or ready()
+    if not s:
+        raise RuntimeError("no ready session (hermeslab start)")
+    touch()
+    body = json.dumps({"model": s["model_id"], "messages": messages, "max_tokens": max_tokens,
+                       "temperature": temperature, "stream": False}).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{s['port']}/v1/chat/completions", data=body,
+                                 headers={"Content-Type": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    t = time.monotonic()
+    with opener.open(req, timeout=timeout) as r:
+        data = json.load(r)
+    touch()
+    choice = data["choices"][0]
+    text = choice["message"].get("content") or ""
+    usage = dict(data.get("usage", {}), finish_reason=choice.get("finish_reason"))
+    return text, usage, time.monotonic() - t

@@ -1,0 +1,160 @@
+"""Durable task store: one directory per task, task.json replaced atomically, events appended."""
+import json
+import os
+import re
+import secrets
+import shutil
+from pathlib import Path
+
+from . import ownership
+from .paths import TASKS, ensure_state, read_json, stamp, utc, write_json
+
+TERMINAL = ("done", "failed", "cancelled")
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist",
+             "build", ".tox", ".idea", ".vs"}
+MAX_COPY_BYTES = 200 * 2**20
+MAX_FILE_BYTES = 5 * 2**20
+
+
+def task_dir(task_id):
+    if not re.fullmatch(r"t-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}", task_id):
+        raise SystemExit(f"invalid task id {task_id!r}")
+    d = TASKS / task_id
+    if not d.is_dir():
+        raise SystemExit(f"no such task {task_id}")
+    return d
+
+
+def load(task_id):
+    t = read_json(task_dir(task_id) / "task.json")
+    if t is None:
+        raise SystemExit(f"task {task_id} has no readable task.json")
+    return t
+
+
+def save(task):
+    task["updated"] = utc()
+    write_json(TASKS / task["id"] / "task.json", task)
+
+
+def event(task, step, name, detail=None):
+    line = {"utc": utc(), "task": task["id"], "step": step, "event": name, "detail": detail}
+    with (TASKS / task["id"] / "events.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps(line) + "\n")
+
+
+def events(task_id, tail=None):
+    path = task_dir(task_id) / "events.jsonl"
+    if not path.exists():
+        return []
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [json.loads(x) for x in (lines[-tail:] if tail else lines)]
+
+
+def all_tasks():
+    ensure_state()
+    out = []
+    for d in sorted(TASKS.iterdir()):
+        t = read_json(d / "task.json")
+        if t:
+            out.append(t)
+    return out
+
+
+def cancel_requested(task_id):
+    return (TASKS / task_id / "cancel").exists()
+
+
+def request_cancel(task_id):
+    (task_dir(task_id) / "cancel").write_text(utc(), encoding="utf-8")
+
+
+def copy_source(source: Path, dest: Path):
+    """Copy a source tree into the task workspace, skipping VCS/dependency dirs and large files."""
+    total, skipped = 0, []
+    for root, dirs, files in os.walk(source):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".hermeslab"))
+        rel = Path(root).relative_to(source)
+        for name in sorted(files):
+            src = Path(root) / name
+            try:
+                size = src.stat().st_size
+            except OSError:
+                continue
+            if size > MAX_FILE_BYTES:
+                skipped.append(str(rel / name))
+                continue
+            total += size
+            if total > MAX_COPY_BYTES:
+                raise RuntimeError(f"source larger than {MAX_COPY_BYTES // 2**20} MiB after filtering; "
+                                   "point the task at a smaller folder")
+            target = dest / rel / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target)
+    dest.mkdir(parents=True, exist_ok=True)
+    return {"bytes": total, "skipped_large": skipped}
+
+
+def create(objective, workflow, steps, mode="supervised", source=None, acceptance=None, criteria=None,
+           permissions=None):
+    ensure_state()
+    task_id = f"t-{stamp()}-{secrets.token_hex(2)}"
+    d = TASKS / task_id
+    d.mkdir(parents=True)
+    (d / "deliverables").mkdir()
+    workspace = d / "workspace"
+    copy = None
+    if source:
+        src = Path(source).resolve()
+        if not src.is_dir():
+            raise SystemExit(f"source folder not found: {src}")
+        if src == d or d in src.parents or src in d.parents:
+            raise SystemExit("source folder overlaps the task state directory")
+        copy = copy_source(src, workspace)
+    else:
+        workspace.mkdir()
+    task = {"schema": 1, "id": task_id, "created": utc(), "updated": utc(), "objective": objective,
+            "workflow": workflow, "mode": mode, "source": str(Path(source).resolve()) if source else None,
+            "workspace": str(workspace), "source_copy": copy, "acceptance": acceptance or [],
+            "criteria": criteria or [], "permissions": {"workspace_only": True, "apply_to_source": False,
+                                                       "network": False, "max_agent_turns": 14, "max_attempts": 2,
+                                                       **(permissions or {})},
+            "status": "queued", "runner": None, "steps": steps, "result": None, "error": None}
+    write_json(d / "task.json", task)
+    snapshot(task)
+    event(task, None, "created", {"workflow": workflow, "mode": mode, "source": task["source"]})
+    return task
+
+
+def snapshot(task):
+    """Record the starting workspace so deliver can produce an exact patch."""
+    ws = Path(task["workspace"])
+    base = TASKS / task["id"] / "baseline"
+    if base.exists():
+        return
+    shutil.copytree(ws, base, ignore=shutil.ignore_patterns("__pycache__"))
+
+
+def claim(task):
+    """Mark this process as the task's runner; refuse if another live runner holds it."""
+    if task.get("runner") and ownership.alive(task["runner"]) and task["runner"] != ownership.me():
+        raise RuntimeError(f"task {task['id']} is already being run by pid {task['runner']['pid']}")
+    task["runner"] = ownership.me()
+    save(task)
+
+
+def recover_all():
+    """Mark tasks whose runner died as interrupted; running steps go back to pending (attempts kept)."""
+    changed = []
+    for t in all_tasks():
+        if t["status"] == "running" and not ownership.alive(t.get("runner")):
+            for s in t["steps"]:
+                if s["status"] == "running":
+                    s["status"] = "pending"
+                    s.setdefault("notes", []).append(f"interrupted {utc()}")
+            t["status"] = "interrupted"
+            t["runner"] = None
+            save(t)
+            event(t, None, "interrupted", "runner process no longer alive; resumable")
+            changed.append(t["id"])
+    return changed

@@ -1,0 +1,126 @@
+﻿# Athena (Hermes-Lab) ignore policy. See docs/reproducibility.md for what stays local and why.
+# The repository holds original source, docs, benchmark definitions and small structured receipts.
+# It must never carry model weights, runtime binaries, live state, conversations or credentials.
+
+# --- original rules (kept) ---------------------------------------------------
+models/
+runtimes/
+logs/
+backups/
+*.partial
+*.tmp
+
+# --- local runtime state and isolated agent homes ----------------------------
+state/
+config/hermes-home/
+config/runtime-state/
+config/strata-state/
+**/hermes-home/
+**/conversation-spill/
+
+# --- model and binary artifacts, wherever they appear ------------------------
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+*.pack
+*.exe
+*.dll
+*.pyd
+*.so
+*.dylib
+*.lib
+*.cubin
+*.fatbin
+*.ptx
+*.dmp
+*.mdmp
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.whl
+
+# --- databases and transcripts (may contain private conversations) -----------
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.lock
+*.log
+*.jsonl
+
+# --- experiments: raw runs stay local; only structured receipts are tracked ---
+# Prompts, raw model responses, candidate code, logs, telemetry, fixture copies
+# and agent homes are excluded. Receipts below are small JSON summaries.
+experiments/**
+!experiments/**/
+!experiments/*.json
+!experiments/**/arm.json
+!experiments/**/disk-stages.json
+!experiments/**/result.json
+!experiments/**/repair-result.json
+!experiments/**/primary-result.json
+!experiments/**/primary-batch-result.json
+!experiments/**/suite-result.json
+!experiments/**/verified-suite.json
+!experiments/**/supervisor.json
+!experiments/**/review.json
+!experiments/**/summary.json
+!experiments/**/*-summary.json
+!experiments/**/batch-plan.json
+!experiments/**/routing-summary.json
+!experiments/**/routing-attempt-*.json
+!experiments/**/independent-score*.json
+# raw system diagnostics (process lists etc.)
+experiments/ram-audit-*.json
+# never re-include anything inside an agent home or workspace copy
+experiments/**/hermes-home/**
+experiments/**/fixture/**
+experiments/**/fixture-final/**
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# --- Node --------------------------------------------------------------------
+node_modules/
+
+# --- environment, credentials, local overrides -------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+secrets.*
+credentials*.json
+*.local.json
+*.local.yaml
+
+# --- editors and OS ----------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- agent tooling local state -----------------------------------------------
+.claude/settings.local.json
+.claude/worktrees/

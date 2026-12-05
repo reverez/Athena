@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "run": "strata-dflash2-65536-20261203-184250-hermes-q4_0",
+  "timestamp": "2026-12-03T19:11:53.112972+00:00",
+  "final_result_present": false,
+  "completed_model_requests": [
+    {
+      "call": 1,
+      "input": 3864,
+      "output": 91,
+      "seconds": 130.6,
+      "cached_input": null
+    },
+    {
+      "call": 2,
+      "input": 4167,
+      "output": 130,
+      "seconds": 78.6,
+      "cached_input": 3954
+    },
+    {
+      "call": 3,
+      "input": 4692,
+      "output": 422,
+      "seconds": 145.5,
+      "cached_input": 4296
+    },
+    {
+      "call": 4,
+      "input": 5479,
+      "output": 365,
+      "seconds": 501.0,
+      "cached_input": null
+    },
+    {
+      "call": 5,
+      "input": 5959,
+      "output": 409,
+      "seconds": 151.8,
+      "cached_input": 5843
+    },
+    {
+      "call": 6,
+      "input": 6465,
+      "output": 351,
+      "seconds": 130.6,
+      "cached_input": 6367
+    },
+    {
+      "call": 7,
+      "input": 6916,
+      "output": 555,
+      "seconds": 223.2,
+      "cached_input": 6815
+    }
+  ],
+  "completed_request_seconds_sum": 1361.3,
+  "output_tokens_sum": 2323,
+  "api_stall_error_events": 1,
+  "terminal_completed_events": 4,
+  "terminal_error_events": 3,
+  "blocked_command_events": 2,
+  "database_roles": {
+    "assistant": 7,
+    "tool": 7,
+    "user": 1
+  },
+  "tool_call_names": {
+    "terminal": 7
+  },
+  "aggregate_output_tokens_per_request_second": 1.706
+}

@@ -1,0 +1,14 @@
+{
+  "passed": false,
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "context": 16384,
+  "agent_seconds": 62.703,
+  "hermes_exit": 1,
+  "public_before_exit": 1,
+  "public_after_exit": 1,
+  "hidden_exit": 1,
+  "fixture_changed": false,
+  "public_tests_unchanged": true,
+  "tool_calls": [],
+  "tool_results": 0
+}

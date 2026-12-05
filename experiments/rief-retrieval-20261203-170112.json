@@ -1,0 +1,33 @@
+﻿{
+    "expected":  "R58564623",
+    "model":  "gemma-4-E4B_q4_0-it.gguf",
+    "passed":  true,
+    "timestamp":  "2026-12-03T17:01:12.8551157+00:00",
+    "finish_reason":  "stop",
+    "records":  2600,
+    "schema":  1,
+    "needleIndex":  2490,
+    "usage":  {
+                  "completion_tokens":  10,
+                  "prompt_tokens":  59852,
+                  "total_tokens":  59862,
+                  "prompt_tokens_details":  {
+                                                "cached_tokens":  0
+                                            }
+              },
+    "seconds":  24.1263339,
+    "seed":  4202,
+    "domain":  "long-context-retrieval",
+    "answer":  "R58564623",
+    "timings":  {
+                    "cache_n":  0,
+                    "prompt_n":  59852,
+                    "prompt_ms":  20124.384,
+                    "prompt_per_token_ms":  0.3362357815946,
+                    "prompt_per_second":  2974.103455787765,
+                    "predicted_n":  10,
+                    "predicted_ms":  168.697,
+                    "predicted_per_token_ms":  16.8697,
+                    "predicted_per_second":  59.27787690356082
+                }
+}

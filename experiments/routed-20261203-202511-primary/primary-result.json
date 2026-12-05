@@ -1,0 +1,44 @@
+{
+  "prior": "routed-20261203-202511-specialist",
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "task": "compose-1",
+  "language": "expression",
+  "specialist_seconds": 2.3589999999967404,
+  "stage": "accepted_benchmark",
+  "primary_seconds": 16.827999999994063,
+  "combined_request_seconds": 19.186999999990803,
+  "score": {
+    "task": "compose-1",
+    "sha256": "b716253a188ae649e67c47128d5f43986b1d61c1b964a55b918263d352660177",
+    "checks": 721,
+    "passed": 721,
+    "failed": 0,
+    "pass": true,
+    "failure_examples": []
+  },
+  "answer": "def transform(x):\n    return (8*x+7 if x < -3 else x*x-4)//6 if (8*x+7 if x < -3 else x*x-4)%6 == 0 else (8*x+7 if x < -3 else x*x-4)%7-6",
+  "usage": {
+    "prompt_tokens": 217,
+    "completion_tokens": 66,
+    "total_tokens": 283,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "timings": {
+    "cache_n": 0,
+    "prompt_n": 217,
+    "prompt_ms": 6807.3,
+    "prompt_per_token_ms": 31.37,
+    "prompt_per_second": 31.9,
+    "predicted_n": 66,
+    "predicted_ms": 9980.9,
+    "predicted_per_token_ms": 151.226,
+    "predicted_per_second": 6.6,
+    "draft_n": 58,
+    "draft_n_accepted": 51
+  }
+}

@@ -1,0 +1,64 @@
+# Portable checks only: no model downloads, no inference engines, no hardware diagnostics,
+# no local paths. Hardware-dependent tests run on the owner's machine (docs/git-workflow.md).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # matches the lab's embedded Strata control runtime
+
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check psutil
+
+      - name: Python syntax
+        shell: python
+        run: |
+          import ast, pathlib, sys
+          bad = []
+          for d in ("hermeslab", "scripts", "benchmarks"):
+              for p in pathlib.Path(d).rglob("*.py"):
+                  try:
+                      ast.parse(p.read_text(encoding="utf-8-sig"), filename=str(p))
+                  except SyntaxError as e:
+                      bad.append(f"{p}: {e}")
+          print("\n".join(bad) or "all Python files parse")
+          sys.exit(1 if bad else 0)
+
+      - name: Runtime tests (stub model, temporary state)
+        run: python -B scripts/Test-HermesLabRuntime.py
+
+      - name: Resource supervisor policy
+        run: python -B scripts/Test-ResourceSupervisor.py
+
+      - name: Process ownership
+        run: python -B scripts/Test-LauncherOwnership.py
+
+      - name: Repair routing state machine
+        run: python -B scripts/Test-RepairRoutingState.py
+
+      - name: Restricted interpreter
+        run: python -B scripts/Test-RestrictedStatements.py
+
+      - name: Benchmark fixture validity
+        run: python -B scripts/Test-MultiFileTask.py --task all
+
+      - name: Documentation links (advisory)
+        run: python -B scripts/Check-DocLinks.py --warn-only

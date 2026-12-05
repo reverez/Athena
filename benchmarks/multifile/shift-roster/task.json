@@ -1,0 +1,18 @@
+{
+  "id": "shift-roster",
+  "version": 1,
+  "created": "2026-12-05",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark",
+  "split": "held-out",
+  "kind": "new module",
+  "summary": "Add roster/conflicts.py (overlap and short-rest detection over absolute-minute shifts incl. overnight) and export it; existing modules are correct",
+  "package": "roster",
+  "public_test_file": "test_roster.py",
+  "editable": ["roster/conflicts.py", "roster/__init__.py", "roster/model.py", "roster/timeutil.py"],
+  "protected": ["test_roster.py", "TASK.md"],
+  "public_tests": "python -B -m unittest -v",
+  "hidden_checks": 12,
+  "files_needing_change": 2,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}

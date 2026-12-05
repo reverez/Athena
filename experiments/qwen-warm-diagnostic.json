@@ -1,0 +1,56 @@
+﻿{
+    "timestamp":  "2026-12-03T17:31:05.0283351+00:00",
+    "model":  "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "results":  [
+                    {
+                        "answer":  "95",
+                        "finish_reason":  "stop",
+                        "prompt":  "What is 37 + 58? Reply only with the integer, no reasoning.",
+                        "timings":  {
+                                        "cache_n":  0,
+                                        "prompt_n":  31,
+                                        "prompt_ms":  7229.967,
+                                        "prompt_per_token_ms":  233.22474193548385,
+                                        "prompt_per_second":  4.287709750265803,
+                                        "predicted_n":  3,
+                                        "predicted_ms":  1359.606,
+                                        "predicted_per_token_ms":  453.202,
+                                        "predicted_per_second":  2.2065215952268527
+                                    },
+                        "usage":  {
+                                      "completion_tokens":  3,
+                                      "prompt_tokens":  31,
+                                      "total_tokens":  34,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  8.7468518
+                    },
+                    {
+                        "answer":  "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+                        "finish_reason":  "stop",
+                        "prompt":  "Count from one to twenty in decimal integers separated by spaces. Output only the sequence.",
+                        "timings":  {
+                                        "cache_n":  0,
+                                        "prompt_n":  29,
+                                        "prompt_ms":  6067.079,
+                                        "prompt_per_token_ms":  209.20962068965517,
+                                        "prompt_per_second":  4.7798949049451975,
+                                        "predicted_n":  51,
+                                        "predicted_ms":  30640.283,
+                                        "predicted_per_token_ms":  600.789862745098,
+                                        "predicted_per_second":  1.6644754880364518
+                                    },
+                        "usage":  {
+                                      "completion_tokens":  51,
+                                      "prompt_tokens":  29,
+                                      "total_tokens":  80,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  36.7287788
+                    }
+                ]
+}

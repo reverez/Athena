@@ -1,0 +1,32 @@
+{
+  "model": "gemma-4-E4B_q4_0-it.gguf",
+  "results": [
+    {
+      "task": "rolling",
+      "model": "gemma-4-E4B_q4_0-it.gguf",
+      "state": "syntax-valid; review required",
+      "request_seconds": 6.0939999999973224,
+      "usage": {
+        "completion_tokens": 149,
+        "prompt_tokens": 1034,
+        "total_tokens": 1183,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1034,
+        "prompt_ms": 1370.913,
+        "prompt_per_token_ms": 1.3258346228239846,
+        "prompt_per_second": 754.2418811405246,
+        "predicted_n": 149,
+        "predicted_ms": 4686.289,
+        "predicted_per_token_ms": 31.451604026845636,
+        "predicted_per_second": 31.794880768130177
+      },
+      "finish_reason": "stop",
+      "sha256": "a59c8f3d8da41bf9968369730259f7db3d4dcb80dc75d89618f1bcf8f8328828"
+    }
+  ]
+}

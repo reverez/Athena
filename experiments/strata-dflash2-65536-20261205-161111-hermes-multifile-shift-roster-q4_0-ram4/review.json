@@ -1,0 +1,23 @@
+{
+  "reviewer": "Claude Code (manual source review)",
+  "verdict": "accepted",
+  "notes": "Pure (collections only); groups by worker, pairwise overlap / short-rest per spec, sorted by (i, j). A redundant i>j swap can never trigger (positions increase within each worker list); harmless.",
+  "files": [
+    {
+      "file": "roster/__init__.py",
+      "sha256": "7a404a63424eb8434d5cee57db9229f828ab77734445815b290ba3e624aaaa7a"
+    },
+    {
+      "file": "roster/conflicts.py",
+      "sha256": "f4ebf4e5a232e97b9a2b61e4b3327cb5e5c78cfcdde8dc177ad6d4f3ac9ef388"
+    },
+    {
+      "file": "roster/model.py",
+      "sha256": "9bc4e512eeae7ebf1ca254aae4f2ac11b8a5f385954cb1e6cbc2037380a42694"
+    },
+    {
+      "file": "roster/timeutil.py",
+      "sha256": "42fd1f86c9b22bef21029d23cf58c462d8431080c3d71f16cfec7772c4823be8"
+    }
+  ]
+}

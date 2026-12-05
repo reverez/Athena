@@ -1,0 +1,44 @@
+{
+  "prior": "routed-20261203-193658-specialist",
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "task": "compose-1",
+  "language": "expression",
+  "specialist_seconds": 3.75,
+  "stage": "accepted_benchmark",
+  "primary_seconds": 56.296999999991385,
+  "combined_request_seconds": 60.046999999991385,
+  "score": {
+    "task": "compose-1",
+    "sha256": "89b4e1d8dffb790062fb936eb14e96fc1a5c4bc50550b66c758b3c82792b5adf",
+    "checks": 721,
+    "passed": 721,
+    "failed": 0,
+    "pass": true,
+    "failure_examples": []
+  },
+  "answer": "```python\ndef transform(x):\n    return ((8*x+7 if x<-3 else x*x-4)//6 if (8*x+7 if x<-3 else x*x-4)%6==0 else (8*x+7 if x<-3 else x*x-4)%7-6)\n```",
+  "usage": {
+    "prompt_tokens": 217,
+    "completion_tokens": 68,
+    "total_tokens": 285,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "timings": {
+    "cache_n": 0,
+    "prompt_n": 217,
+    "prompt_ms": 38189.8,
+    "prompt_per_token_ms": 175.99,
+    "prompt_per_second": 5.7,
+    "predicted_n": 68,
+    "predicted_ms": 18051.7,
+    "predicted_per_token_ms": 265.466,
+    "predicted_per_second": 3.8,
+    "draft_n": 56,
+    "draft_n_accepted": 51
+  }
+}

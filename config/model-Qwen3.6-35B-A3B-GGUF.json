@@ -1,0 +1,18 @@
+{
+  "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+  "revision": "a483e9e6cbd595906af30beda3187c2663a1118c",
+  "license": "apache-2.0",
+  "pinned_by": "InferSSD 261203.454 app/catalog.py (UD-Q4_K_XL, architecture qwen35moe)",
+  "retrieved": "2026-12-05",
+  "source": "https://huggingface.co/api/models/unsloth/Qwen3.6-35B-A3B-GGUF/revision/a483e9e6cbd595906af30beda3187c2663a1118c?blobs=true",
+  "authorization": "User approved download of the InferSSD-pinned UD-Q4_K_XL file on 2026-12-05 (WP-04 trial). mmproj not authorised/needed.",
+  "files": [
+    {
+      "rfilename": "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+      "size": 22360456160,
+      "lfs": {
+        "sha256": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450"
+      }
+    }
+  ]
+}

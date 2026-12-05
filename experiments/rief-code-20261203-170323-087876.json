@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "domain": "restricted-python-synthesis",
+  "model": "gemma-4-E4B_q4_0-it.gguf",
+  "level": 2,
+  "seed": 7331,
+  "passed": 3,
+  "cases": 3,
+  "timestamp": "2026-12-03T17:03:23.087876+00:00",
+  "results": [
+    {
+      "case": 0,
+      "prompt": "Write Python code defining exactly one function transform(x) with exactly one return expression. Use only integer arithmetic, comparisons, modulo and conditional expressions. No imports, calls, assignments or explanations. Python modulo semantics apply. If x is less than 9, return 6 times x minus 6; otherwise return x modulo 5, plus 4.",
+      "answer": "def transform(x):\n    return 6 * x - 6 if x < 9 else x % 5 + 4",
+      "usage": {
+        "completion_tokens": 299,
+        "prompt_tokens": 87,
+        "total_tokens": 386,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 87,
+        "prompt_ms": 366.836,
+        "prompt_per_token_ms": 4.216505747126437,
+        "prompt_per_second": 237.16320099444982,
+        "predicted_n": 299,
+        "predicted_ms": 4910.099,
+        "predicted_per_token_ms": 16.421735785953178,
+        "predicted_per_second": 60.89490252640527
+      },
+      "hiddenTests": 76,
+      "correctTests": 76,
+      "passed": true,
+      "seconds": 37.278681399999186
+    },
+    {
+      "case": 1,
+      "prompt": "Write Python code defining exactly one function transform(x) with exactly one return expression. Use only integer arithmetic, comparisons, modulo and conditional expressions. No imports, calls, assignments or explanations. Python modulo semantics apply. If x is less than 3, return 2 times x minus 9; otherwise return x modulo 2, plus 5.",
+      "answer": "def transform(x):\n    return (2 * x - 9) if x < 3 else x % 2 + 5",
+      "usage": {
+        "completion_tokens": 307,
+        "prompt_tokens": 87,
+        "total_tokens": 394,
+        "prompt_tokens_details": {
+          "cached_tokens": 60
+        }
+      },
+      "timings": {
+        "cache_n": 60,
+        "prompt_n": 27,
+        "prompt_ms": 39.383,
+        "prompt_per_token_ms": 1.4586296296296297,
+        "prompt_per_second": 685.574994286875,
+        "predicted_n": 307,
+        "predicted_ms": 4804.928,
+        "predicted_per_token_ms": 15.651231270358306,
+        "predicted_per_second": 63.8927367902287
+      },
+      "hiddenTests": 76,
+      "correctTests": 76,
+      "passed": true,
+      "seconds": 4.990275000003749
+    },
+    {
+      "case": 2,
+      "prompt": "Write Python code defining exactly one function transform(x) with exactly one return expression. Use only integer arithmetic, comparisons, modulo and conditional expressions. No imports, calls, assignments or explanations. Python modulo semantics apply. If x is less than -3, return 3 times x minus 2; otherwise return x modulo 7, plus 9.",
+      "answer": "def transform(x):\n    return (3 * x - 2) if x < -3 else x % 7 + 9",
+      "usage": {
+        "completion_tokens": 295,
+        "prompt_tokens": 87,
+        "total_tokens": 382,
+        "prompt_tokens_details": {
+          "cached_tokens": 59
+        }
+      },
+      "timings": {
+        "cache_n": 59,
+        "prompt_n": 28,
+        "prompt_ms": 40.84,
+        "prompt_per_token_ms": 1.4585714285714286,
+        "prompt_per_second": 685.6023506366307,
+        "predicted_n": 295,
+        "predicted_ms": 4519.787,
+        "predicted_per_token_ms": 15.32131186440678,
+        "predicted_per_second": 65.2685624344687
+      },
+      "hiddenTests": 76,
+      "correctTests": 76,
+      "passed": true,
+      "seconds": 4.581733900005929
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+{
+  "run": "gemma-repair-suite-20261203-191935",
+  "task": "rolling",
+  "sha256": "2a427fcbfea66a5ac41809a46c5f3c0270cf02f332d62983075e286c2654e4ff",
+  "checks": 1135,
+  "passed": 755,
+  "failed": 380,
+  "pass": false,
+  "failure_examples": [
+    {
+      "index": 3,
+      "mode": "generator",
+      "input": [
+        [],
+        1
+      ],
+      "expected": [],
+      "actual": "TypeError",
+      "mutated": false
+    },
+    {
+      "index": 4,
+      "mode": "map",
+      "input": [
+        [],
+        1
+      ],
+      "expected": [],
+      "actual": "TypeError",
+      "mutated": false
+    },
+    {
+      "index": 8,
+      "mode": "generator",
+      "input": [
+        [
+          1,
+          3,
+          2,
+          5,
+          4
+        ],
+        3
+      ],
+      "expected": [
+        3,
+        5,
+        5
+      ],
+      "actual": "TypeError",
+      "mutated": false
+    },
+    {
+      "index": 9,
+      "mode": "map",
+      "input": [
+        [
+          1,
+          3,
+          2,
+          5,
+          4
+        ],
+        3
+      ],
+      "expected": [
+        3,
+        5,
+        5
+      ],
+      "actual": "TypeError",
+      "mutated": false
+    },
+    {
+      "index": 13,
+      "mode": "generator",
+      "input": [
+        [
+          -4,
+          -2,
+          -8
+        ],
+        2
+      ],
+      "expected": [
+        -2,
+        -2
+      ],
+      "actual": "TypeError",
+      "mutated": false
+    },
+    {
+      "index": 14,
+      "mode": "map",
+      "input": [
+        [
+          -4,
+          -2,
+          -8
+        ],
+        2
+      ],
+      "expected": [
+        -2,
+        -2
+      ],
+      "actual": "TypeError",
+      "mutated": false
+    },
+    {
+      "index": 28,
+      "mode": "generator",
+      "input": [
+        [
+          2,
+          2
+        ],
+        1
+      ],
+      "expected": [
+        2,
+        2
+      ],
+      "actual": "TypeError",
+      "mutated": false
+    },
+    {
+      "index": 29,
+      "mode": "map",
+      "input": [
+        [
+          2,
+          2
+        ],
+        1
+      ],
+      "expected": [
+        2,
+        2
+      ],
+      "actual": "TypeError",
+      "mutated": false
+    }
+  ]
+}

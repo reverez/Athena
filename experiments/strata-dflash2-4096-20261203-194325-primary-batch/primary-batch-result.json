@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "prior": "gemma-verified-suite-20261203-192924",
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "selected": [
+    "compose-1",
+    "compose-2"
+  ],
+  "deferred": [
+    "compose-3",
+    "compose-4",
+    "compose-5",
+    "compose-6"
+  ],
+  "results": [
+    {
+      "task": "compose-1",
+      "specialist_seconds": 4.296999999991385,
+      "stage": "accepted_benchmark",
+      "primary_seconds": 71.625,
+      "score": {
+        "task": "compose-1",
+        "sha256": "a21ead65a1b23868532233413f9c838c82e007d05b16332d569da4b6011aaf27",
+        "checks": 721,
+        "passed": 721,
+        "failed": 0,
+        "pass": true,
+        "failure_examples": []
+      },
+      "answer": "```python\ndef transform(x):\n    return ((8*x+7 if x < -3 else x*x-4)//6 if (8*x+7 if x < -3 else x*x-4) % 6 == 0 else (8*x+7 if x < -3 else x*x-4) % 7 - 6)\n```",
+      "usage": {
+        "prompt_tokens": 217,
+        "completion_tokens": 77,
+        "total_tokens": 294,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 217,
+        "prompt_ms": 39157.5,
+        "prompt_per_token_ms": 180.449,
+        "prompt_per_second": 5.5,
+        "predicted_n": 77,
+        "predicted_ms": 32427.4,
+        "predicted_per_token_ms": 421.135,
+        "predicted_per_second": 2.4,
+        "draft_n": 62,
+        "draft_n_accepted": 54
+      }
+    },
+    {
+      "task": "compose-2",
+      "specialist_seconds": 3.062999999994645,
+      "stage": "accepted_benchmark",
+      "primary_seconds": 84.6880000000092,
+      "score": {
+        "task": "compose-2",
+        "sha256": "206c610f1b0137d3e22531ce9f7c3f5794e314ea6bdf1e6fadfb9aef6bd09368",
+        "checks": 721,
+        "passed": 721,
+        "failed": 0,
+        "pass": true,
+        "failure_examples": []
+      },
+      "answer": "def transform(x):\n    return 3 * (x if x >= 0 else -x) - 9 if (x if x >= 0 else -x) % 6 == 5 else (x if x >= 0 else -x) * (x if x >= 0 else -x) + 7 if (x if x >= 0 else -x) > 2 else (x if x >= 0 else -x) % 9",
+      "usage": {
+        "prompt_tokens": 211,
+        "completion_tokens": 100,
+        "total_tokens": 311,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 211,
+        "prompt_ms": 36626.9,
+        "prompt_per_token_ms": 173.587,
+        "prompt_per_second": 5.8,
+        "predicted_n": 100,
+        "predicted_ms": 47981.0,
+        "predicted_per_token_ms": 479.81,
+        "predicted_per_second": 2.1,
+        "draft_n": 85,
+        "draft_n_accepted": 76
+      }
+    }
+  ],
+  "status": "complete",
+  "primary_sessions": 1,
+  "wall_seconds": 156.39100000000326,
+  "accepted": 2,
+  "primary_request_seconds": 156.3130000000092,
+  "combined_request_seconds": 163.67299999999523
+}

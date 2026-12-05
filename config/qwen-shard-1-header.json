@@ -1,0 +1,129 @@
+{
+  "file": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf.partial",
+  "partial": true,
+  "available_bytes": 41875931136,
+  "version": 3,
+  "tensor_count": 1223,
+  "header_bytes": 11024251,
+  "metadata": {
+    "general.architecture": "qwen4exp",
+    "general.type": "model",
+    "general.sampling.top_k": 20,
+    "general.sampling.top_p": 0.949999988079071,
+    "general.sampling.temp": 1.0,
+    "general.name": "Qwen3.8-Flash-Next GSQ-RCO",
+    "general.description": "A Preview of the Qwen4 Architecture",
+    "general.size_label": "512x56B",
+    "qwen4exp.block_count": 48,
+    "qwen4exp.context_length": 262144,
+    "qwen4exp.embedding_length": 2560,
+    "qwen4exp.attention.head_count": 24,
+    "qwen4exp.attention.head_count_kv": 2,
+    "qwen4exp.attention.layer_norm_rms_epsilon": 9.999999974752427e-07,
+    "qwen4exp.expert_count": 512,
+    "qwen4exp.expert_used_count": 10,
+    "qwen4exp.attention.key_length": 256,
+    "qwen4exp.attention.value_length": 256,
+    "qwen4exp.expert_feed_forward_length": 640,
+    "qwen4exp.expert_shared_feed_forward_length": 640,
+    "qwen4exp.full_attention_interval": 4,
+    "qwen4exp.attention.indexer.head_count": 4,
+    "qwen4exp.attention.indexer.key_length": 128,
+    "qwen4exp.attention.indexer.top_k": 2048,
+    "qwen4exp.attention.compress_ratios": {
+      "array_type": 5,
+      "length": 48
+    },
+    "qwen4exp.embedding_length_per_layer_input": 160,
+    "general.quantized_by": "ISTA DASLab",
+    "general.repo_url": "https://huggingface.co/ISTA-DASLab",
+    "general.tags": {
+      "array_type": 8,
+      "length": 2
+    },
+    "general.file_type": 23,
+    "general.quantization_version": 2,
+    "split.no": 0,
+    "split.count": 2,
+    "split.tensors.count": 1224
+  },
+  "tensor_type_counts": {
+    "13": 15,
+    "30": 484,
+    "0": 292,
+    "21": 82,
+    "23": 67,
+    "20": 58,
+    "17": 20,
+    "14": 71,
+    "42": 38,
+    "16": 18,
+    "1": 1,
+    "12": 45,
+    "22": 20,
+    "18": 12
+  },
+  "parameter_count_from_shapes": 125743653760,
+  "expert_parameters": 120795955200,
+  "expert_axis_sizes": [
+    512
+  ],
+  "expert_tensor_count": 144,
+  "expert_layer_count": 48,
+  "example_expert_tensors": [
+    {
+      "name": "blk.0.ffn_down_exps.weight",
+      "shape": [
+        640,
+        2560,
+        512
+      ],
+      "type": 20
+    },
+    {
+      "name": "blk.0.ffn_gate_exps.weight",
+      "shape": [
+        2560,
+        640,
+        512
+      ],
+      "type": 17
+    },
+    {
+      "name": "blk.0.ffn_up_exps.weight",
+      "shape": [
+        2560,
+        640,
+        512
+      ],
+      "type": 17
+    },
+    {
+      "name": "blk.1.ffn_down_exps.weight",
+      "shape": [
+        640,
+        2560,
+        512
+      ],
+      "type": 42
+    },
+    {
+      "name": "blk.1.ffn_gate_exps.weight",
+      "shape": [
+        2560,
+        640,
+        512
+      ],
+      "type": 16
+    },
+    {
+      "name": "blk.1.ffn_up_exps.weight",
+      "shape": [
+        2560,
+        640,
+        512
+      ],
+      "type": 16
+    }
+  ]
+}

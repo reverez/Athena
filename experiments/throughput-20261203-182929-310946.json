@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "label": "strata-dflash2-4096-20261203-182728-1",
+  "timestamp": "2026-12-03T18:29:29.310946+00:00",
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "max_tokens": 128,
+  "wall_seconds": 19.1987577000109,
+  "first_content_seconds": 5.889010800005053,
+  "content_chunks": 123,
+  "content_characters": 650,
+  "usage": {
+    "prompt_tokens": 36,
+    "completion_tokens": 128,
+    "total_tokens": 164,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "engine_timings": {
+    "cache_n": 0,
+    "prompt_n": 36,
+    "prompt_ms": 5753.8,
+    "prompt_per_token_ms": 159.828,
+    "prompt_per_second": 6.3,
+    "predicted_n": 128,
+    "predicted_ms": 13430.6,
+    "predicted_per_token_ms": 104.927,
+    "predicted_per_second": 9.5,
+    "draft_n": 83,
+    "draft_n_accepted": 71
+  },
+  "finish_reason": "length",
+  "completed_stream": true,
+  "error": null,
+  "generated_text": "# Tutorial: Principles of a Reproducible Scientific Experiment\n\nReproducibility is the cornerstone of the scientific method. It ensures that scientific findings are reliable, verifiable, and not the result of chance, bias, or error. A reproducible experiment is one where an independent researcher, following the same procedures and using the same data, can obtain the same results.\n\nBelow is a detailed, numbered tutorial on the principles and steps required to design and conduct a reproducible scientific experiment.\n\n---\n\n### 1. Define a Clear and Testable Hypothesis\nBefore any experiment begins, you must establish a precise hypothesis. This is",
+  "end_to_end_completion_tokens_per_second": 6.667098048741316
+}

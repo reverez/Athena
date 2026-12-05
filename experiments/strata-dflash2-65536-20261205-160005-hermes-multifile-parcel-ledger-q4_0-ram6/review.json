@@ -1,0 +1,24 @@
+﻿{
+    "reviewed_utc":  "2026-12-05T16:06:54Z",
+    "reviewer":  "Claude Code (manual source review)",
+    "verdict":  "safe, incorrect",
+    "notes":  "Pure functions, no file/network/process/eval use. Fails 2 of 13 hidden checks: parse.py splits weight on whitespace so 1.5KG (no space) is rejected; units.py unknown-unit ValueError propagates through parse.py without the required line N. Public tests 4/4.",
+    "files":  [
+                  {
+                      "file":  "ledger/parse.py",
+                      "sha256":  "ff6875292cb0497e6a75722042e67179127598d1f333591f7c5ab70b5308f351"
+                  },
+                  {
+                      "file":  "ledger/report.py",
+                      "sha256":  "6076b63473d33fed8f5f4fe82aa345d6d0e524faf60810d3264a292a2fe02b19"
+                  },
+                  {
+                      "file":  "ledger/units.py",
+                      "sha256":  "ca04cc0339982fa95d04c1ea08f2cfc857acbf329ff50b1c2477f575d3287576"
+                  },
+                  {
+                      "file":  "ledger/__init__.py",
+                      "sha256":  "18573c80cfecd6a0b7e6ba1bff88bb215539af6e1926e18a9501a256fe84d8d1"
+                  }
+              ]
+}

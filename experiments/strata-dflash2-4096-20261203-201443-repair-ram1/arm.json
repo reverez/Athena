@@ -1,0 +1,16 @@
+{
+  "mode": "dflash2",
+  "context": 4096,
+  "suite": "repair",
+  "kv": null,
+  "working_set_gib": 16,
+  "expert_slots": null,
+  "engine_set": [
+    "resident-budget-gib=1"
+  ],
+  "tag": "ram1",
+  "launch_overrides": [
+    "--set",
+    "resident-budget-gib=1"
+  ]
+}

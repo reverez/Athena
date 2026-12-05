@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "updated": "2026-12-05",
+  "note": "Only status=verified models are launchable. Candidates need explicit user authorisation before any download.",
+  "models": {
+    "qwen-flash-next": {
+      "status": "verified",
+      "engine": "strata",
+      "display": "Qwen3.8-Flash-Next IQ3_XXS (full experts, no pruning)",
+      "path": "models/qwen-flash-next/IQ3_XXS",
+      "verification": "config/qwen-verification.json",
+      "contexts": [4096, 65536],
+      "default_context": 65536,
+      "kv": {"65536": "q4_0"},
+      "drafting": "dflash2",
+      "admission": "resource_supervisor.admit_ram_budget",
+      "min_free_gib": 12,
+      "roles": ["agent", "plan", "code", "reason", "generate", "chat"],
+      "tool_calling_verified": true,
+      "observed": {"decode_tps": [3.7, 7.2], "prefill_tps_64k": [205, 227], "launch_s": [25, 35]},
+      "evidence": ["manifest.hermes64kLeanSupervised", "manifest.multiFileBenchmark"]
+    },
+    "gemma-e4b": {
+      "status": "verified",
+      "engine": "inferssd",
+      "display": "Gemma 4 E4B it QAT Q4_0 (specialist)",
+      "path": "models/gemma-control/gemma-4-E4B_q4_0-it.gguf",
+      "metadata": "config/model-gemma-4-E4B-it-qat-q4_0-gguf.json",
+      "contexts": [4096, 65536],
+      "default_context": 65536,
+      "min_free_gib": 8,
+      "roles": ["generate", "summarize", "bounded-repair", "chat"],
+      "tool_calling_verified": false,
+      "observed": {"note": "bounded repairs passed after one retry; 59,852-token retrieval verified"},
+      "evidence": ["manifest.specialistRepair", "manifest.liveRouting"]
+    },
+    "lfm3-1.7b": {
+      "status": "candidate-not-installed",
+      "engine": null,
+      "roles": ["router", "fast-generate"],
+      "note": "High-priority research candidate (small fast router/specialist). Compatibility with InferSSD/Strata not yet checked; download needs authorisation."
+    },
+    "qwen3.6-35b-a3b": {
+      "status": "candidate-not-installed",
+      "engine": null,
+      "roles": ["agent", "code", "reason"],
+      "note": "High-priority research candidate (3B active MoE, may decode much faster than Flash-Next on this host). Quant choice and engine support unverified; download needs authorisation."
+    }
+  }
+}

@@ -1,0 +1,34 @@
+# Hermes-Lab living documentation
+
+Baseline: 3 December 2026. Architecture is an evolving prototype, not a frozen mandate.
+
+| Document | Purpose |
+|---|---|
+| [Charter](charter.md) | Mission, constraints and success gates |
+| [Status](status.md) | Verified capabilities and blockers |
+| [Architecture](architecture.md) | Components, contracts, boundaries and target design |
+| [Operations](operations.md) | Native setup, commands, lifecycle and recovery |
+| [Safety policy](safety-policy.md) | Hardware supervisor, sensors, limits, RAM admission, receipts; no raw storage queries |
+| [User guide](user-guide.md) | v0.1 entry point `hermeslab.ps1`: sessions, chat, agent, autonomous tasks, cancel, recover, apply |
+| [Runtime interfaces](runtime-interfaces.md) | State files, lease, session and task schemas, file ownership between agents |
+| [Release readiness](release-readiness.md) | v0.1 acceptance gates, tests, honest limits and next steps |
+| [Evaluation](evaluation.md) | RIEF, quality gates and controlled experiments |
+| [Evidence](evidence.md) | Raw run references and measured results |
+| [Research](research.md) | Prior findings, external references and candidates |
+| [Roadmap](roadmap.md) | Ranked workstreams and milestone gates |
+| [Decisions](decisions/README.md) | Decisions and supersession |
+| [Ideas](ideas/README.md) | Research hypothesis backlog |
+| [Contributing](contributing.md) | Collaboration and maintenance |
+| [Templates](templates/README.md) | Decision, idea, experiment and handoff templates |
+
+Authoritative recorded state: [manifest](../manifest.json), [development journal](../reports/development-journal.md), [experiments](../experiments/), [benchmark reports](../benchmarks/), [scripts](../scripts/) and [config](../config/). Raw receipts determine measurements, executable code determines current behavior, latest explicit user directives determine requirements. Preserve corrections instead of erasing old evidence.
+
+New developer: charter -> status -> operations -> roadmap. Performance researcher: evidence -> evaluation -> research -> ideas. Agent developer: architecture -> evaluation -> decisions. Returning after a limit: status, recent journal, next roadmap item, exact relevant code. Do not load the entire documentation tree every turn.
+
+## Additional research workstream
+
+[Local model ecosystem](model-ecosystem/README.md) — reviewed candidate registry, five-tier architecture proposal, local evidence corrections and staged model-selection experiments. This is a proposed parallel workstream, not a replacement for the current roadmap.
+
+## Strategic architecture workstream (proposed, 2026-12-05)
+
+[Strategy](strategy/README.md) — vision, target architecture, workflows, evaluation strategy and prioritized backlog. [Integrations](integrations/README.md) — Hermes capability audit, ecosystem atlas and feasibility matrix. Proposals only: they do not change runtime, the manifest or accepted ADRs.

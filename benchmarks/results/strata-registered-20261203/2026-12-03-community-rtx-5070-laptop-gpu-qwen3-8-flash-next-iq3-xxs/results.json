@@ -1,0 +1,188 @@
+{
+ "schema": 1,
+ "tool": "tools/strata_bench.py",
+ "date": "2026-12-03",
+ "params": {
+  "runs": 1,
+  "think": false,
+  "clients": 0,
+  "long": false,
+  "started_server": false,
+  "command": "python tools/strata_bench.py --runs 1"
+ },
+ "elapsed_s": 111.93602991104126,
+ "machine": {
+  "gpu": [
+   "NVIDIA GeForce RTX 5070 Laptop GPU"
+  ],
+  "gpu_vram_mib": 8151,
+  "gpu_driver": "621.01",
+  "gpu_detail": [
+   {
+    "power_limit_w": "[N/A]",
+    "power_draw_w": "41.13",
+    "pcie": "gen5 x8",
+    "pstate": "P0",
+    "temp_c": "62.72"
+   }
+  ],
+  "cuda": "13.5",
+  "engine_build": null,
+  "cpu": "Intel(R) Core(TM) Ultra 9 285H",
+  "cpu_cores": 16,
+  "storage": "NVMe MTFDKBA1T0QGN-1BN1AABGA SSD/NVMe",
+  "cpu_threads": 16,
+  "ram_gib": 31.4,
+  "os": "Windows 11 (10.0.26300)",
+  "python": "3.12.15",
+  "strata_version": null,
+  "strata_commit": null,
+  "engine_version": "0.1.72",
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "quant": null,
+  "context": 4096,
+  "parallel_slots": 1,
+  "config": {},
+  "launch": null,
+  "engine_info": {
+   "model": "qwen3.8-flash-next-iq3_xxs",
+   "max_context": 4096,
+   "images": false,
+   "gen": 1,
+   "version": "0.1.72",
+   "logit_bias": 1,
+   "context": 4096,
+   "kv": "int8",
+   "kv_resident": 0,
+   "expert_slots": 904,
+   "experts": 24576,
+   "expert_cache_mib": 1522,
+   "expert_slots_primary": 904,
+   "expert_cache_primary_mib": 1522,
+   "spec": 12,
+   "mtp_max": 4,
+   "lookup": 3,
+   "vram_free_mib": 775,
+   "cvec": 0,
+   "arena_mib": 0,
+   "pool_workers": 10,
+   "pcie_frac": "0.20",
+   "spec_min_p": "0.00",
+   "conversation_cache_mib": 5120,
+   "conversation_cache_slots": 4,
+   "conversation_cache_min_free_mib": 2560,
+   "conversation_cache_min_tokens": 0,
+   "tail_role_token": -1,
+   "vram_elastic": 0,
+   "prefill_cap": 1792,
+   "prefill_stages": 1,
+   "stream_all_min": 1024,
+   "prefill_pipe": 0,
+   "engine": "0.1.72",
+   "drafting": "off",
+   "drafting_note": ""
+  },
+  "vram_after": {
+   "elastic": false
+  }
+ },
+ "results": {
+  "chat": {
+   "requests": [
+    {
+     "ok": true,
+     "err": null,
+     "ttft_s": 9.888,
+     "total_s": 24.278,
+     "prompt_tokens": 51,
+     "reused_tokens": 0,
+     "read_tokens": 51,
+     "generated_tokens": 100,
+     "prompt_tps": 5.2,
+     "prompt_tps_source": "engine",
+     "decode_tps": 6.9,
+     "decode_tps_source": "engine",
+     "prompt_ms": 9831.0,
+     "decode_ms": 14423.0,
+     "drafts_offered": 6,
+     "drafts_accepted": 3,
+     "run": 0,
+     "prompt": 0
+    },
+    {
+     "ok": true,
+     "err": null,
+     "ttft_s": 7.347,
+     "total_s": 19.594,
+     "prompt_tokens": 43,
+     "reused_tokens": 0,
+     "read_tokens": 43,
+     "generated_tokens": 100,
+     "prompt_tps": 5.9,
+     "prompt_tps_source": "engine",
+     "decode_tps": 8.1,
+     "decode_tps_source": "engine",
+     "prompt_ms": 7233.7,
+     "decode_ms": 12322.6,
+     "drafts_offered": 0,
+     "drafts_accepted": 0,
+     "run": 0,
+     "prompt": 1
+    },
+    {
+     "ok": true,
+     "err": null,
+     "ttft_s": 9.284,
+     "total_s": 22.9,
+     "prompt_tokens": 46,
+     "reused_tokens": 0,
+     "read_tokens": 46,
+     "generated_tokens": 100,
+     "prompt_tps": 5.0,
+     "prompt_tps_source": "engine",
+     "decode_tps": 7.3,
+     "decode_tps_source": "engine",
+     "prompt_ms": 9196.7,
+     "decode_ms": 13668.2,
+     "drafts_offered": 0,
+     "drafts_accepted": 0,
+     "run": 0,
+     "prompt": 2
+    }
+   ],
+   "decode_tps": {
+    "median": 7.3,
+    "min": 6.9,
+    "max": 8.1,
+    "n": 3
+   },
+   "ttft_s": {
+    "median": 9.284,
+    "min": 7.347,
+    "max": 9.888,
+    "n": 3
+   },
+   "generated_tokens": {
+    "median": 100,
+    "min": 100,
+    "max": 100,
+    "n": 3
+   },
+   "prompt_tokens": {
+    "median": 46,
+    "min": 43,
+    "max": 51,
+    "n": 3
+   }
+  },
+  "prompts": {},
+  "agent": {},
+  "clients": {},
+  "skipped": {
+   "4K": "the context is 4096 tokens",
+   "16K": "the context is 4096 tokens",
+   "agent": "context 4096 is below ~10K"
+  },
+  "failures": []
+ }
+}

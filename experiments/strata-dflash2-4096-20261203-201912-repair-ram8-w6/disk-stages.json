@@ -1,0 +1,19 @@
+{
+  "scope": "system-wide psutil disk counters over each whole stage; includes all processes",
+  "stages": [
+    {
+      "stage": "launch",
+      "seconds": 27.39,
+      "system_disk_read_gib": 25.247,
+      "system_disk_write_gib": 0.016,
+      "minimum_available_gib_run": 4.66
+    },
+    {
+      "stage": "repair",
+      "seconds": 47.453,
+      "system_disk_read_gib": 101.383,
+      "system_disk_write_gib": 0.015,
+      "minimum_available_gib_run": 4.5
+    }
+  ]
+}

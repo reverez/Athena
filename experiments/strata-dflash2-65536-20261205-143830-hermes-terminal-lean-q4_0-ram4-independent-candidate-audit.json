@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "candidate_sha256": "12cf4dba569120e03c8917779abf6da9726010f3151ccb00d865947d12a79130",
+  "run": "strata-dflash2-65536-20261205-143830-hermes-terminal-lean-q4_0-ram4",
+  "scope": "independent review of intermediate snapshot, not final agent completion",
+  "seed": 182936,
+  "cases": 558,
+  "checks": 1116,
+  "passed_checks": 1116,
+  "elapsed_seconds": 0.004677899996750057,
+  "failures": []
+}

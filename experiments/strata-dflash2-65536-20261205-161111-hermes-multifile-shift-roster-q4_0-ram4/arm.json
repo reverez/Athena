@@ -1,0 +1,26 @@
+{
+  "mode": "dflash2",
+  "context": 65536,
+  "suite": "hermes-multifile",
+  "kv": "q4_0",
+  "working_set_gib": 12,
+  "expert_slots": null,
+  "ram_budget_gib": 4,
+  "admission": {
+    "requested": "auto",
+    "selected_gib": 4,
+    "available_gib": 15.04,
+    "predicted_peak_use_gib": 10.0,
+    "predicted_min_available_gib": 5.04,
+    "reason": "largest tested budget leaving >= 3.5 GiB (overhead estimate 6.0 GiB)"
+  },
+  "engine_set": [],
+  "tag": null,
+  "launch_overrides": [
+    "--kv",
+    "q4_0",
+    "--set",
+    "resident-budget-gib=4"
+  ],
+  "task": "shift-roster"
+}

@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "prior": "gemma-verified-suite-20261203-192924",
+  "language": "expression",
+  "seed": 462811,
+  "accepted": [],
+  "pending_primary": [
+    {
+      "task": "compose-1",
+      "attempts": 2,
+      "candidate_sha256": "985918f0eff06bac5c7164747f5f0969c26280ee964b8373e946671a13847569",
+      "specialist_seconds": 4.296999999991385
+    },
+    {
+      "task": "compose-2",
+      "attempts": 2,
+      "candidate_sha256": "a48b174db35492d12a416d388fc91952e9b10e7d3fabd1b83f749e8d13f52c6e",
+      "specialist_seconds": 3.062999999994645
+    },
+    {
+      "task": "compose-3",
+      "attempts": 2,
+      "candidate_sha256": "3b32c5c2c4e37d40d93d6978a0a5c391c46c93408c256987b7f1f34aa4a16e1e",
+      "specialist_seconds": 6.438000000009197
+    },
+    {
+      "task": "compose-4",
+      "attempts": 2,
+      "candidate_sha256": "49912f99aa603aa24f63342de9ff789fa8a247ec20d70a97abd1d168834161c1",
+      "specialist_seconds": 3.9059999999881256
+    },
+    {
+      "task": "compose-5",
+      "attempts": 2,
+      "candidate_sha256": "fb205c3ca3bb9dbffb2c2c1084e5a212c235666b952157142609871ed2761e3e",
+      "specialist_seconds": 3.0940000000118744
+    },
+    {
+      "task": "compose-6",
+      "attempts": 2,
+      "candidate_sha256": "f7d82fec399a9bf6fd9bed2c40a55e666ab713b47768defed2e5eda8b8357da8",
+      "specialist_seconds": 5.327000000004773
+    }
+  ],
+  "blocked": [],
+  "planned_primary_sessions": 1,
+  "scope": "batch planning only; no engine launched"
+}

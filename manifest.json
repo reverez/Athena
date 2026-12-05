@@ -1,0 +1,657 @@
+{
+  "schema": 1,
+  "phase": "v0.1-supervised-autonomous-release",
+  "platform": "native-windows",
+  "cloudInference": false,
+  "primaryModel": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+  "quant": "IQ3_XXS",
+  "runtime": "Strata",
+  "modelStore": "models",
+  "installed": [
+    {
+      "name": "InferSSD",
+      "version": "261203.454",
+      "archive": "inferssd-261203.454-windows-x64-cuda.zip",
+      "sha256": "3d1633c122df4ed89db933444f6f9b9afd11bbdd8bb552232d343ef713cf67f1",
+      "path": "C:\\Users\\arnav\\Documents\\dev\\Projects\\Hermes-Lab\\runtimes\\inferssd-261203.454",
+      "state": "version-and-cuda-validated"
+    },
+    {
+      "name": "Strata control and CUDA13 engine",
+      "version": "0.2.24 / 0.1.72",
+      "state": "release-sha256-verified-extracted-and-registered",
+      "path": "runtimes\\strata-0.2.24",
+      "componentPath": "runtimes\\strata-0.2.24\\engine\\0.1.72-windows-x86_64-cuda-cuda13",
+      "manifest": "signed-and-full-integrity-verified",
+      "launcher": "recognized-and-usable"
+    }
+  ],
+  "downloaded": [
+    {
+      "model": "google/gemma-4-E4B-it-qat-q4_0-gguf",
+      "state": "sha256-verified",
+      "file": "models\\gemma-control\\gemma-4-E4B_q4_0-it.gguf",
+      "bytes": 5154941280
+    },
+    {
+      "model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+      "quant": "IQ3_XXS",
+      "state": "sha256-verified",
+      "bytes": 75839998528
+    }
+  ],
+  "controlServer": "stopped after tests",
+  "qwenDownloadPid": 36204,
+  "strataSustained": {
+    "date": "2026-12-03",
+    "configuration": "Same Qwen IQ3_XXS shards and expert pack, 4096 context, one slot, vision and MTP off, 12 GiB engine working-set cap, conversation-cache-mib 0",
+    "protocol": "128-token warm-up, two repeated 1024-token requests per default arm; temperature zero, thinking off, 36-token prompt, 29 prompt tokens reused on measured requests",
+    "baseline": {
+      "decodeTokensPerSecond": [
+        8.7,
+        9.0
+      ],
+      "wallSeconds": [
+        117.66,
+        115.4
+      ],
+      "minimumAvailableRamGiB": 6.03,
+      "logs": "experiments/strata-off-4096-20261203-182214"
+    },
+    "dflash2": {
+      "decodeTokensPerSecond": [
+        9.4,
+        9.2
+      ],
+      "wallSeconds": [
+        109.18,
+        112.27
+      ],
+      "acceptedDrafts": 1130,
+      "offeredDrafts": 1251,
+      "minimumAvailableRamGiB": 4.62,
+      "logs": "experiments/strata-dflash2-4096-20261203-182728"
+    },
+    "largerExpertCacheTrial": {
+      "requestedSlots": 720,
+      "reportedSlots": 951,
+      "warmupDecodeTokensPerSecond": 8.2,
+      "minimumAvailableRamGiB": 1.71,
+      "state": "watchdog-stopped-before-long-request-completed",
+      "logs": "experiments/strata-dflash2-4096-20261203-183322-slots720"
+    },
+    "contextPreflightOnly": [
+      16384,
+      32768,
+      65536
+    ]
+  },
+  "strataBaseline": {
+    "date": "2026-12-03",
+    "configuration": "Qwen3.8-Flash-Next IQ3_XXS, 4K context, vision off, drafting off, MTP off, GPU 0",
+    "result": "3/3 requests passed; median decode 7.30 t/s (6.90-8.10), median TTFT 9.284 s (7.347-9.888)",
+    "comparison": "InferSSD prior 51-token result 1.281 t/s; Strata baseline is faster but below 10 t/s objective",
+    "report": "benchmarks\\results\\strata-registered-20261203\\2026-12-03-community-rtx-5070-laptop-gpu-qwen3-8-flash-next-iq3-xxs",
+    "memoryWatchdog": "load peaked near 20.4 GiB resident with about 0.84 GiB free; server later became ready and was stopped cleanly",
+    "derivedPack": "created automatically by Strata during the first launch; existing models/packs/iq3_xxs/experts.bin is 42912972800 bytes and reused"
+  },
+  "hermes64k": {
+    "run": "strata-dflash2-65536-20261203-184250-hermes-q4_0",
+    "context": 65536,
+    "kv": "q4_0",
+    "candidateAudit": "experiments/hermes-64k-independent-candidate-audit.json",
+    "candidateChecks": "1116/1116",
+    "candidateSHA256": "e04e67a0bf9820110066646062576c0cb1e11d871ef1af4d51233c6622898054",
+    "finalResultPresent": false,
+    "nextVariant": "file-tools",
+    "note": "Candidate correctness verified independently; not final agent completion. No concurrent inference launched."
+  },
+  "deterministicRepair": {
+    "run": "strata-dflash2-4096-20261203-191127-repair",
+    "context": 4096,
+    "configuration": "DFlash2, automatic cache, 12 GiB process working-set cap",
+    "modelRequests": 1,
+    "promptTokens": 451,
+    "completionTokens": 228,
+    "requestSeconds": 104.11,
+    "wallSecondsExcludingServerStartup": 104.297,
+    "checks": "1116/1116",
+    "candidateFileSHA256": "4c9c2302e8722fbce0caefff793888daf323a8085ec5ecdaa7ad8bfe2eb54603",
+    "review": "Manually reviewed SHA-256-pinned code; no unreviewed candidate executed",
+    "minimumAvailableRamGiB": 4.56,
+    "originalHermesStatus": "Timed out; 7 requests, 2323 tokens, 1361.3 seconds combined request latency; correct candidate but no final result",
+    "note": "Same fixture and weights, different context and workflow. Not a general agent throughput benchmark."
+  },
+  "specialistRepair": {
+    "initialRun": "gemma-repair-suite-20261203-191935",
+    "retryRun": "gemma-repair-suite-20261203-192115",
+    "model": "Gemma 4 E4B QAT Q4_0",
+    "context": 4096,
+    "interval": {
+      "seconds": 5.453,
+      "checks": "1116/1116"
+    },
+    "topology": {
+      "seconds": 6.063,
+      "checks": "247/247"
+    },
+    "rollingInitial": {
+      "seconds": 2.937,
+      "checks": "755/1135",
+      "failure": "generator/map TypeError"
+    },
+    "rollingRetry": {
+      "seconds": 6.094,
+      "checks": "1135/1135",
+      "freshSeed": 182937,
+      "freshChecks": "1135/1135"
+    },
+    "combinedRequestSeconds": 20.547,
+    "taskPassesAfterRetry": "3/3",
+    "routing": "advisory verified score -> accept; first failure -> retry; second failure -> escalate; missing/mismatched review -> review required",
+    "limitations": "Three bounded tasks, manual code review before execution, no measured Qwen switching time; not autonomous general coding proof"
+  },
+  "qwenContextComparison": {
+    "run": "strata-dflash2-65536-20261203-192607-repair-q4_0",
+    "context": 65536,
+    "promptTokens": 456,
+    "completionTokens": 239,
+    "requestSeconds": 115.437,
+    "workflowSeconds": 115.657,
+    "supervisedRuntimeSeconds": 181.45,
+    "minimumAvailableRamGiB": 3.81,
+    "checks": "1116/1116",
+    "comparison": "4K 104.11s, 451 input/228 output; same fixture, different traceback paths and KV configuration; no actual 64K input validation"
+  },
+  "verifiedProgramRouting": {
+    "expressionRun": "gemma-verified-suite-20261203-192924",
+    "statementRun": "gemma-verified-suite-20261203-193114",
+    "model": "gemma-4-E4B_q4_0-it.gguf",
+    "seed": 462811,
+    "expressionAccepted": 0,
+    "expressionSeconds": 26.125,
+    "statementAccepted": 6,
+    "statementSeconds": 15.330000000001746,
+    "checks": 2406,
+    "routerRegression": "10/10",
+    "interpreterRegression": "4/4",
+    "limitations": "Same six generated tasks in two formats, not a general intelligence benchmark; actual escalation to Qwen not yet exercised. Restricted AST interpreted, no untrusted code execution."
+  },
+  "liveRouting": {
+    "run": "routed-20261203-193658",
+    "status": "accepted_benchmark",
+    "specialistRequestSeconds": 3.75,
+    "primaryRequestSeconds": 56.296999999991385,
+    "combinedRequestSeconds": 60.046999999991385,
+    "wallSeconds": 166.61000000000058,
+    "stages": [
+      {
+        "stage": "specialist",
+        "wall_seconds": 20.843000000008033,
+        "returncode": 0
+      },
+      {
+        "stage": "primary",
+        "wall_seconds": 145.65600000000268,
+        "returncode": 0
+      }
+    ],
+    "checks": "721/721",
+    "replayRegression": "6/6",
+    "batchPlanning": "6 failed tasks grouped into 1 proposed primary session; 6 passed tasks require no primary session",
+    "limitations": "One deliberately strict expression-format task, no production Hermes integration, no primary batch execution yet; all startup/cleanup included in measured wall time"
+  },
+  "primaryBatch": {
+    "run": "strata-dflash2-4096-20261203-194325-primary-batch",
+    "prior": "gemma-verified-suite-20261203-192924",
+    "primarySessions": 1,
+    "accepted": 2,
+    "selected": [
+      "compose-1",
+      "compose-2"
+    ],
+    "deferred": [
+      "compose-3",
+      "compose-4",
+      "compose-5",
+      "compose-6"
+    ],
+    "checks": "1442/1442",
+    "primaryRequestSeconds": 156.3130000000092,
+    "combinedRequestSeconds": 163.67299999999523,
+    "batchWorkerSeconds": 156.39100000000326,
+    "supervisedCommandSeconds": 238.89,
+    "minimumAvailableRamGiB": 2.84,
+    "physicalIOSample": {
+      "sample_count": 8,
+      "start": "2026-12-03T19:45:01.4893555+00:00",
+      "end": "2026-12-03T19:45:21.2968228+00:00",
+      "physical_read_mib_s": {
+        "min": 145,
+        "median": 313.0,
+        "max": 506.5,
+        "mean": 333.05
+      },
+      "physical_write_mib_s": {
+        "min": 0,
+        "median": 0.65,
+        "max": 27.9,
+        "mean": 4.7
+      },
+      "available_gib": {
+        "min": 3.17,
+        "median": 3.645,
+        "max": 3.86,
+        "mean": 3.55375
+      },
+      "page_inputs_per_s": {
+        "min": 60530,
+        "median": 97138.0,
+        "max": 136613,
+        "mean": 97719.375
+      },
+      "page_outputs_per_s": {
+        "min": 0,
+        "median": 489.0,
+        "max": 16549,
+        "mean": 3659.375
+      },
+      "engine_working_set_gib": {
+        "min": 12,
+        "median": 12.0,
+        "max": 12,
+        "mean": 12
+      },
+      "scope": "Brief system-wide formatted-counter sample, not whole-run totals or per-process SSD I/O; page input includes file-backed mappings and is not proof of pagefile usage."
+    },
+    "regression": "5/5",
+    "limitations": "Two strict-format tasks using archived specialist failures; no matched separate-launch comparison. Startup avoided, actual raw decode slower; no general coding capability claim."
+  },
+  "driveProbe": {
+    "run": "drive-probe-20261203-200400",
+    "script": "scripts/Measure-DriveReads.py",
+    "method": "read-only random 4KiB-aligned unbuffered ReadFile on models/packs/iq3_xxs/experts.bin",
+    "gib_per_s_2MiB": {
+      "qd1": 0.781,
+      "qd4": 3.287,
+      "qd10": 3.21,
+      "qd16": 3.461,
+      "qd32": 3.106
+    },
+    "gib_per_s_64KiB": {
+      "qd1": 0.11,
+      "qd4": 0.704,
+      "qd10": 1.388,
+      "qd16": 1.599,
+      "qd32": 1.693
+    },
+    "note": "Strata's prefill planner assumes 1.50 GB/s; the plain mmap arm achieved ~0.5 GiB/s physical during a repair request."
+  },
+  "hotExpertRamTier": {
+    "mechanism": "engine --resident-budget-gib N with --mmap-experts (via strata launch --set resident-budget-gib=N; lab launcher --ram-budget-gib N). Hottest experts by profile rank page-locked in RAM; the remaining file tier is read unbuffered with the mapped view closed. Stock setup only offers the budget for UD quants; engine 0.1.72 accepts it for the IQ3_XXS native pack. All 512 experts per layer stay available.",
+    "workload": "deterministic interval repair, 4K, DFlash2, auto expert-cache placement, identical weights",
+    "arms": [
+      {
+        "run": "strata-dflash2-4096-20261203-200653-repair",
+        "arm": "baseline mmap",
+        "prefill_s": 44.764,
+        "decode_tps": 5.8,
+        "request_s": 84.1,
+        "min_available_gib": 2.44
+      },
+      {
+        "run": "strata-dflash2-4096-20261203-200934-repair-promptdirect",
+        "arm": "STRATA_PROMPT_DIRECT=1 (no-op outside resident mode)",
+        "prefill_s": 45.7,
+        "decode_tps": 6.4,
+        "request_s": 82.7,
+        "min_available_gib": 2.5
+      },
+      {
+        "run": "strata-dflash2-4096-20261203-201443-repair-ram1",
+        "arm": "budget 1 GiB",
+        "prefill_s": 11.5,
+        "decode_tps": 5.6,
+        "request_s": 52.0,
+        "min_available_gib": 10.96
+      },
+      {
+        "run": "strata-dflash2-4096-20261203-201257-repair-ram6",
+        "arm": "budget 6 GiB",
+        "prefill_s": 10.0,
+        "decode_tps": 6.4,
+        "request_s": 43.0,
+        "min_available_gib": 5.94
+      },
+      {
+        "run": "strata-dflash2-4096-20261203-201601-repair-ram9",
+        "arm": "budget 9 requested, engine clamped to 8.72",
+        "prefill_s": 8.4,
+        "decode_tps": 6.8,
+        "request_s": 41.0,
+        "min_available_gib": 3.25
+      },
+      {
+        "run": "strata-dflash2-4096-20261203-201756-repair-ram8-w10",
+        "arm": "budget 8, 10 workers",
+        "prefill_s": 9.3,
+        "decode_tps": 6.6,
+        "request_s": 44.9,
+        "min_available_gib": 4.54
+      },
+      {
+        "run": "strata-dflash2-4096-20261203-201912-repair-ram8-w6",
+        "arm": "budget 8, 6 workers",
+        "prefill_s": 9.5,
+        "decode_tps": 6.4,
+        "request_s": 47.0,
+        "min_available_gib": 4.5
+      },
+      {
+        "run": "strata-dflash2-4096-20261203-202031-repair-ram8-w6",
+        "arm": "budget 8, 6 workers",
+        "prefill_s": 9.2,
+        "decode_tps": 6.7,
+        "request_s": 41.5,
+        "min_available_gib": 4.5
+      },
+      {
+        "run": "strata-dflash2-4096-20261203-202144-repair-ram8-w10",
+        "arm": "budget 8, 10 workers",
+        "prefill_s": 9.8,
+        "decode_tps": 7.2,
+        "request_s": 41.5,
+        "min_available_gib": 4.21
+      }
+    ],
+    "verification": "every candidate manually reviewed (pure function), hash-pinned, independently scored 1116/1116",
+    "physicalWritesPerRequestStageGiB": "0.008-0.059 (0.78 during one 8.72 GiB launch)",
+    "workerCountConclusion": "no measurable effect of 6 vs 10 pool workers (ABBA); keep default 10. No CPU expert-pool stall in 12 launches today.",
+    "matchedBatch": {
+      "run": "strata-dflash2-4096-20261203-202323-primary-batch-ram8",
+      "baselineRun": "strata-dflash2-4096-20261203-194325-primary-batch",
+      "primaryRequestSeconds": 38.641,
+      "baselinePrimaryRequestSeconds": 156.313,
+      "supervisedCommandSeconds": 70.1,
+      "baselineSupervisedCommandSeconds": 238.89,
+      "checks": "1442/1442",
+      "minimumAvailableRamGiB": 4.35
+    },
+    "liveRouted": {
+      "run": "routed-20261203-202511",
+      "baselineRun": "routed-20261203-193658",
+      "wallSeconds": 60.0,
+      "baselineWallSeconds": 166.61,
+      "primaryStageSeconds": 47.36,
+      "baselinePrimaryStageSeconds": 145.656,
+      "qwenRequestSeconds": 16.828,
+      "baselineQwenRequestSeconds": 56.297,
+      "checks": "721/721"
+    },
+    "defaults": "Invoke-RoutedProgram.py now launches Qwen with --working-set-gib 16 --ram-budget-gib 8 (--primary-ram-budget-gib 0 restores the old arm).",
+    "limitations": "Single runs per budget arm except budget 8 (4) and baseline (2); short prompts (211-457 tokens) at 4K; decode remains SSD-bound on missed experts (5.3-7.2 t/s). Long-prompt and 64K behaviour measured separately."
+  },
+  "hermes64kRamBudget": {
+    "run": "strata-dflash2-65536-20261203-202620-hermes-q4_0-ram6",
+    "baselineRun": "strata-dflash2-65536-20261203-184250-hermes-q4_0",
+    "memoryArm": "--working-set-gib 14 --ram-budget-gib 6, q4_0 KV, DFlash2, terminal-only",
+    "agentSeconds": 672.75,
+    "hermesExit": 1,
+    "harnessPassed": false,
+    "reason": "10/10 iteration budget exhausted; final report produced by forced summary",
+    "publicTests": "3/3",
+    "hiddenCases": "5/5",
+    "independentScore": "1116/1116",
+    "candidateSha256": "f4d130c0d54c252ca1fafc76c44dd2279588cf62f364795a86cd359b6f5596f4",
+    "completedRequests": 10,
+    "outputTokens": 2673,
+    "requestSecondsSum": 567.1,
+    "effectiveOutputTps": 4.713,
+    "baseline": {
+      "completedRequests": 7,
+      "outputTokens": 2323,
+      "requestSecondsSum": 1361.3,
+      "effectiveOutputTps": 1.706,
+      "finalResult": false
+    },
+    "initialPrefill": {
+      "tokens": 4573,
+      "seconds": 20.126,
+      "tps": 227.2
+    },
+    "incrementalPrefillSeconds": "6.3-9.4 for 99-314 fresh tokens",
+    "decodeTps": "4.9-6.9",
+    "stalls": 0,
+    "blockedCommands": 0,
+    "minimumAvailableGiB": 5.59,
+    "systemDiskWriteGiB": 0.321
+  },
+  "hermes64kLean": {
+    "run": "strata-dflash2-65536-20261205-143830-hermes-terminal-lean-q4_0-ram4",
+    "variant": "terminal-lean",
+    "maxTurns": 10,
+    "memoryArm": "--working-set-gib 12 --ram-budget-gib 4, q4_0 KV, DFlash2",
+    "wslShutdownAuthorized": "2026-12-05 by user for this run",
+    "harnessPassed": true,
+    "hermesExit": 0,
+    "publicTests": "3/3",
+    "hiddenCases": "5/5",
+    "independentScore": "1116/1116",
+    "candidateSha256": "12cf4dba569120e03c8917779abf6da9726010f3151ccb00d865947d12a79130",
+    "agentSeconds": 225.719,
+    "completedRequests": 3,
+    "toolResults": 2,
+    "outputTokens": 679,
+    "requestSecondsSum": 199.4,
+    "effectiveOutputTps": 3.405,
+    "initialPrefill": {
+      "tokens": 4666,
+      "seconds": 22.752,
+      "tps": 205.1
+    },
+    "decodeTps": "3.7-5.5",
+    "stalls": 0,
+    "blockedCommands": 0,
+    "minimumAvailableGiB": 6.14,
+    "systemDiskWriteGiB": {
+      "launch": 1.503,
+      "agent": 2.353,
+      "note": "higher than earlier runs; unattributed system-wide counter"
+    },
+    "limitations": "single run; prompt variant and RAM budget both differ from the 20:26 run; one small single-file task"
+  },
+  "hardwareSafety": {
+    "date": "2026-12-05",
+    "policyDoc": "docs/safety-policy.md",
+    "supervisor": "scripts/resource_supervisor.py",
+    "tests": {
+      "scripts/Test-ResourceSupervisor.py": "33/33",
+      "scripts/Test-LauncherOwnership.py": "6/6"
+    },
+    "rawStorageQueries": "forbidden: NVMe identify IOCTL crashed the laptop (bugcheck 0x139) twice on 2026-12-05",
+    "idleBaseline": {
+      "evidence": "experiments/idle-baseline-20261205-151642",
+      "systemWriteMiBPerMin": 264.03
+    },
+    "ssdHealthOnce": {
+      "time": "2026-12-05T14:52",
+      "percentUsed": 6,
+      "hostWrittenTB": 22.351,
+      "mediaErrors": 0,
+      "tempC": 32
+    },
+    "unavailableSensors": [
+      "ssd_temp_c",
+      "cpu_temp_c"
+    ],
+    "admission": {
+      "budgetsGiB": [
+        8,
+        6,
+        4,
+        1
+      ],
+      "overheadGiB": {
+        "4k": 5.0,
+        "64k": 6.0
+      },
+      "reserveGiB": 3.5,
+      "flag": "--ram-budget-gib auto"
+    },
+    "pidReuseFix": "cleanup terminates only processes whose pid, create time and name match the ownership record"
+  },
+  "hermes64kLeanSupervised": {
+    "evidence": "experiments/strata-dflash2-65536-20261205-152030-hermes-terminal-lean-q4_0-ram4",
+    "passed": true,
+    "agentSeconds": 213.531,
+    "admission": "auto -> 4 GiB at 14.31 GiB available",
+    "minAvailableGiB": 6.16,
+    "maxGpuC": 72.94,
+    "systemWriteGiB": 0.236,
+    "systemWriteMiBPerMin": 57.6,
+    "warnings": 0,
+    "repeat": "2/2 passes for this arm",
+    "writeSpikeConclusion": "14:38 run's 3.85 GiB writes not reproduced; attributed to background/system activity, not the engine"
+  },
+  "multiFileBenchmark": {
+    "task": "benchmarks/multifile/parcel-ledger",
+    "validator": "scripts/Test-MultiFileTask.py --task all: 3/3 tasks valid, 9/9 mutants caught",
+    "runner": "scripts/Test-HermesMultiFileTask.py",
+    "launcherSuite": "--suite hermes-multifile --task parcel-ledger",
+    "firstRun": {
+      "evidence": "experiments/strata-dflash2-65536-20261205-152459-hermes-multifile-parcel-ledger-q4_0-ram6",
+      "passed": true,
+      "hidden": "13/13",
+      "public": "4/4",
+      "filesChanged": 3,
+      "toolCalls": 4,
+      "agentSeconds": 313.094,
+      "admission": "auto -> 6 GiB at 16.47 GiB available",
+      "minAvailableGiB": 5.84,
+      "maxGpuC": 73.81,
+      "systemWriteGiB": 0.157,
+      "review": "manual, accepted, hashes in review.json",
+      "launcherExit": 1,
+      "launcherExitCause": "cleanup AccessDenied on reused PID (now fixed); engine stopped, port free"
+    },
+    "runs": 2,
+    "passes": 1,
+    "repeat": {
+      "evidence": "experiments/strata-dflash2-65536-20261205-160005-hermes-multifile-parcel-ledger-q4_0-ram6",
+      "passed": false,
+      "hidden": "11/13",
+      "public": "4/4",
+      "filesChanged": 3,
+      "toolCalls": 4,
+      "agentSeconds": 318.75,
+      "hermesExit": 0,
+      "admission": "auto -> 6 GiB at 16.37 GiB available",
+      "minAvailableGiB": 4.39,
+      "predictedMinGiB": 5.37,
+      "maxGpuC": 73.97,
+      "systemWriteGiB": 0.521,
+      "missed": [
+        "no space between number and unit",
+        "unknown-unit error lacks line N (cross-module)"
+      ],
+      "review": "manual: safe, incorrect",
+      "launcherCleanup": "clean: 5 verified processes terminated, 0 refused, port free"
+    },
+    "suite": "benchmarks/multifile (README.md)",
+    "tasks": {
+      "parcel-ledger": {
+        "kind": "multi-module bug fix",
+        "hiddenChecks": 13,
+        "mutants": 3,
+        "runs": 2,
+        "passes": 1,
+        "promptVersion": 1,
+        "cliRun": "t-20261205-162626-80be: hidden 11/13 (runtime prompt, not benchmark harness)"
+      },
+      "shift-roster": {
+        "kind": "new module",
+        "hiddenChecks": 12,
+        "mutants": 3,
+        "runs": 1,
+        "passes": 1,
+        "firstRun": {
+          "evidence": "experiments/strata-dflash2-65536-20261205-161111-hermes-multifile-shift-roster-q4_0-ram4",
+          "hidden": "12/12",
+          "toolCalls": 3,
+          "agentSeconds": 257.0,
+          "admission": "auto -> 4 GiB at 15.04",
+          "minAvailableGiB": 6.23,
+          "maxGpuC": 72.91,
+          "systemWriteGiB": 0.161,
+          "review": "accepted"
+        }
+      },
+      "sensor-refactor": {
+        "kind": "cross-file refactor (behavioural single-source check)",
+        "hiddenChecks": 13,
+        "mutants": 3,
+        "runs": 1,
+        "passes": 1,
+        "firstRun": {
+          "evidence": "experiments/strata-dflash2-65536-20261205-161600-hermes-multifile-sensor-refactor-q4_0-ram4",
+          "hidden": "13/13",
+          "toolCalls": 4,
+          "agentSeconds": 310.047,
+          "admission": "auto -> 4 GiB at 15.16",
+          "minAvailableGiB": 6.58,
+          "maxGpuC": 73.38,
+          "systemWriteGiB": 0.129,
+          "review": "accepted"
+        }
+      }
+    },
+    "runnerPromptVersion": 2,
+    "summary": "3 original tasks: 3/4 live runs passed (parcel-ledger 1/2, shift-roster 1/1, sensor-refactor 1/1)"
+  },
+  "operationalRelease": {
+    "version": "0.1.0",
+    "date": "2026-12-05",
+    "entryPoint": [
+      "hermeslab.ps1",
+      "hermeslab.cmd",
+      "python -B -m hermeslab"
+    ],
+    "package": "hermeslab/",
+    "docs": [
+      "docs/user-guide.md",
+      "docs/release-readiness.md",
+      "docs/runtime-interfaces.md"
+    ],
+    "registry": "config/model-registry.json",
+    "state": "state/",
+    "tests": {
+      "scripts/Test-HermesLabRuntime.py": "54/54",
+      "selftest": "8/8 suites"
+    },
+    "live": {
+      "gemmaSession": "start/ask/stop ok; 7 processes terminated, 0 refused",
+      "qwenSession": {
+        "receipt": "state/sessions/20261205-162541-qwen-flash-next",
+        "samples": 734,
+        "warnings": 0,
+        "minAvailableGiB": 6.257,
+        "maxGpuC": 75.22,
+        "systemWriteGiB": 0.672,
+        "readyS": 28
+      },
+      "multiFileTask": {
+        "id": "t-20261205-162626-80be",
+        "runtimeStatus": "done (visible tests passed)",
+        "independentHidden": "11/13 (same two parcel-ledger rules missed)"
+      },
+      "docTask": {
+        "first": "t-20261205-163351-32aa (context lacked file contents; truncated) -> fixed",
+        "rerun": "t-20261205-164144-8570 grounded, 1 continuation, 651 s on Qwen"
+      },
+      "cancel": "t-20261205-165235-a52b cancelled mid agent step in ~1 s, no orphaned agent processes",
+      "crashRecovery": "daemon force-killed; recover terminated 7 verified processes, cleared stale lease"
+    },
+    "benchmarkLauncherLease": "Invoke-StrataThroughput.py takes the same inference lease",
+    "verdict": "ready for supervised use; see docs/release-readiness.md for limits"
+  }
+}

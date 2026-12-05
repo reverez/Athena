@@ -1,0 +1,96 @@
+﻿{
+    "domain":  "compositional-arithmetic",
+    "seed":  1729,
+    "passed":  3,
+    "level":  2,
+    "results":  [
+                    {
+                        "usage":  {
+                                      "completion_tokens":  150,
+                                      "prompt_tokens":  53,
+                                      "total_tokens":  203,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  2.1181106,
+                        "answer":  "4410",
+                        "case":  0,
+                        "expected":  4410,
+                        "finish_reason":  "stop",
+                        "passed":  true,
+                        "timings":  {
+                                        "cache_n":  0,
+                                        "prompt_n":  53,
+                                        "prompt_ms":  101.034,
+                                        "prompt_per_token_ms":  1.906301886792453,
+                                        "prompt_per_second":  524.5758853455272,
+                                        "predicted_n":  150,
+                                        "predicted_ms":  1846.73,
+                                        "predicted_per_token_ms":  12.311533333333333,
+                                        "predicted_per_second":  81.22465114012336
+                                    },
+                        "prompt":  "Start at 19. Apply these operations in order: add 2; multiply by 6; multiply by 5; multiply by 7. Return only the final integer."
+                    },
+                    {
+                        "usage":  {
+                                      "completion_tokens":  214,
+                                      "prompt_tokens":  53,
+                                      "total_tokens":  267,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  2.6465129,
+                        "answer":  "1026",
+                        "case":  1,
+                        "expected":  1026,
+                        "finish_reason":  "stop",
+                        "passed":  true,
+                        "timings":  {
+                                        "cache_n":  0,
+                                        "prompt_n":  53,
+                                        "prompt_ms":  31.381,
+                                        "prompt_per_token_ms":  0.5920943396226415,
+                                        "prompt_per_second":  1688.9200471622958,
+                                        "predicted_n":  214,
+                                        "predicted_ms":  2583.453,
+                                        "predicted_per_token_ms":  12.072210280373831,
+                                        "predicted_per_second":  82.83487255235532
+                                    },
+                        "prompt":  "Start at 17. Apply these operations in order: add 2; multiply by 3; multiply by 3; multiply by 6. Return only the final integer."
+                    },
+                    {
+                        "usage":  {
+                                      "completion_tokens":  116,
+                                      "prompt_tokens":  51,
+                                      "total_tokens":  167,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  1.4411663,
+                        "answer":  "80",
+                        "case":  2,
+                        "expected":  80,
+                        "finish_reason":  "stop",
+                        "passed":  true,
+                        "timings":  {
+                                        "cache_n":  0,
+                                        "prompt_n":  51,
+                                        "prompt_ms":  30.742,
+                                        "prompt_per_token_ms":  0.6027843137254902,
+                                        "prompt_per_second":  1658.968186845358,
+                                        "predicted_n":  116,
+                                        "predicted_ms":  1395.416,
+                                        "predicted_per_token_ms":  12.029448275862068,
+                                        "predicted_per_second":  83.12933204148442
+                                    },
+                        "prompt":  "Start at 10. Apply these operations in order: multiply by 7; add 2; add 2; add 6. Return only the final integer."
+                    }
+                ],
+    "timestamp":  "2026-12-03T16:53:42.1007145+00:00",
+    "model":  "gemma-4-E4B_q4_0-it.gguf",
+    "schema":  1,
+    "cases":  3
+}

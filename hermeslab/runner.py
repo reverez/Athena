@@ -1,0 +1,447 @@
+"""Execute a task's step graph: route, run, verify, correct, escalate, gate, cancel, persist."""
+import json
+import re
+import shlex
+import shutil
+import sys
+from pathlib import Path
+
+import psutil
+
+from . import context, hermes, router, sandbox, session, tasks
+from .paths import TASKS, utc
+
+PY_ALIASES = {"python", "python3", "py", "python.exe"}
+
+
+# ---------------------------------------------------------------------------- helpers
+def acceptance_commands(task):
+    cmds = []
+    for a in task["acceptance"]:
+        argv = a["command"] if isinstance(a["command"], list) else shlex.split(a["command"], posix=True)
+        if argv and argv[0].lower() in PY_ALIASES:
+            argv = [sys.executable] + argv[1:]
+        cmds.append(argv)
+    return cmds
+
+
+def ready_step(task):
+    done = {s["id"] for s in task["steps"] if s["status"] in ("done", "skipped")}
+    for s in task["steps"]:
+        if s["status"] == "pending" and all(d in done for d in s["depends_on"]):
+            return s
+    return None
+
+
+def gate(task, step):
+    """Return a gate id if the mode requires approval before this step."""
+    approved = set(task.get("approved_gates", []))
+    if task["mode"] == "plan" and step["kind"] == "agent" and "plan" not in approved:
+        return "plan"
+    if task["mode"] in ("plan", "supervised") and step.get("from_decompose") and "decomposition" not in approved:
+        return "decomposition"
+    return None
+
+
+def workspace(task):
+    return Path(task["workspace"])
+
+
+def hidden_dir(task):
+    d = workspace(task) / context.HIDDEN
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def deliverables(task):
+    return TASKS / task["id"] / "deliverables"
+
+
+def step_dir(task, step):
+    d = TASKS / task["id"] / "steps" / f"{step['id']}-{step['attempts']}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def criteria_text(task):
+    lines = [f"- {c}" for c in task["criteria"]]
+    lines += [f"- command passes: {' '.join(c)}" for c in acceptance_commands(task)]
+    return "\n".join(lines) or "- the objective is met"
+
+
+# ---------------------------------------------------------------------------- step kinds
+def do_inspect(task, step, echo):
+    ws = workspace(task)
+    text, meta = context.collect(ws, task["objective"], contents_chars=0 if step.get("retrieve") else 30000)
+    hits = []
+    if step.get("retrieve"):
+        hits = context.retrieve(ws, task["objective"])
+        text += "\n\n## Retrieved passages\n" + "\n\n".join(
+            f"### {h['path']} (chunk {h['chunk']}, score {h['score']})\n{h['text']}" for h in hits)
+    (hidden_dir(task) / "context.md").write_text(text, encoding="utf-8")
+    (deliverables(task) / "context.md").write_text(text, encoding="utf-8")
+    return True, {**meta, "retrieved": len(hits), "context_chars": len(text)}
+
+
+SPEC_CHECK = f"{context.HIDDEN}/spec_check.py"
+SPEC_RUN = ("import os, runpy, sys; sys.path.insert(0, os.getcwd()); "
+            f"runpy.run_path({SPEC_CHECK!r}, run_name='__main__')")
+
+
+def spec_counts(text):
+    m = re.findall(r"(\d+)\s*/\s*(\d+) requirements passed", text or "")
+    return (int(m[-1][0]), int(m[-1][1])) if m else None
+
+
+def do_verify(task, step, echo):
+    results, ok = [], True
+    cmds = acceptance_commands(task)
+    if step.get("spec_check"):
+        if not (workspace(task) / SPEC_CHECK).exists():
+            return False, {"all_passed": False, "commands": [], "reason": f"{SPEC_CHECK} was not written",
+                           "output_tail": f"{SPEC_CHECK} is missing; write it as instructed."}
+        cmds = cmds + [[sys.executable, "-B", "-c", SPEC_RUN]]
+    for i, argv in enumerate(cmds):
+        r = sandbox.run(argv, cwd=workspace(task), timeout=300, log_path=step_dir(task, step) / f"verify-{i}.log",
+                        cancelled=lambda: tasks.cancel_requested(task["id"]))
+        results.append(r)
+        passed = r.get("returncode") == 0 and not r["timed_out"]
+        ok &= passed
+        label = "requirement checks" if argv[-1] == SPEC_RUN else ' '.join(argv[1:] if argv[0] == sys.executable else argv)
+        echo(f"  verify {label} -> {'pass' if passed else 'FAIL'} ({r['seconds']} s)")
+    extra = {}
+    if step.get("spec_check") and results:
+        counts = spec_counts(results[-1].get("output_tail"))
+        extra["requirements"] = {"passed": counts[0], "total": counts[1]} if counts else None
+        if counts is None or counts[1] == 0:  # a check script that reports nothing proves nothing
+            ok = False
+            extra["reason"] = "requirement check did not report 'N/M requirements passed'"
+    if step.get("informational"):
+        return True, {"informational": True, "all_passed": ok, "commands": results}
+    return ok, {"all_passed": ok, "commands": results, **extra}
+
+
+def chat_prompt(task, step):
+    ctx = (hidden_dir(task) / "context.md").read_text(encoding="utf-8") if (hidden_dir(task) / "context.md").exists() else ""
+    ctx = ctx[:48000]
+    system = ("You are a careful local engineering assistant. Use only the supplied context; never invent files, "
+              "results or citations. Say plainly when the context is insufficient.")
+    user = (f"Objective: {task['objective']}\n\nAcceptance criteria:\n{criteria_text(task)}\n\n"
+            f"Instructions: {step.get('instructions', '')}\n\nContext:\n{ctx}")
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def do_generate(task, step, echo):
+    s = session.ready()
+    messages = chat_prompt(task, step)
+    text, usage, secs = session.chat(messages, max_tokens=1800)
+    continued = 0
+    while usage.get("finish_reason") == "length" and continued < 2:  # bounded continuation of a cut-off answer
+        messages = messages + [{"role": "assistant", "content": text},
+                               {"role": "user", "content": "Continue exactly where you stopped. Do not repeat text."}]
+        more, usage, more_secs = session.chat(messages, max_tokens=1800)
+        text, secs, continued = text + more, secs + more_secs, continued + 1
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+    truncated = usage.get("finish_reason") == "length"
+    if truncated:
+        text += "\n\n> Note: output reached the generation limit and may be incomplete."
+    out = deliverables(task) / step.get("output", f"{step['id']}.md")
+    out.write_text(text + "\n", encoding="utf-8")
+    ok = len(text) >= 200
+    return ok, {"output": out.name, "chars": len(text), "usage": usage, "seconds": round(secs, 1),
+                "continuations": continued, "truncated": truncated,
+                "model_id": s["model_id"], "reason": None if ok else "output too short or empty"}
+
+
+PLAN_SCHEMA = ('{"steps": [{"title": "short title", "kind": "agent" or "generate", "instructions": "what to do and '
+               'how to check it", "depends_on": [indexes of earlier steps]}]}')
+
+
+def parse_plan(text):
+    m = re.search(r"\{.*\}", re.sub(r"<think>.*?</think>", "", text, flags=re.S), re.S)
+    if not m:
+        raise ValueError("no JSON object in the reply")
+    plan = json.loads(m.group(0))
+    steps = plan.get("steps")
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 8:
+        raise ValueError("steps must be a list of 1-8 items")
+    for i, s in enumerate(steps):
+        if s.get("kind") not in ("agent", "generate") or not s.get("title") or not s.get("instructions"):
+            raise ValueError(f"step {i} needs title, instructions and kind agent|generate")
+        deps = s.get("depends_on", [])
+        if not isinstance(deps, list) or any(not isinstance(d, int) or not 0 <= d < i for d in deps):
+            raise ValueError(f"step {i} depends_on must list earlier step indexes")
+    return steps
+
+
+def do_decompose(task, step, echo):
+    messages = chat_prompt(task, {**step, "instructions": (
+        "Decompose the objective into at most 6 concrete, verifiable steps in dependency order. Use kind 'agent' for "
+        "steps that inspect, run or change files in the project and 'generate' for writing documents. Reply with "
+        f"JSON only, exactly this shape: {PLAN_SCHEMA}")})
+    errors = []
+    for attempt in range(2):
+        text, usage, secs = session.chat(messages, max_tokens=1500, temperature=0.1)
+        try:
+            plan = parse_plan(text)
+            break
+        except (ValueError, json.JSONDecodeError) as e:
+            errors.append(str(e))
+            messages += [{"role": "assistant", "content": text},
+                         {"role": "user", "content": f"That was not valid ({e}). Reply with the JSON only."}]
+    else:
+        plan = [{"title": "Carry out the objective", "kind": "agent", "instructions": task["objective"], "depends_on": []}]
+        errors.append("fell back to a single agent step")
+    md = [f"# Plan: {task['objective']}", ""] + [
+        f"{i + 1}. **{s['title']}** ({s['kind']}{', after ' + ', '.join(str(d + 1) for d in s.get('depends_on', [])) if s.get('depends_on') else ''})"
+        f"\n   {s['instructions']}" for i, s in enumerate(plan)]
+    (deliverables(task) / step.get("output", "plan.md")).write_text("\n".join(md) + "\n", encoding="utf-8")
+    (deliverables(task) / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    if step.get("execute"):
+        insert_plan(task, step, plan)
+    return True, {"steps": len(plan), "parse_errors": errors}
+
+
+def insert_plan(task, step, plan):
+    idx = next(i for i, s in enumerate(task["steps"]) if s["id"] == step["id"])
+    new = []
+    for i, p in enumerate(plan):
+        if p.get("depends_on"):
+            deps = [f"d{d + 1}" for d in p["depends_on"]]
+        else:
+            deps = [step["id"]] if i == 0 else [f"d{i}"]  # no stated dependency: run after the previous step
+        new.append({"id": f"d{i + 1}", "title": p["title"], "kind": p["kind"], "depends_on": deps,
+                    "instructions": p["instructions"], "status": "pending", "attempts": 0, "max_attempts": 2,
+                    "model": None, "route_reason": None, "started": None, "finished": None, "result": None,
+                    "from_decompose": True, "output": f"{p['title'][:40]}.md".replace("/", "-")})
+    new_ids = [s["id"] for s in new]
+    last_agent = next((s["id"] for s in reversed(new) if s["kind"] == "agent"), None)
+    for s in task["steps"][idx + 1:]:
+        if step["id"] in s["depends_on"]:  # later fixed steps wait for every stage
+            s["depends_on"] = [d for d in s["depends_on"] if d != step["id"]] + new_ids
+        if s["kind"] == "verify" and last_agent:
+            s["fixes"] = last_agent
+    task["steps"][idx + 1:idx + 1] = new
+
+
+def agent_prompt(task, step, feedback=None):
+    turns = task["permissions"]["max_agent_turns"]
+    cmds = acceptance_commands(task)
+    verify = "; ".join('"' + '" "'.join(c) + '"' if c[0] == sys.executable else " ".join(c) for c in cmds) or \
+        "the project's own tests if it has any"
+    prior = ""
+    done = [s for s in task["steps"] if s["status"] == "done" and s["kind"] in ("agent", "generate") and s["id"] != step["id"]]
+    if done:
+        prior = "Earlier steps already completed: " + "; ".join(s["title"] for s in done) + ". "
+    if step.get("self_check"):
+        text = (
+            f"You are working in a disposable copy of a project (the current directory); only change files inside it. "
+            f"Objective: {task['objective']}\nAcceptance criteria:\n{criteria_text(task)}\n"
+            f"{step['instructions']}\n"
+            f"Project context is in .hermeslab/context.md. Start spec_check.py with "
+            f"`import os, sys; sys.path.insert(0, os.getcwd())` and run it from the project folder with "
+            f"\"{Path(sys.executable).as_posix()}\" -B .hermeslab/spec_check.py. Acceptance commands: {verify}. "
+            f"You have at most {turns} tool calls; plan for about {max(5, turns // 2)}. When both pass, stop calling "
+            f"tools and reply with the summary. Observe all tool safety and approval rules.")
+        if feedback:
+            text += (f"\n\nThe independent re-run did not pass. Fix the cause (code or a check that misreads the "
+                     f"spec). Output:\n{feedback[-2500:]}")
+        return text
+    text = (
+        f"You are working in a disposable copy of a project (the current directory); only change files inside it. "
+        f"Objective: {task['objective']} "
+        f"This step: {step['title']}. {step.get('instructions', '')} {prior}"
+        f"Acceptance criteria:\n{criteria_text(task)}\n"
+        f"Project context is in .hermeslab/context.md (read it first, in the same command as listing the files you need). "
+        f"You have at most {turns} tool calls; plan for about {max(4, turns // 2)}: inspect in one command, write each "
+        f"file with its complete content in one command, then verify with: {verify}. "
+        f"Use \"{Path(sys.executable).as_posix()}\" for Python. Do not write scratch or probe scripts and never edit tests "
+        f"unless the objective asks for it. As soon as verification passes, stop calling tools and reply with a short "
+        f"summary of the files changed and the result. Observe all tool safety and approval rules.")
+    if feedback:
+        text += f"\n\nA previous attempt did not pass verification. Fix the cause. Verification output:\n{feedback[-2500:]}"
+    return text
+
+
+def do_agent(task, step, echo):
+    s = session.ready()
+    feedback = step.pop("feedback", None)
+    if step.get("self_check"):  # keep the pre-check state so review (and evaluation) can see what the check changed
+        pre = TASKS / task["id"] / "pre-selfcheck"
+        if not pre.exists():
+            shutil.copytree(workspace(task), pre, ignore=shutil.ignore_patterns("__pycache__", context.HIDDEN))
+    out = hermes.run_agent(agent_prompt(task, step, feedback), s, workspace(task), step_dir(task, step),
+                           max_turns=task["permissions"]["max_agent_turns"],
+                           cancelled=lambda: tasks.cancel_requested(task["id"]))
+    final = out.pop("final", None)
+    if final:
+        (step_dir(task, step) / "final.md").write_text(final, encoding="utf-8")
+    ok = out["returncode"] == 0 and not out["timed_out"] and not out["cancelled"]
+    if step.get("self_check"):  # the deterministic re-run judges this step; a used-up turn budget is not failure
+        ok = not out["timed_out"] and not out["cancelled"]
+    for name in step.get("outputs") or ([step["output"]] if step.get("output") else []):
+        src = hidden_dir(task) / name
+        if src.exists():
+            (deliverables(task) / name).write_text(src.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+        else:
+            ok = False
+            out["reason"] = f"agent did not write .hermeslab/{name}"
+    out["summary"] = (final or "")[:1500]
+    return ok, out
+
+
+def do_deliver(task, step, echo):
+    base = TASKS / task["id"] / "baseline"
+    patch, changed = context.diff(base, workspace(task))
+    d = deliverables(task)
+    (d / "changes.patch").write_text(patch, encoding="utf-8")
+    (d / "changed-files.json").write_text(json.dumps(changed, indent=2), encoding="utf-8")
+    verify = [s for s in task["steps"] if s["kind"] == "verify" and not s.get("informational")]
+    lines = [f"# Task {task['id']}", "", f"Objective: {task['objective']}", f"Workflow: {task['workflow']}, mode {task['mode']}",
+             "", "## Steps"]
+    for s in task["steps"]:
+        lines.append(f"- {s['id']} {s['title']}: {s['status']} (model {s.get('model') or '-'}, attempts {s['attempts']})")
+    lines += ["", "## Verification"]
+    lines += [f"- {s['id']}: {'passed' if s['status'] == 'done' else s['status']}" for s in verify] or ["- no acceptance commands given"]
+    sc = next((s for s in task["steps"] if s.get("spec_check")), None)
+    pre = TASKS / task["id"] / "pre-selfcheck"
+    if sc:
+        req = (sc.get("result") or {}).get("requirements")
+        lines += ["", "## Requirement self-check",
+                  f"- {req['passed']}/{req['total']} written requirements passed the agent's own checks "
+                  f"(see requirements.md and spec_check.py; the checks are model-written, review them)"
+                  if req else f"- {sc['status']}: no requirement count recorded"]
+        if pre.exists():
+            sc_patch, sc_changed = context.diff(pre, workspace(task))
+            (d / "selfcheck-changes.patch").write_text(sc_patch, encoding="utf-8")
+            lines += [f"- files the self-check changed: {', '.join(c['path'] for c in sc_changed) or 'none'}"]
+    lines += ["", "## Changed files (in the task workspace; the source folder is untouched)"]
+    lines += [f"- {c['status']}: {c['path']}" for c in changed] or ["- none"]
+    if task.get("source") and changed:
+        lines += ["", f"Review `changes.patch`, then apply with: hermeslab task apply {task['id']}"]
+    (d / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return True, {"changed_files": len(changed), "patch_bytes": len(patch.encode())}
+
+
+KINDS = {"inspect": do_inspect, "verify": do_verify, "generate": do_generate, "decompose": do_decompose,
+         "agent": do_agent, "deliver": do_deliver}
+
+
+# ---------------------------------------------------------------------------- correction
+def on_failure(task, step, echo):
+    """Bounded correction, then escalation, then explicit review. Returns True to keep running."""
+    if step["kind"] == "verify" and step.get("fixes"):
+        target = next((s for s in task["steps"] if s["id"] == step["fixes"]), None)
+        if target and target["attempts"] < target["max_attempts"]:
+            res = step["result"] or {}
+            tail = "\n".join([c.get("output_tail", "") for c in res.get("commands", [])]
+                             + [x for x in (res.get("reason"), res.get("output_tail")) if x])
+            target.update(status="pending", feedback=tail)
+            step.update(status="pending")
+            tasks.event(task, step["id"], "correction", f"re-running {target['id']} with verification feedback "
+                                                        f"(attempt {target['attempts'] + 1}/{target['max_attempts']})")
+            echo(f"  correction: re-running {target['id']} with the failing output")
+            return True
+    if step["kind"] in ("agent", "generate", "decompose") and step["attempts"] < step["max_attempts"]:
+        up = router.escalate(step.get("model"))
+        if up:
+            step.update(status="pending", model_override=up)
+            tasks.event(task, step["id"], "escalation", f"{step['model']} -> {up}")
+            echo(f"  escalating {step['id']}: {step['model']} -> {up}")
+            return True
+        if step["kind"] != "agent":
+            step.update(status="pending")
+            tasks.event(task, step["id"], "retry", f"attempt {step['attempts'] + 1}")
+            return True
+    task["status"] = "needs-review"
+    task["error"] = f"step {step['id']} failed after {step['attempts']} attempt(s); see steps/ and events.jsonl"
+    tasks.event(task, step["id"], "needs-review", task["error"])
+    return False
+
+
+# ---------------------------------------------------------------------------- main loop
+def run(task_id, echo=print, stop_session_after=False):
+    task = tasks.load(task_id)
+    if task["status"] in tasks.TERMINAL:
+        echo(f"task {task_id} is already {task['status']}")
+        return task
+    tasks.claim(task)
+    task["status"] = "running"
+    tasks.save(task)
+    tasks.event(task, None, "running", None)
+    try:
+        while True:
+            if tasks.cancel_requested(task_id):
+                task["status"] = "cancelled"
+                tasks.event(task, None, "cancelled", None)
+                break
+            step = ready_step(task)
+            if step is None:
+                pending = [s for s in task["steps"] if s["status"] not in ("done", "skipped")]
+                if pending:
+                    task["status"] = "needs-review"
+                    task["error"] = f"blocked steps: {[s['id'] for s in pending]}"
+                else:
+                    task["status"] = "done"
+                    task["result"] = {"deliverables": str(deliverables(task)),
+                                      "verified": all(s["status"] == "done" for s in task["steps"] if s["kind"] == "verify")}
+                tasks.event(task, None, task["status"], task.get("error"))
+                break
+            g = gate(task, step)
+            if g:
+                task["status"] = "awaiting-approval"
+                task["awaiting_gate"] = g
+                tasks.event(task, step["id"], "awaiting-approval", f"gate '{g}': review deliverables, then: "
+                                                                   f"hermeslab task approve {task_id}")
+                echo(f"awaiting approval ({g}) before step {step['id']}; review {deliverables(task)} then "
+                     f"run: hermeslab task approve {task_id}")
+                break
+            loaded = session.ready()
+            prompt_chars = len(json.dumps(chat_prompt(task, step))) if step["kind"] == "generate" else 0
+            model, why = router.route(step, task, loaded=loaded, prompt_chars=prompt_chars)
+            step["model"], step["route_reason"] = model, why
+            if model is None:
+                step["status"] = "failed"
+                step["result"] = {"reason": why}
+                task["status"] = "needs-review"
+                task["error"] = f"cannot route step {step['id']}: {why}"
+                tasks.event(task, step["id"], "blocked", why)
+                break
+            if model != "deterministic":
+                session.ensure(model, context=65536, echo=lambda m: echo("  " + m))
+            step.update(status="running", started=utc(), attempts=step["attempts"] + 1)
+            tasks.save(task)
+            tasks.event(task, step["id"], "start", {"model": model, "why": why, "attempt": step["attempts"]})
+            echo(f"[{step['id']}] {step['title']} -> {model} ({why})")
+            try:
+                ok, result = KINDS[step["kind"]](task, step, echo)
+            except Exception as e:  # noqa: BLE001 - recorded, then handled as a step failure
+                ok, result = False, {"error": repr(e)}
+            if tasks.cancel_requested(task_id):
+                step.update(status="pending", result=result)
+                continue
+            step.update(status="done" if ok else "failed", finished=utc(), result=result)
+            tasks.event(task, step["id"], "done" if ok else "failed",
+                        {k: v for k, v in (result or {}).items() if k in ("reason", "error", "all_passed", "returncode",
+                                                                         "seconds", "tool_call_count", "chars")})
+            tasks.save(task)
+            if not ok and not on_failure(task, step, echo):
+                break
+            tasks.save(task)
+    except KeyboardInterrupt:
+        task["status"] = "interrupted"
+        tasks.event(task, None, "interrupted", "keyboard interrupt; resume with hermeslab task resume")
+    except Exception as e:  # noqa: BLE001
+        task["status"] = "failed"
+        task["error"] = repr(e)
+        tasks.event(task, None, "failed", repr(e))
+    finally:
+        for s in task["steps"]:
+            if s["status"] == "running":
+                s["status"] = "pending"
+        task["runner"] = None
+        tasks.save(task)
+        if stop_session_after:
+            session.stop(echo=echo)
+    echo(f"task {task_id}: {task['status']}" + (f" - {task['error']}" if task.get("error") else ""))
+    return task

@@ -1,0 +1,23 @@
+{
+  "reviewer": "Claude Code (manual source review)",
+  "verdict": "accepted",
+  "notes": "Pure; single to_celsius in convert.py with unit validation and absolute-zero check; readings.py and alerts.py import and call it with no own arithmetic; package exports all three.",
+  "files": [
+    {
+      "file": "sensors/__init__.py",
+      "sha256": "8645e9d1787d1dfff3586ca7f9b73761084c1ef12d3269bcf8642b0a0a1358b2"
+    },
+    {
+      "file": "sensors/alerts.py",
+      "sha256": "3e050d9990231bc4764f9902996154e41ca2c22be72b700b5b05a4aaa0fb881e"
+    },
+    {
+      "file": "sensors/convert.py",
+      "sha256": "c6a730cea2d7ab85f272cd983daf6e490bb5fd2c8bc27c354b13854ca3573a85"
+    },
+    {
+      "file": "sensors/readings.py",
+      "sha256": "2f8ce22d4ea1bb5e5fb84534bf04aec2de35b9ec3ae4d3a71aeda77262b204e5"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+﻿{
+    "endpoint":  "http://127.0.0.1:18080/v1",
+    "timestamp":  "2026-12-03T16:44:13.3437478+00:00",
+    "model":  "gemma-4-E4B_q4_0-it.gguf",
+    "results":  [
+                    {
+                        "passed":  true,
+                        "answer":  "95",
+                        "finish_reason":  "stop",
+                        "case":  "arithmetic",
+                        "usage":  {
+                                      "completion_tokens":  3,
+                                      "prompt_tokens":  32,
+                                      "total_tokens":  35,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  3.6932183999999997
+                    },
+                    {
+                        "passed":  true,
+                        "answer":  "{\"answer\": 84}",
+                        "finish_reason":  "stop",
+                        "case":  "structured-json",
+                        "usage":  {
+                                      "completion_tokens":  8,
+                                      "prompt_tokens":  41,
+                                      "total_tokens":  49,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  0.15032189999999998
+                    },
+                    {
+                        "passed":  true,
+                        "finish_reason":  "tool_calls",
+                        "case":  "tool-call",
+                        "tool_calls":  [
+                                           {
+                                               "type":  "function",
+                                               "function":  {
+                                                                "name":  "multiply",
+                                                                "arguments":  "{\"a\":6,\"b\":7}"
+                                                            },
+                                               "id":  "V7I4nBXmqOCETxi3vkkyUz7Kl3omkMa8"
+                                           }
+                                       ],
+                        "usage":  {
+                                      "completion_tokens":  50,
+                                      "prompt_tokens":  87,
+                                      "total_tokens":  137,
+                                      "prompt_tokens_details":  {
+                                                                    "cached_tokens":  0
+                                                                }
+                                  },
+                        "seconds":  0.6583949
+                    }
+                ]
+}

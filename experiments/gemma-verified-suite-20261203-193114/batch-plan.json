@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "prior": "gemma-verified-suite-20261203-193114",
+  "language": "statements",
+  "seed": 462811,
+  "accepted": [
+    {
+      "task": "compose-1",
+      "attempts": 1,
+      "candidate_sha256": "795d508d91d116202095d7a2029ce2883a483d972507da79775d3c9c69359272",
+      "specialist_seconds": 3.125
+    },
+    {
+      "task": "compose-2",
+      "attempts": 1,
+      "candidate_sha256": "f18cc6ca2f21c438c30653054bb9b46822e8bdbd650aad97caf2682a5b15ec16",
+      "specialist_seconds": 2.610000000000582
+    },
+    {
+      "task": "compose-3",
+      "attempts": 1,
+      "candidate_sha256": "541e1ee1cd1ed927e9e7039873907f9451cd1db7515f590aba3eafb8bb88a9ee",
+      "specialist_seconds": 2.3439999999973224
+    },
+    {
+      "task": "compose-4",
+      "attempts": 1,
+      "candidate_sha256": "1de123929ee78d5126977bbde7f00c642e41c605adf63cd82178598ef0edc7f6",
+      "specialist_seconds": 2.2969999999913853
+    },
+    {
+      "task": "compose-5",
+      "attempts": 1,
+      "candidate_sha256": "0de1348884ac6e19e7370c02efd713a5d474a10851bc2aa5a9de19c0f1bfc11f",
+      "specialist_seconds": 2.610000000000582
+    },
+    {
+      "task": "compose-6",
+      "attempts": 1,
+      "candidate_sha256": "d8846da560808680370de02a36086f6221b6f0d5e6bab2b77ef3d284364e98f1",
+      "specialist_seconds": 2.3440000000118744
+    }
+  ],
+  "pending_primary": [],
+  "blocked": [],
+  "planned_primary_sessions": 0,
+  "scope": "batch planning only; no engine launched"
+}

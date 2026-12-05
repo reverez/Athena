@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "model": "gemma-4-E4B_q4_0-it.gguf",
+  "seed": 462811,
+  "language": "expression",
+  "domain": "restricted integer program synthesis, no generated Python execution",
+  "cases": 1,
+  "accepted": 0,
+  "first_attempt_passes": 0,
+  "request_seconds": 3.75,
+  "wall_seconds": 3.764999999999418,
+  "results": [
+    {
+      "task": "compose-1",
+      "prompt": "Write exactly one Python function transform(x) with a single return expression. Only integer constants, x, +,-,*,//,%, comparisons and conditional expressions are allowed. No assignments, imports, function calls, boolean operators, additional names, annotations or explanations. Substitute any intermediate expressions for y/z. Python floor division and modulo semantics apply. First let y be 8*x+7 if x is less than -3, else x*x-4. If y is divisible by 6, return y//6; otherwise return y modulo 7 minus 6.",
+      "stage": "primary",
+      "request_seconds": 3.75,
+      "attempts": [
+        {
+          "answer": "def transform(x):\n    y = -3 < x and 8*x+7 or x*x-4\n    return y%6==0 and y//6 or y%7-6",
+          "seconds": 1.764999999999418,
+          "score": {
+            "task": "compose-1",
+            "sha256": "fe85dbb888a369bbbe8fe543c869a0a7ae74623acc7639b76cbec3bfbe1763dc",
+            "checks": 401,
+            "passed": 0,
+            "failed": 401,
+            "pass": false,
+            "failure_examples": [
+              {
+                "error": "expected exactly one return expression"
+              }
+            ]
+          },
+          "usage": {
+            "completion_tokens": 45,
+            "prompt_tokens": 127,
+            "total_tokens": 172,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          },
+          "timings": {
+            "cache_n": 0,
+            "prompt_n": 127,
+            "prompt_ms": 434.551,
+            "prompt_per_token_ms": 3.4216614173228344,
+            "prompt_per_second": 292.2556846031881,
+            "predicted_n": 45,
+            "predicted_ms": 1297.888,
+            "predicted_per_token_ms": 28.841955555555554,
+            "predicted_per_second": 34.671712813432286
+          }
+        },
+        {
+          "answer": "def transform(x):\n    return (8*x+7 if x<-3 else x*x-4)%(6==0 and (y//6 if y%6==0 else y%7-6) if y%6==0 else y%7-6)",
+          "seconds": 1.985000000000582,
+          "score": {
+            "task": "compose-1",
+            "sha256": "985918f0eff06bac5c7164747f5f0969c26280ee964b8373e946671a13847569",
+            "checks": 561,
+            "passed": 0,
+            "failed": 561,
+            "pass": false,
+            "failure_examples": [
+              {
+                "error": "disallowed AST node: BoolOp"
+              }
+            ]
+          },
+          "usage": {
+            "completion_tokens": 61,
+            "prompt_tokens": 200,
+            "total_tokens": 261,
+            "prompt_tokens_details": {
+              "cached_tokens": 122
+            }
+          },
+          "timings": {
+            "cache_n": 122,
+            "prompt_n": 78,
+            "prompt_ms": 66.02,
+            "prompt_per_token_ms": 0.8464102564102564,
+            "prompt_per_second": 1181.4601635867919,
+            "predicted_n": 61,
+            "predicted_ms": 1853.751,
+            "predicted_per_token_ms": 30.389360655737704,
+            "predicted_per_second": 32.90625332096921
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "run": "gemma-repair-suite-20261203-191935",
+  "task": "interval",
+  "sha256": "2d157cc0b2bd9f4a403ccbd15aa98b49ce8025fb29b92f24cb8dc19fea38d8cd",
+  "checks": 1116,
+  "passed": 1116,
+  "failed": 0,
+  "pass": true,
+  "failure_examples": []
+}

@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "label": "strata-dflash2-4096-20261203-182728-2",
+  "timestamp": "2026-12-03T18:31:18.952698+00:00",
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "max_tokens": 1024,
+  "wall_seconds": 109.18290960000013,
+  "first_content_seconds": 0.5207548999896972,
+  "content_chunks": 970,
+  "content_characters": 4647,
+  "usage": {
+    "prompt_tokens": 36,
+    "completion_tokens": 1024,
+    "total_tokens": 1060,
+    "prompt_tokens_details": {
+      "cached_tokens": 29
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "engine_timings": {
+    "cache_n": 29,
+    "prompt_n": 7,
+    "prompt_ms": 467.2,
+    "prompt_per_token_ms": 66.743,
+    "prompt_per_second": 15.0,
+    "predicted_n": 1024,
+    "predicted_ms": 108708.4,
+    "predicted_per_token_ms": 106.161,
+    "predicted_per_second": 9.4,
+    "draft_n": 630,
+    "draft_n_accepted": 568
+  },
+  "finish_reason": "length",
+  "completed_stream": true,
+  "error": null,
+  "generated_text": "# Tutorial: Principles of a Reproducible Scientific Experiment\n\nReproducibility is the cornerstone of the scientific method. It ensures that scientific findings are reliable, verifiable, and can be built upon by other researchers. A reproducible experiment is one where an independent researcher, following the same procedures and using the same data, can obtain the same results.\n\nBelow is a detailed, numbered tutorial on the principles and steps required to design, conduct, and report a reproducible scientific experiment.\n\n---\n\n## Phase 1: Pre-Experiment Design and Planning\n\n### 1. Define Clear, Testable Hypotheses\n*   **Principle:** Ambiguity leads to irreproducibility.\n*   **Action:** Formulate a specific, falsifiable hypothesis. Avoid vague language.\n    *   *Bad:* \"Exercise improves health.\"\n    *   *Good:* \"30 minutes of moderate-intensity aerobic exercise per day for 12 weeks reduces systolic blood pressure by at least 5 mmHg in adults aged 40\u201360 with pre-hypertension.\"\n*   **Why:** Clear hypotheses allow others to know exactly what you are testing and what constitutes success or failure.\n\n### 2. Establish a Detailed Experimental Protocol\n*   **Principle:** Every step must be documented so it can be replicated exactly.\n*   **Action:** Create a Standard Operating Procedure (SOP) that includes:\n    *   **Materials:** Exact brands, models, lot numbers, and specifications of all equipment and reagents.\n    *   **Procedures:** Step-by-step instructions, including timing, temperature, pressure, and environmental conditions.\n    *   **Controls:** Define positive, negative, and experimental controls explicitly.\n*   **Why:** Subtle variations in equipment or procedure can drastically alter results.\n\n### 3. Pre-Register the Study\n*   **Principle:** Prevent \"HARKing\" (Hypothesizing After Results are Known) and p-hacking.\n*   **Action:** Before collecting data, register your hypothesis, experimental design, and analysis plan in a public repository (e.g., OSF, ClinicalTrials.gov).\n*   **Why:** This creates a timestamped record of your intent, preventing you from changing your hypothesis or analysis methods after seeing the data to achieve a \"significant\" result.\n\n### 4. Determine Sample Size and Power Analysis\n*   **Principle:** Underpowered studies are prone to false negatives and irreproducible findings.\n*   **Action:** Conduct a statistical power analysis *before* data collection to determine the minimum sample size needed to detect an effect of a given size with a specified probability.\n*   **Why:** Small sample sizes often produce noisy, unstable results that cannot be replicated.\n\n### 5. Randomization and Blinding\n*   **Principle:** Bias is a major source of irreproducibility.\n*   **Action:**\n    *   **Randomization:** Use random assignment to groups to eliminate selection bias.\n    *   **Blinding:** Implement single-blind (participants don\u2019t know their group) or double-blind (participants and experimenters don\u2019t know) designs to prevent placebo effects and observer bias.\n*   **Why:** Without randomization and blinding, results may reflect researcher expectations or participant biases rather than true effects.\n\n---\n\n## Phase 2: Data Collection and Management\n\n### 6. Use Standardized Measurement Tools\n*   **Principle:** Inconsistent measurement leads to inconsistent results.\n*   **Action:** Calibrate all instruments before use. Use validated measurement scales. Document calibration logs.\n*   **Why:** If two researchers use uncalibrated tools, their data will not be comparable.\n\n### 7. Implement Rigorous Data Quality Control\n*   **Principle:** Dirty data leads to unreliable conclusions.\n*   **Action:**\n    *   Define inclusion/exclusion criteria *before* data collection.\n    *   Use automated scripts to check for outliers, missing data, and entry errors.\n    *   Maintain a data dictionary explaining every variable.\n*   **Why:** Ad-hoc data cleaning after collection can introduce bias. Pre-defined rules ensure consistency.\n\n### 8. Record All Metadata\n*   **Principle:** Context is essential for replication.\n*   **Action:** Log environmental conditions (temperature, humidity), time of day, participant demographics, and any deviations from the protocol.\n*   **Why:** Replicators need to know if a result was influenced by external factors (e.g., a heatwave affecting a biological experiment).\n\n---\n\n## Phase 3: Data Analysis\n\n### 9. Use Transparent and Pre-Specified Analysis Methods\n*   **Principle:** Analytical flexibility can lead to p-hacking.\n*   **Action:** Follow the analysis plan registered in Step 3. If deviations occur, document them explicitly and justify them.\n*",
+  "end_to_end_completion_tokens_per_second": 9.378757204323476
+}

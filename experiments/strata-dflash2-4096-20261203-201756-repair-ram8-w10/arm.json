@@ -1,0 +1,19 @@
+{
+  "mode": "dflash2",
+  "context": 4096,
+  "suite": "repair",
+  "kv": null,
+  "working_set_gib": 16,
+  "expert_slots": null,
+  "engine_set": [
+    "resident-budget-gib=8",
+    "pool-workers=10"
+  ],
+  "tag": "ram8-w10",
+  "launch_overrides": [
+    "--set",
+    "resident-budget-gib=8",
+    "--set",
+    "pool-workers=10"
+  ]
+}

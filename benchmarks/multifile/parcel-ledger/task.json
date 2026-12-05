@@ -1,0 +1,18 @@
+{
+  "id": "parcel-ledger",
+  "version": 1,
+  "created": "2026-12-05",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark",
+  "split": "held-out",
+  "summary": "Three-module package (units, parse, report); bugs and missing features span all three, spec in TASK.md",
+  "kind": "multi-module bug fix",
+  "package": "ledger",
+  "public_test_file": "test_ledger.py",
+  "editable": ["ledger/units.py", "ledger/parse.py", "ledger/report.py", "ledger/__init__.py"],
+  "protected": ["test_ledger.py", "TASK.md"],
+  "public_tests": "python -B -m unittest -v",
+  "hidden_checks": 13,
+  "files_needing_change": 3,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}

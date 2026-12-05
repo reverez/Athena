@@ -1,0 +1,15 @@
+{
+  "mode": "dflash2",
+  "context": 4096,
+  "suite": "primary",
+  "kv": null,
+  "working_set_gib": 16,
+  "expert_slots": null,
+  "ram_budget_gib": 8,
+  "engine_set": [],
+  "tag": null,
+  "launch_overrides": [
+    "--set",
+    "resident-budget-gib=8"
+  ]
+}

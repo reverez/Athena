@@ -1,0 +1,18 @@
+{
+  "id": "sensor-refactor",
+  "version": 1,
+  "created": "2026-12-05",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark",
+  "split": "held-out",
+  "kind": "cross-file refactor",
+  "summary": "Extract duplicated, inconsistent temperature conversion from readings.py and alerts.py into a new sensors/convert.py; fix Kelvin, strict limit, empty input, unknown units, absolute zero; refactor verified behaviourally by patching to_celsius",
+  "package": "sensors",
+  "public_test_file": "test_sensors.py",
+  "editable": ["sensors/convert.py", "sensors/readings.py", "sensors/alerts.py", "sensors/__init__.py"],
+  "protected": ["test_sensors.py", "TASK.md"],
+  "public_tests": "python -B -m unittest -v",
+  "hidden_checks": 13,
+  "files_needing_change": 4,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}

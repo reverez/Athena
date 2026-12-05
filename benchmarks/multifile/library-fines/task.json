@@ -1,0 +1,27 @@
+{
+  "id": "library-fines",
+  "version": 1,
+  "created": "2026-12-05",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark; written after the self-check was designed, never used to tune it",
+  "split": "held-out",
+  "kind": "bug fix + new module",
+  "summary": "Fix loans/fines.py (grace only for books, charged from day one after grace, cap, unknown kind) and add loans/report.py with plural/format/order rules; export it",
+  "package": "loans",
+  "public_test_file": "test_loans.py",
+  "editable": [
+    "loans/fines.py",
+    "loans/report.py",
+    "loans/__init__.py",
+    "loans/model.py",
+    "loans/dates.py"
+  ],
+  "protected": [
+    "test_loans.py",
+    "TASK.md"
+  ],
+  "public_tests": "python -B -m unittest -v",
+  "hidden_checks": 13,
+  "files_needing_change": 3,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}

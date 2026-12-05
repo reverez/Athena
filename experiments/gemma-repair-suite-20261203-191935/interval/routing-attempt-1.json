@@ -1,0 +1,9 @@
+{
+  "run": "gemma-repair-suite-20261203-191935",
+  "task": "interval",
+  "attempt": 1,
+  "tier": "specialist",
+  "decision": "ACCEPT_BENCHMARK",
+  "reason": "All reviewed checks passed; not a general correctness guarantee",
+  "scope": "advisory routing; no automatic code execution or model switch"
+}

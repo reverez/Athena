@@ -1,0 +1,22 @@
+{
+  "file": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
+  "partial": false,
+  "available_bytes": 28800138432,
+  "version": 3,
+  "tensor_count": 1,
+  "header_bytes": 173,
+  "metadata": {
+    "split.no": 1,
+    "split.count": 2,
+    "split.tensors.count": 1224
+  },
+  "tensor_type_counts": {
+    "20": 1
+  },
+  "parameter_count_from_shapes": 51200245760,
+  "expert_parameters": 0,
+  "expert_axis_sizes": [],
+  "expert_tensor_count": 0,
+  "expert_layer_count": 0,
+  "example_expert_tensors": []
+}

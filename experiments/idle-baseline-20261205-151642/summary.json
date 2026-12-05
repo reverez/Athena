@@ -1,0 +1,88 @@
+{
+  "seconds": 58.4,
+  "samples": 30,
+  "system_write_gib": 0.2508,
+  "system_write_mib_per_min": 264.03,
+  "system_read_gib": 0.1804,
+  "disk_write_mib_s": {
+    "min": 0.12,
+    "median": 1.935,
+    "max": 27.32
+  },
+  "page_write_mib_s": {
+    "min": 0.0,
+    "median": 0.0,
+    "max": 27.22
+  },
+  "pages_input_s": {
+    "min": 0.0,
+    "median": 1.9988185504255847,
+    "max": 10727.928228256496
+  },
+  "available_gib": {
+    "min": 11.877,
+    "median": 12.0855,
+    "max": 13.388
+  },
+  "commit_ratio": {
+    "min": 0.3732,
+    "median": 0.37465,
+    "max": 0.3783
+  },
+  "pagefile_usage_pct": {
+    "min": 0.0,
+    "median": 0.20819091796875,
+    "max": 0.44731140136718744
+  },
+  "gpu_temp_c": {
+    "min": 43.84,
+    "median": 45.685,
+    "max": 46.78
+  },
+  "unavailable_sensors": {
+    "ssd_temp_c": "raw NVMe queries disabled after a crash; Get-StorageReliabilityCounter needs admin",
+    "cpu_temp_c": "no supported non-admin CPU temperature interface"
+  },
+  "top_logical_writers": [
+    {
+      "process": "11300:SearchIndexer.exe",
+      "logical_write_mib": 86.8
+    },
+    {
+      "process": "4:System",
+      "logical_write_mib": 1.9
+    },
+    {
+      "process": "5016:claude.exe",
+      "logical_write_mib": 1.6
+    },
+    {
+      "process": "14060:claude.exe",
+      "logical_write_mib": 0.5
+    },
+    {
+      "process": "280:Registry",
+      "logical_write_mib": 0.3
+    },
+    {
+      "process": "19928:RazerAppEngine.exe",
+      "logical_write_mib": 0.3
+    },
+    {
+      "process": "12968:claude.exe",
+      "logical_write_mib": 0.3
+    },
+    {
+      "process": "3272:svchost.exe",
+      "logical_write_mib": 0.2
+    },
+    {
+      "process": "32700:razerwdl.exe",
+      "logical_write_mib": 0.2
+    },
+    {
+      "process": "32684:chrome.exe",
+      "logical_write_mib": 0.1
+    }
+  ]
+}
