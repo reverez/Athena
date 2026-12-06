@@ -3,10 +3,14 @@
 Run only against a trusted, separately checked-out #104 revision in hosted CI.
 No task creation, command execution from the draft, or real source export.
 """
+import copy
+import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import test_export
 from export import capture
@@ -18,6 +22,10 @@ sys.path.insert(0, str(DEPENDENCY / "benchmarks" / "selfdev_taskpack"))
 
 from taskpack import PackError, SCHEMA, pack_digest, sha
 from draft import build_reviewed_draft
+from task_receipt import review_task_receipt
+from materialize import stage, inventory
+from runtime_handoff import review_prepared_copy
+from hermeslab import context, tasks, workflows
 
 
 class ContractTests(unittest.TestCase):
@@ -96,6 +104,98 @@ class ContractTests(unittest.TestCase):
         exported["files"]["docs/example.md"] = b"modified after export\n"
         with self.assertRaises(PackError):
             self.reviewed(exported)
+
+
+    def synthetic_delivery(self, out_of_scope=False):
+        """Real source/copy/diff bytes; deliberately fabricated terminal check verdicts."""
+        exported = self.extract()
+        reviewed = self.reviewed(exported)
+        draft = reviewed["draft"]
+        tmp = tempfile.TemporaryDirectory(prefix="athena-combined-contract-")
+        self.addCleanup(tmp.cleanup)
+        parent = Path(tmp.name).resolve()
+        scratch = parent / "scratch"
+        scratch.mkdir()
+        source_pin = exported["receipt_sha256"]  # retained fixture receipt, not independent real custody
+        staged = stage(exported, scratch, expected_commit=self.fixture.commit,
+                       expected_manifest=self.expected, expected_receipt_sha256=source_pin)
+        source = Path(staged["source_root"])
+        task_id = "t-20261206-151000-abcd"
+        task_root = parent / "fixture-tasks"
+        workspace = task_root / task_id / "workspace"
+        baseline = task_root / task_id / "baseline"
+        tasks.copy_source(source, workspace)
+        with patch.object(tasks, "TASKS", task_root):
+            tasks.snapshot({"id": task_id, "workspace": str(workspace)})
+        pre = review_prepared_copy(staged, expected_root=source, expected_commit=self.fixture.commit,
+                 expected_manifest=self.expected, expected_receipt_sha256=source_pin,
+                 workspace_root=workspace, baseline_root=baseline)
+        self.assertFalse(pre["publication_authorized"])
+        self.assertFalse((workspace.parent / "task.json").exists())
+        # A deterministic fixture edit stands in for candidate generation; no runner or model.
+        (workspace / "docs/example.md").write_bytes(b"Revised example\n")
+        if out_of_scope:
+            (workspace / "utils/helper.py").write_bytes(b"def f(): return 2\n")
+        base_map, _ = inventory(baseline)
+        candidate_map, _ = inventory(workspace)
+        self.assertEqual(base_map, self.expected)
+        self.assertEqual(inventory(source)[0], self.expected)
+        base = {name: (baseline / name).read_bytes() for name in base_map}
+        candidate = {name: (workspace / name).read_bytes() for name in candidate_map}
+        patch_text, changes = context.diff(baseline, workspace)
+        artifacts = {"changes.patch": patch_text.encode("utf-8"),
+                     "changed-files.json": json.dumps(changes).encode("utf-8")}
+        runtime_digest = tasks.candidate_digest(workspace)
+        steps = copy.deepcopy(workflows.with_independent_check(draft["steps"]))
+        for step in steps:
+            step.update(status="done", attempts=1, result={})
+            if step["id"] == "verify":
+                step["result"] = {"all_passed": True, "commands": [
+                    {"command": [sys.executable, *check["command"][1:]],
+                     "returncode": 0, "timed_out": False, "cancelled": False}
+                    for check in draft["acceptance"]]}
+            elif step["id"] == "independent-verify":
+                step["result"] = {"all_passed": True, "returncode": 0, "reason": None,
+                                  "sha256": self.private["evaluator_sha256"],
+                                  "candidate_sha256": runtime_digest}
+            elif step["id"] == "deliver":
+                step["result"] = {"changed_files": len(changes),
+                                  "patch_bytes": len(artifacts["changes.patch"])}
+        task = {**{k: copy.deepcopy(draft[k]) for k in
+                   ("objective", "workflow", "mode", "acceptance", "criteria", "permissions")},
+                "schema": 1, "id": task_id, "status": "done", "runner": None,
+                "error": None, "result": {"verified": True, "warnings": []},
+                "approved_gates": ["decomposition"], "steps": steps,
+                "independent_check": {"sha256": self.private["evaluator_sha256"]}}
+        raw = json.dumps(task).encode("utf-8")
+        options = dict(pack_options=dict(expected_pack_sha256=self.pin,
+                           allowed_source_paths=self.paths, allowed_writable_paths=["docs/example.md"],
+                           allowed_check_ids=["docs-links"], private_reference=self.private),
+                       draft=draft, expected_draft_sha256=reviewed["draft_sha256"],
+                       expected_candidate_inventory_sha256=pack_digest(candidate_map),
+                       runtime_candidate_sha256=runtime_digest, task_raw=raw, task_pin=sha(raw),
+                       expected_task_id=task_id, expected_python_executable=sys.executable,
+                       delivery_artifacts=artifacts, delivery_pins={k: sha(v) for k,v in artifacts.items()})
+        return base, candidate, options
+
+    def test_full_source_to_delivery_review_contract(self):
+        base, candidate, options = self.synthetic_delivery()
+        report = review_task_receipt(self.pack, base, candidate, **options)
+        self.assertEqual(report["status"], "delivery_review_required")
+        self.assertEqual(report["changed_paths"], ["docs/example.md"])
+        self.assertFalse(report["promotion_authorized"])
+        self.assertFalse(report["cleanup_verified"])
+
+    def test_full_chain_out_of_scope_edit_refused_even_with_coherent_receipts(self):
+        base, candidate, options = self.synthetic_delivery(out_of_scope=True)
+        with self.assertRaises(PackError):
+            review_task_receipt(self.pack, base, candidate, **options)
+
+    def test_full_chain_stale_task_receipt_refused(self):
+        base, candidate, options = self.synthetic_delivery()
+        options["task_raw"] += b" "
+        with self.assertRaisesRegex(PackError, "receipt byte pin"):
+            review_task_receipt(self.pack, base, candidate, **options)
 
 
 if __name__ == "__main__":
