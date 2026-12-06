@@ -198,15 +198,21 @@ class Client:
     in_request: a blocking request is in flight; holds the session until deadline_s from now.
     session_now(): the current session state (default session.current); when it is no longer the same ready
     session, heartbeats stop, the record is removed and on_lost(state) is called once.
+    reattach(state) -> bool: optional. After a loss the client keeps watching; when a different session is
+    ready and reattach(state) accepts it (for an interactive Hermes: same endpoint, model and context), the
+    client registers with that session under the registration gate and calls on_attach(state). Without it,
+    a client that outlives its session (a Hermes left open across a restart) would never be seen again and its
+    long tool runs could not keep the new session alive (P0-1, 2026-12-06).
     """
 
     def __init__(self, s, kind, probe=None, in_request=False, deadline_s=None, child=None, on_lost=None,
-                 heartbeat_s=None, check_s=None, session_now=None, folder=None):
+                 heartbeat_s=None, check_s=None, session_now=None, folder=None, reattach=None, on_attach=None):
         self.id = f"{kind}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self.folder = folder or CLIENTS
         self.path = self.folder / f"{self.id}.json"
         self.key = session_key(s)
         self.probe, self.on_lost = probe, on_lost
+        self.reattach, self.on_attach = reattach, on_attach
         heartbeat_s = HEARTBEAT_S if heartbeat_s is None else heartbeat_s
         check_s = CHECK_S if check_s is None else check_s
         self.heartbeat_s, self.check_s = heartbeat_s, min(check_s, heartbeat_s)
@@ -241,6 +247,13 @@ class Client:
         return False, s
 
     def _run(self):
+        while not self._stop.is_set():
+            self._serve()
+            if self.lost is None or self.reattach is None or not self._wait_reattach():
+                return
+
+    def _serve(self):
+        """Heartbeat the current session until it is lost or the client stops."""
         last_beat = time.monotonic()
         while not self._stop.wait(self.check_s):
             try:
@@ -270,6 +283,40 @@ class Client:
             except OSError:
                 continue  # Try again at the next session check.
             last_beat = time.monotonic()
+
+    def _wait_reattach(self):
+        """After a loss: True once registered with a new, accepted ready session; False when the client stops."""
+        while not self._stop.wait(self.check_s):
+            try:
+                s = self.session_now()
+                if not (s and s.get("status") == "ready") or same_session(session_key(s), self.key):
+                    continue
+                if not self.reattach(s):
+                    continue
+                with client_gate(self.folder) as acquired:
+                    if not acquired:
+                        continue  # A session transition is in progress; look again.
+                    latest = self.session_now()
+                    if not (latest and latest.get("status") == "ready"
+                            and same_session(session_key(latest), session_key(s))):
+                        continue
+                    now = time.time()
+                    rec = {**self.rec, "session": session_key(s), "heartbeat": now, "last_activity": now,
+                           "in_request": False, "deadline": None}
+                    _retry_sharing(write_json, self.path, rec)
+                    self.rec, self.key = rec, rec["session"]  # only once the record is written
+            except (OSError, ValueError):
+                continue
+            except Exception:  # noqa: BLE001 - a failing compatibility check means: do not attach
+                continue
+            self.lost = None
+            if self.on_attach:
+                try:
+                    self.on_attach(s)
+                except Exception:  # noqa: BLE001 - reporting must not kill the client
+                    pass
+            return True
+        return False
 
     def stop(self):
         """End heartbeats and remove the record. The client's last activity is folded into session.activity

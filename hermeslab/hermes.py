@@ -3,6 +3,7 @@
 Same isolation as the verified benchmark harnesses: a fresh HERMES_HOME per step, loopback-only provider,
 credentials and proxies stripped, Hermes's own tool approvals untouched, terminal cwd = task workspace.
 """
+import ast
 import json
 import os
 import sqlite3
@@ -23,6 +24,33 @@ AUXILIARY_ROUTES = (
     "profile_describer", "goal_judge", "group_router", "curator", "monitor", "background_review",
     "moa_reference", "moa_aggregator",
 )
+
+
+# Hermes's shared-metrics consent (hermes_cli/observability/shared_metrics_consent.py). hermeslab rewrites
+# config.yaml at every launch, which erased the "No thanks" Hermes saved there, so the first-run offer was shown on
+# every agent launch (P0-1, 2026-12-06). The answer is pre-seeded as off, with the offer version read from the
+# installed source so an upgrade that re-asks is still settled; this constant is the fallback.
+METRICS_OFFER_VERSION = 2
+CONSENT_SOURCE = Path("hermes_cli") / "observability" / "shared_metrics_consent.py"
+# The only provider hermeslab configures. Anything else in a profile's config means Hermes was told to use
+# another (possibly cloud) provider during the session, e.g. after its error text suggested `hermes fallback add`.
+LOCAL_PROVIDER = "custom:athena-local"
+NO_FALLBACK_NOTE = ("Athena keeps inference local: do not add a backup provider (`hermes fallback add`) or switch "
+                    "models with /model, even when Hermes suggests it.")
+
+
+def metrics_offer_version(workspace: Path):
+    """OFFER_VERSION from the installed Hermes source, read statically; the fallback constant otherwise."""
+    try:
+        tree = ast.parse((Path(workspace) / CONSENT_SOURCE).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return METRICS_OFFER_VERSION
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and any(isinstance(n, ast.Name) and n.id == "OFFER_VERSION"
+                                                 for n in node.targets)
+                and isinstance(node.value, ast.Constant) and type(node.value.value) is int):
+            return node.value.value
+    return METRICS_OFFER_VERSION
 
 
 def hermes_python():
@@ -56,6 +84,8 @@ def profile_env(profile: Path, session, workspace: Path, max_turns: int, toolset
         "delegation": {**route, "max_concurrent_children": 1, "max_spawn_depth": 1, "fallback_providers": []},
         "subagent_auto_approve": False,
         "kanban": {"dispatch_in_gateway": False},
+        "telemetry": {"shared_metrics": {"enabled": False, "send": False,
+                                         "offer_version": metrics_offer_version(python.parents[2] / "workspace")}},
     }
     config["auxiliary"]["title_generation"].update(enabled=False, model_upgrade_enabled=False)
     (profile / "config.yaml").write_text(json.dumps(config, indent=2), encoding="utf-8")
@@ -67,6 +97,50 @@ def profile_env(profile: Path, session, workspace: Path, max_turns: int, toolset
     base = [str(python), "-m", "hermes_cli.main", "chat", "--provider", "custom", "--base-url", endpoint,
             "--api-key", "local-only", "-m", model_id, "-t", ",".join(toolsets)]
     return base, env
+
+
+def config_drift(profile: Path):
+    """Problems with the profile's config.yaml as Hermes left it: any provider other than the local one, or any
+    fallback. hermeslab writes the file as JSON; Hermes rewrites it as YAML when a setting changes, which is read
+    with PyYAML when available. An unreadable change is reported, never assumed safe. Advisory: it detects a
+    configuration change after the fact and enforces nothing (#11)."""
+    path = profile / "config.yaml"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ["config.yaml is missing"]
+    except OSError as e:
+        return [f"config.yaml is unreadable: {e!r}"[:200]]
+    try:
+        cfg = json.loads(text)
+    except ValueError:
+        try:
+            import yaml
+            cfg = yaml.safe_load(text)
+        except ImportError:
+            return ["Hermes changed config.yaml and it cannot be checked here (no YAML reader)"]
+        except Exception as e:  # noqa: BLE001 - any parse failure is an unverifiable change
+            return [f"config.yaml cannot be parsed: {e!r}"[:200]]
+    if not isinstance(cfg, dict):
+        return ["config.yaml is not a mapping"]
+    problems = []
+    model = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
+    if model.get("provider") != LOCAL_PROVIDER:
+        problems.append(f"model provider is {model.get('provider')!r}, not {LOCAL_PROVIDER!r}")
+    providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+    extra = sorted(k for k in providers if k != LOCAL_PROVIDER.split(":", 1)[1])
+    if extra:
+        problems.append(f"providers added: {extra}")
+    if cfg.get("fallback_providers") or cfg.get("fallback_model"):
+        problems.append("a fallback provider is configured")
+    for section in ("auxiliary", "delegation"):
+        tasks = cfg.get(section) if isinstance(cfg.get(section), dict) else {}
+        entries = tasks.items() if section == "auxiliary" else [(section, tasks)]
+        for name, route in entries:
+            if isinstance(route, dict) and (route.get("fallback_chain") or route.get("fallback_providers")
+                                            or route.get("provider") not in (None, "custom")):
+                problems.append(f"{section} route {name} is not pinned to the local model")
+    return problems
 
 
 def read_state(profile: Path):
@@ -150,10 +224,32 @@ class HermesProgress:
     typing or reading produces neither, so a genuinely idle Hermes window still lets the session unload.
     Also records every descendant (ownership records) so leftovers can be ended when Hermes exits."""
 
-    def __init__(self, profile: Path, root, owned: dict):
+    def __init__(self, profile: Path, root, owned: dict, on_drift=None):
         self.files = [profile / "state.db", profile / "state.db-wal"]
         self.root, self.owned = root, owned
         self.last = self._stamp()
+        self.config = profile / "config.yaml"
+        self.config_stamp = self._config_stamp()
+        self.on_drift, self.drift = on_drift, None
+
+    def _config_stamp(self):
+        try:
+            return self.config.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def check_config(self):
+        """Report (once) a provider or fallback change Hermes made to its configuration during the session."""
+        stamp = self._config_stamp()
+        if stamp == self.config_stamp or self.drift:
+            return self.drift
+        self.config_stamp = stamp
+        problems = config_drift(self.config.parent)
+        if problems:
+            self.drift = problems
+            if self.on_drift:
+                self.on_drift(problems)
+        return self.drift
 
     def _stamp(self):
         return max((f.stat().st_mtime for f in self.files if f.exists()), default=0.0)
@@ -175,6 +271,10 @@ class HermesProgress:
         return busy
 
     def __call__(self):
+        try:
+            self.check_config()
+        except Exception:  # noqa: BLE001 - the drift check must not cost the activity signal
+            pass
         stamp = self._stamp()
         wrote, self.last = stamp > self.last, max(stamp, self.last)
         return self.tool_running() or wrote
@@ -185,7 +285,10 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
 
     Registered as an interactive client of that session (activity.Client): while Hermes makes progress the
     session's idle timer is fed; when Hermes exits the heartbeat stops and the record is removed. If the
-    session becomes unavailable, local recovery steps are printed at once and again after Hermes exits; the
+    session becomes unavailable, local recovery steps are printed at once, and again with the latest stop reason
+    if it is still unavailable when Hermes exits. When a compatible session (same endpoint, model and context)
+    becomes ready again, this Hermes re-attaches to it, so its tool runs keep that session alive too. A provider
+    or fallback change Hermes makes to its configuration is reported at once (advisory, #11). The
     Hermes conversation stays in this profile (resume=True passes --continue). Ctrl+C belongs to Hermes:
     it no longer kills Hermes through this wrapper. Leftover processes of this Hermes are ended on exit."""
     from . import activity
@@ -199,7 +302,22 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
         lost.append(state)
         echo("\n[hermeslab] " + recovery_text(state).replace("\n", "\n[hermeslab] "))
 
-    with activity.Client(session, "interactive", on_lost=on_lost) as client:
+    def compatible(state):
+        return (client_base_url(state) == client_base_url(session) and state.get("model_id") == session["model_id"]
+                and state.get("context") == session["context"])
+
+    def on_attach(state):
+        lost.clear()  # resolved: only a later loss is reported again after exit
+        echo(f"\n[hermeslab] Local inference for {state.get('model')} is ready again; this Hermes is attached "
+             "and its next message uses it.")
+
+    def on_drift(problems):
+        echo("\n[hermeslab] WARNING: Hermes's configuration no longer pins every route to the local model: "
+             + "; ".join(problems) + ". " + NO_FALLBACK_NOTE
+             + " Leave Hermes; the next  hermeslab agent  restores the local-only configuration.")
+
+    with activity.Client(session, "interactive", on_lost=on_lost, reattach=compatible,
+                         on_attach=on_attach) as client:
         proc = subprocess.Popen(cmd, cwd=workspace, env=env)
         probe = None
         try:
@@ -207,7 +325,7 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
             child = ownership.identity(root)
             owned[proc.pid] = child
             client.rec["child"] = child
-            client.probe = probe = HermesProgress(profile, root, owned)
+            client.probe = probe = HermesProgress(profile, root, owned, on_drift=on_drift)
         except psutil.Error:
             pass
         try:
@@ -220,6 +338,10 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
         finally:
             if probe:
                 probe.tool_running()  # final collection of descendants
+                try:
+                    probe.check_config()  # a change made just before exit is still reported
+                except Exception:  # noqa: BLE001 - reporting must not skip the cleanup below
+                    pass
             left = [r for r in owned.values() if ownership.alive(r)]
             if left:
                 ownership.terminate_owned(left)

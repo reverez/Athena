@@ -244,7 +244,9 @@ def recovery_text(s=None, model=None):
              f"Restart it locally:  hermeslab start --model {model}{ctx}",
              "An open Hermes reconnects on the same port at its next message; after leaving Hermes, "
              "resume the conversation with:  hermeslab agent --continue",
-             "Check memory and engine state first with:  hermeslab status"]
+             "Check memory and engine state first with:  hermeslab status",
+             "Inference stays on this machine: do not add a backup provider (`hermes fallback add`) or switch "
+             "models with /model, even when Hermes suggests it."]
     if s and s.get("status") == "lost":
         lines.insert(2, "The session daemon died: run  hermeslab stop  (recovers its recorded engine processes) "
                         "before starting again.")
