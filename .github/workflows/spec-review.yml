@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'factory/spec_review.py'
+      - 'factory/spec_submission.py'
+      - 'factory/spec_create_guard.py'
       - 'benchmarks/spec_review/**'
       - '.github/workflows/spec-review.yml'
       - 'factory/speckit.py'
@@ -11,6 +13,8 @@ on:
   push:
     paths:
       - 'factory/spec_review.py'
+      - 'factory/spec_submission.py'
+      - 'factory/spec_create_guard.py'
       - 'benchmarks/spec_review/**'
       - '.github/workflows/spec-review.yml'
 permissions:
@@ -24,4 +28,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install existing runtime test dependency
+        run: python -m pip install --disable-pip-version-check psutil
       - run: python -B -m unittest discover -s benchmarks/spec_review -p "test_*.py" -v
