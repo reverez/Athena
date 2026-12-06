@@ -13,3 +13,7 @@ This checks ledger binding only. A correctly rehashed forged ledger and forged e
     python -B -m unittest discover -s benchmarks/research_receipt_foundation -p "test_*.py" -v
 
 Eight tests construct synthetic E01 record snapshots with canonical record hashing, then exercise binding and negative controls. No actual study run. Fixtures intentionally exercise byte/record/pin linkage, not full E01 spec validation. An integration owner should add real accepted E01 fixture receipts, verify #71 head and accepted ledger version, and map output to #90's review packet without dropping any independent obligations before exposing a production adapter.
+
+## Actual engine contract test
+
+An additional integration test runs the existing trusted toy-sum fixture through the actual E01 loop in a temporary directory, using one fixed non-model proposal and a bounded subprocess executor. It binds all three baseline observations to the emitted ledger, compares the raw result metrics to the recorded repeats, refuses a candidate ordinal and an absent metric, and verifies the ledger bytes remain unchanged. This is an offline software contract test, not a scientific study, live inference, a sandbox qualification, or an independent custody test. The fixture anchor is constructed in-process solely for testing. The subprocess executor does not enforce memory/process containment. Re-run on the combined tree after #65/#71 integration; passing this test does not prove the committed-head mechanism is integrated or that real receipts are externally authenticated.
