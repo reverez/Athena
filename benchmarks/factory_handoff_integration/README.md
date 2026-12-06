@@ -1,9 +1,9 @@
 # G1/G2 cross-PR compatibility checks
 
-Refs #16, #97, #100. This test imports actual implementations from exact reviewed topic snapshots, not copies of their algorithms. Hosted Windows CI temporarily overlays only five Python modules from two exact checkout pins on this PR's base tree:
+Refs #16, #97, #100. This test imports actual implementations from exact reviewed topic snapshots, not copies of their algorithms. Hosted Windows CI temporarily overlays only ten Python modules from two exact checkout pins on this PR's base tree:
 
-- #97 `8f8a72175bfdbfeaab2be44635356418bf7e8189`: `factory/inventory.py`, `factory/scope_audit.py`.
-- #100 `42c66414bbb8535f749f6ac927f3916da13a01c0`: `factory/spec_review.py`, `factory/spec_submission.py`, `factory/spec_create_guard.py`.
+- #97 `37cef249b4f39d8e1272c5072a332aa20aa57955`: `factory/inventory.py`, `factory/scope_audit.py`, `factory/scope_receipts.py`, `factory/scope_history.py`, `factory/scope_task.py`, `factory/scope_plan.py`.
+- #100 `8db9b73f5c8273ab4c660cae9aebdfc2894c823b`: `factory/spec_review.py`, `factory/spec_submission.py`, `factory/spec_create_guard.py`, `factory/spec_plan_guard.py`.
 
 CI checks both checkout SHAs before overlay. This is disposable hosted integration evidence, not an integrated merge or a modification to either dependency branch. Once both reviewed implementations are on one tree, replace the overlay with ordinary imports and rerun. Recheck the current accepted heads if either moves.
 
@@ -31,3 +31,9 @@ These are characterization tests, not fixes. The accepted runner integration mus
 ## Strict create-guard compatibility
 
 Five additional tests use the actual pinned #100 preflight/check_prepared utilities against #97 two-pass capture and real task-create fixtures, including the actual persisted task.json and held-out verifier bytes. They check exact prepared match, copy-excluded source refusal, a checker changed during creation even after the original checker is restored, workspace/baseline drift and persisted gate/permission drift. The runtime still publishes these disposable fixture tasks before the external guard is called. This is compatibility/negative-control evidence only, not atomic staging, runtime enforcement or permission to execute. No runner is invoked. Keep the original #97 inventory/scope snapshot fixed; newer receipt/history modules are outside this test's scope. Lead must retest the accepted combined tree and implement the real private transaction.
+
+## Recovery pin composition and deterministic inspect gap
+
+Two additional tests compose both actual plan guards, real temporary task-create fixtures and #97 durable receipts. The positive case uses simulated coordinator state transitions with no intervening filesystem write, actual start/finish receipts and full two-pass capture. Both guards accept the static plan for review only and reject changed instructions. The second invokes actual deterministic runner.do_inspect (not runner.run) in isolated temporary state. It characterizes the real addition of .hermeslab/context.md before the first agent attempt: the full inventory changes from the reviewed baseline and strict history correctly refuses recovery with no intervening transition receipt. Do not silently ignore .hermeslab or rebaseline after an unrecorded change. Lead must either place deterministic context outside the audited candidate tree or define a narrowly scoped, independently pinned coordinator transition and protect those bytes from agent changes. Inspect status progression is simulated in the fixture; no actual runner loop or inference.
+
+For consolidation, use #100 initial external draft provenance and pre-publication validation, #97 prepared-plan pin/history as the persistent recovery contract, and avoid maintaining two independent authoritative plan schemas. #100 static comparison may be an additional check during integration, not a separate approval. Actual root/custody, process settlement, staging, deterministic-step transitions, receipt persistence and atomic runtime wiring remain Lead-owned. The checkout pins above supersede the previous intermediate test pins; all 16 tests are to be rerun together. No authorization or acceptance.
