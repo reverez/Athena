@@ -11,7 +11,8 @@ PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)),
             *(f"lpt{i}" for i in range(1, 10))}
 SENSITIVE_PARTS = {"state", "models", "runtimes", "receipts", "held-out", "held_out",
-                   "credentials", "secrets", "hermes-home", "private", "keys"}
+                   "credentials", "secrets", "hermes-home", "private", "keys", "hidden", "verifier",
+                   "runtime", "node_modules", "venv", "__pycache__"}
 SENSITIVE_NAMES = {"auth.json", "token.json", "credentials.json", "secrets.json",
                    "id_rsa", "id_ed25519"}
 PROTECTED_WRITE_ROOTS = {"hermeslab", "scripts", "config", "factory", "benchmarks"}
@@ -20,7 +21,9 @@ MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 2 * 1024 * 1024
 FIELDS = {"schema", "issue", "milestone", "claim", "base_sha", "stable_sha",
           "lane", "objective", "exclusions", "source_sha256", "writable_paths",
-          "public_check_ids", "private_evaluator_sha256", "budget"}
+          "public_check_ids", "budget"}
+PRIVATE_FIELDS = {"manifest_sha256", "evaluator_sha256", "reviewer_id"}
+SOURCE_SUFFIXES = (".py", ".md", ".txt", ".json", ".toml", ".csv", ".yaml", ".yml")
 STOP_CONDITIONS = ["supervisor warning or abort", "uncertain cleanup or recovery barrier",
                    "scope or baseline drift", "failed independent verification",
                    "operator cancellation", "time or attempt exhaustion", "ambiguous objective"]
@@ -61,10 +64,11 @@ def path_ok(path):
                 or part.lower().split(".")[0] in RESERVED
                 or part.lower() in SENSITIVE_PARTS
                 or part.lower() in SENSITIVE_NAMES
+                or any(word in part.lower() for word in ("credential", "secret", "password", "private", "hidden", "heldout", "token"))
                 or part.lower().endswith((".pem", ".key", ".pfx", ".p12", ".sqlite", ".sqlite3",
                                           ".db", ".gguf", ".bin", ".safetensors", ".log"))):
             return False
-    return True
+    return parts[-1].lower().endswith(SOURCE_SUFFIXES)
 
 
 def paths(values, label):
@@ -85,7 +89,8 @@ def bounded_text(value, limit):
 
 
 def review_task_pack(pack, files, *, expected_pack_sha256,
-                     allowed_source_paths, allowed_writable_paths, allowed_check_ids):
+                     allowed_source_paths, allowed_writable_paths, allowed_check_ids,
+                     private_reference):
     """Review exact bytes and externally supplied allowlists.
 
     This is only a proposed initial D1/D2 profile. It does not read a filesystem,
@@ -105,14 +110,18 @@ def review_task_pack(pack, files, *, expected_pack_sha256,
     exclusions = pack["exclusions"]
     require(isinstance(exclusions, list) and 1 <= len(exclusions) <= 12
             and all(bounded_text(x, 300) for x in exclusions), "invalid exclusions")
-    require(matches(SHA, pack["private_evaluator_sha256"]), "missing reviewer-held evaluator pin")
+    require(isinstance(private_reference, dict) and set(private_reference) == PRIVATE_FIELDS
+            and private_reference["manifest_sha256"] == expected_pack_sha256
+            and matches(SHA, private_reference["evaluator_sha256"])
+            and matches(ID, private_reference["reviewer_id"]), "invalid separate private evaluator reference")
     budget = pack["budget"]
     require(isinstance(budget, dict) and set(budget) == {
-        "target_minutes", "hard_minutes", "attempts", "attended"}, "invalid budget")
+        "target_minutes", "hard_minutes", "attempts", "attended", "network", "apply_to_source"}, "invalid budget")
     require(all(type(budget[k]) is int for k in ("target_minutes", "hard_minutes", "attempts"))
             and 1 <= budget["target_minutes"] <= 30
             and budget["target_minutes"] <= budget["hard_minutes"] <= 45
-            and 1 <= budget["attempts"] <= 2 and budget["attended"] is True, "budget exceeds initial bounds")
+            and 1 <= budget["attempts"] <= 2 and budget["attended"] is True
+            and budget["network"] is False and budget["apply_to_source"] is False, "budget exceeds initial bounds")
     manifest = pack["source_sha256"]
     require(isinstance(manifest, dict) and 1 <= len(manifest) <= MAX_FILES, "invalid source manifest")
     approved_source = paths(allowed_source_paths, "reviewer source")
@@ -139,7 +148,7 @@ def review_task_pack(pack, files, *, expected_pack_sha256,
     for name in writable:
         parts = name.lower().split("/")
         require(parts[0] not in PROTECTED_WRITE_ROOTS, "sensitive implementation root excluded from initial profile")
-        require(not any(p.startswith(("test_", "verify", "evaluator")) or p in ("tests", "test", "checks")
+        require(not any(p.startswith(("test_", "verify", "evaluator")) or p in ("tests", "test", "checks", "conftest.py", "checks.py", "check")
                         for p in parts), "acceptance/check files are not writable in initial profile")
         require(name.lower().endswith((".md", ".py", ".txt")), "unsupported writable file type")
         if pack["lane"] == "D1":

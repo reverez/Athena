@@ -11,14 +11,19 @@ def fixture():
             "objective": "Clarify the example documentation", "exclusions": ["No code changes"],
             "source_sha256": {k: sha(v) for k, v in files.items()},
             "writable_paths": ["docs/example.md"], "public_check_ids": ["docs-links"],
-            "private_evaluator_sha256": "c"*64,
-            "budget": {"target_minutes": 30, "hard_minutes": 45, "attempts": 2, "attended": True}}
+            "budget": {"target_minutes": 30, "hard_minutes": 45, "attempts": 2, "attended": True, "network": False, "apply_to_source": False}}
     return pack, files
+
+
+def private_ref(pack):
+    return {"manifest_sha256": pack_digest(pack), "evaluator_sha256": "c"*64,
+            "reviewer_id": "reviewer"}
 
 
 def review(pack, files, **kwargs):
     options = {"expected_pack_sha256": pack_digest(pack), "allowed_source_paths": list(files),
-               "allowed_writable_paths": ["docs/example.md"], "allowed_check_ids": ["docs-links"]}
+               "allowed_writable_paths": ["docs/example.md"], "allowed_check_ids": ["docs-links"],
+               "private_reference": private_ref(pack)}
     options.update(kwargs)
     return review_task_pack(pack, files, **options)
 
@@ -112,6 +117,31 @@ class PackTests(unittest.TestCase):
             review({**pack, "public_check_ids": ["python -c print(1)"]}, files,
                    allowed_check_ids=["python -c print(1)"])
 
+    def test_separate_private_reference_and_rebinding(self):
+        pack, files = fixture()
+        ref = private_ref(pack)
+        self.assertNotIn("private_evaluator_sha256", pack)
+        self.assertNotIn("c"*64, str(review(pack, files)))
+        changed = {**pack, "objective": "Changed"}
+        with self.assertRaises(PackError):
+            review(changed, files, private_reference=ref)
+        with self.assertRaises(PackError):
+            review({**pack, "private_evaluator_sha256": "c"*64}, files)
+
+    def test_no_network_or_apply_and_extra_sensitive_patterns(self):
+        pack, files = fixture()
+        for key in ("network", "apply_to_source"):
+            changed = copy.deepcopy(pack)
+            changed["budget"][key] = True
+            with self.assertRaises(PackError):
+                review(changed, files)
+        for path in ("docs/hidden_check.py", "docs/access_token.txt", "docs/unreviewed.exe"):
+            pack, files = fixture()
+            files[path] = b"x"
+            pack["source_sha256"][path] = sha(b"x")
+            with self.assertRaises(PackError):
+                review(pack, files)
+
     def test_independent_source_and_write_allowlists(self):
         pack, files = fixture()
         with self.assertRaises(PackError):
@@ -119,7 +149,7 @@ class PackTests(unittest.TestCase):
         with self.assertRaises(PackError):
             review(pack, files, allowed_writable_paths=["utils/helper.py"])
         with self.assertRaises(PackError):
-            review({**pack, "private_evaluator_sha256": ""}, files)
+            review(pack, files, private_reference={**private_ref(pack), "evaluator_sha256": ""})
 
 
 if __name__ == "__main__":
