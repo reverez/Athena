@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "mutants": [
+    {
+      "id": "low-strict",
+      "description": "treats an item as low only below (not at) its reorder level",
+      "file": "stockroom/reports.py",
+      "old": "if level > 0 and t <= level:",
+      "new": "if level > 0 and t < level:"
+    },
+    {
+      "id": "issue-largest-first",
+      "description": "issues from the fullest location instead of alphabetical order",
+      "file": "stockroom/model.py",
+      "old": "for loc in sorted(it[\"locations\"]):",
+      "new": "for loc in sorted(it[\"locations\"], key=lambda l: -Decimal(it[\"locations\"][l])):"
+    },
+    {
+      "id": "import-partial-commit",
+      "description": "keeps the valid rows of a failed import",
+      "file": "stockroom/cli.py",
+      "old": "    except StockError as e:\n        print(f\"error: {e}\", file=err)",
+      "new": "    except StockError as e:\n        if args.command == \"import-receipts\":\n            store.save(args.store, data)\n        print(f\"error: {e}\", file=err)"
+    },
+    {
+      "id": "import-data-row-numbers",
+      "description": "reports data-row numbers instead of file line numbers",
+      "file": "stockroom/importer.py",
+      "old": "        line = reader.line_num\n",
+      "new": "        line = reader.line_num - 1 if reader.line_num > 1 else 1\n"
+    },
+    {
+      "id": "decimal-display",
+      "description": "prints m/kg quantities without fixed two decimals",
+      "file": "stockroom/quantities.py",
+      "old": "return str(int(value)) if unit == \"pcs\" else f\"{value:.2f}\"",
+      "new": "return str(int(value)) if unit == \"pcs\" else str(value)"
+    },
+    {
+      "id": "float-arithmetic",
+      "description": "parses quantities through binary floating point",
+      "file": "stockroom/quantities.py",
+      "old": "    value = Decimal(text)\n",
+      "new": "    value = Decimal(float(text))\n"
+    },
+    {
+      "id": "count-absolute",
+      "description": "logs the counted quantity instead of the signed change",
+      "file": "stockroom/model.py",
+      "old": "_log(data, sku, \"count\", delta, location, ref)",
+      "new": "_log(data, sku, \"count\", qty, location, ref)"
+    },
+    {
+      "id": "move-log-order",
+      "description": "logs move-in before move-out",
+      "file": "stockroom/model.py",
+      "old": "    _take(data, sku, it, qty, source, \"move-out\", ref)\n    _set(it, target, Decimal(it[\"locations\"].get(target, \"0\")) + qty)\n    _log(data, sku, \"move-in\", qty, target, ref)\n",
+      "new": "    _log(data, sku, \"move-in\", qty, target, ref)\n    _take(data, sku, it, qty, source, \"move-out\", ref)\n    _set(it, target, Decimal(it[\"locations\"].get(target, \"0\")) + qty)\n"
+    },
+    {
+      "id": "zipapp-no-entry",
+      "description": "builds the archive from the package folder, so it has no entry point",
+      "file": "scripts/build.py",
+      "old": "zipapp.create_archive(staging, TARGET)",
+      "new": "zipapp.create_archive(os.path.join(staging, \"stockroom\"), TARGET)"
+    }
+  ]
+}

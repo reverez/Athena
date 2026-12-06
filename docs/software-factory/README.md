@@ -153,3 +153,8 @@ names, and package names that shadow the standard library or project directories
 - CI uses Python 3.12. The adapter and blueprint require Python 3.11 or later.
 - `assess` only counts the signals it can read from the documents. Time estimates and "user-facing
   interface" are left to the reviewer.
+
+## First application pilot (#16)
+
+The held-out `stockroom` pilot, the gap analysis for the full lifecycle, the bounded run protocol and the
+`pilot-prepare` / `pilot-report` commands are described in [pilot.md](pilot.md).
