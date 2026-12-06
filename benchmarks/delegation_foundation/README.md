@@ -32,3 +32,13 @@ The synthetic fixture changes two disjoint modules (parser and reporting), uses 
 - Obtain owner approval for attended execution and preserve single-engine admission. Capture actual broker/request/child evidence and independent integration verdict. No acceptance or claim of unattended execution from these synthetic controls.
 
 No source apply, merge or live run authorized by this prototype.
+
+## Observed snapshot and runtime verifier bridge
+
+`adapter.derive_result` derives the exact child delta from complete evaluator-observed source bytes instead of accepting a child-reported patch. Existing contract checks refuse scope violations, implicit missing files, stale base, no-op changes and unsafe paths. `adapter.assemble` accepts ordered observations and uses the original aggregate-budget merge. It still does not establish actual serial execution or capture snapshots itself.
+
+`adapter.check_runtime_digest` checks an independently observed assembled workspace against the in-memory candidate, calls the existing `hermeslab.tasks.candidate_digest` through a trusted read-only callback twice, and checks the runner's actual independent-verifier result shape (`sha256`, `candidate_sha256`, `all_passed`). The test uses real `context.files` and `tasks.candidate_digest` on a trusted temporary fixture, including a post-verdict drift refusal. This is not a new verifier, apply authority or proof of independence. The two digest schemes remain distinct even if equal for a simple fixture. Do not assume Python path sorting matches across all platforms.
+
+The current mapping policy deliberately excludes protected paths even from the baseline: before real integration, design a complete immutable inventory for tests, verifier files, metadata and other excluded/protected paths, ensure actual Windows containment, verify source snapshot capture and reparse points, and preserve existing task/runner authority. The caller must ensure the observed inventory and runtime callback refer to the same quiescent workspace. Two reads are not a race-proof snapshot. No native delegation, child launch, workspace apply or accepted task is implemented here.
+
+Six additional synthetic test methods run under the existing dedicated CI workflow; it now installs the same existing test dependency (psutil) as the general workflow to import the runtime digest helper. No new project dependency is introduced.

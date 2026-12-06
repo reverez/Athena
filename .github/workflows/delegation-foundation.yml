@@ -5,6 +5,7 @@ on:
       - 'benchmarks/delegation_foundation/**'
       - '.github/workflows/delegation-foundation.yml'
       - 'hermeslab/context.py'
+      - 'hermeslab/tasks.py'
 permissions:
   contents: read
 jobs:
@@ -19,5 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install existing runtime test dependency
+        run: python -m pip install --disable-pip-version-check psutil
       - name: Synthetic delegation contract tests
         run: python -B -m unittest discover -s benchmarks/delegation_foundation -p "test_*.py" -v
