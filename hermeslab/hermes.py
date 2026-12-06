@@ -24,7 +24,101 @@ AUXILIARY_ROUTES = (
     "memory_query_rewrite", "tts_audio_tags", "voice_chat", "triage_specifier", "kanban_decomposer",
     "profile_describer", "goal_judge", "group_router", "curator", "monitor", "background_review",
     "moa_reference", "moa_aggregator",
+    # Named at call sites of the installed Hermes but absent from its config defaults: unconfigured tasks
+    # resolve to provider "auto", so pin them too (#63).
+    "cache_warm", "kanban_estimator",
 )
+AUXILIARY_TASK_KEYWORDS = ("task", "aux_task")
+_MAY_NAME_TASK = re.compile(r"task\s*=")  # cheap prefilter (also matches aux_task=): only these files are parsed
+
+
+def _auxiliary_tasks_in_defaults(tree):
+    """Dict-valued keys of DEFAULT_CONFIG["auxiliary"] (scalar keys there are settings, not tasks)."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "auxiliary" and isinstance(value, ast.Dict):
+                    names.update(k.value for k, v in zip(value.keys, value.values)
+                                 if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                                 and isinstance(v, (ast.Dict, ast.Call)))
+    return names
+
+
+def _auxiliary_task_registry(tree):
+    """First elements of the _AUX_TASKS picker registry: [("vision", "Vision", "..."), ...]."""
+    for node in ast.walk(tree):
+        target = node.target if isinstance(node, ast.AnnAssign) else (
+            node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None)
+        if isinstance(target, ast.Name) and target.id == "_AUX_TASKS" and isinstance(node.value, (ast.List, ast.Tuple)):
+            return {e.elts[0].value for e in node.value.elts
+                    if isinstance(e, ast.Tuple) and e.elts and isinstance(e.elts[0], ast.Constant)}
+    return set()
+
+
+class IncompleteAuxiliaryScan(RuntimeError):
+    """Some Hermes source that may name an auxiliary task could not be read or parsed: coverage is unknown."""
+
+
+def scan_auxiliary_tasks(workspace: Path):
+    """Statically scan the Hermes sources under `workspace` (no import, no model).
+
+    Returns {"tasks": set, "incomplete": [(relative path, reason)]}. Tasks come from config defaults, the task
+    registry and literal task=/aux_task= call arguments; names starting with "__" are sentinels. A file that cannot
+    be read, or that mentions task= but does not parse, is listed as incomplete rather than skipped, because it may
+    name a task. Plugin tasks registered at runtime and dynamically built names are out of scope."""
+    workspace = Path(workspace)
+    defaults = workspace / "hermes_cli" / "config_defaults.py"
+    registry = workspace / "hermes_cli" / "main_provider_setup.py"
+    if not (defaults.is_file() and registry.is_file()):
+        raise FileNotFoundError(f"not a Hermes source tree: {workspace}")
+    names, incomplete = set(), []
+    for path in sorted(workspace.rglob("*.py")):
+        rel = path.relative_to(workspace).as_posix()
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as e:
+            incomplete.append((rel, f"unreadable: {type(e).__name__}"))
+            continue
+        if path not in (defaults, registry) and not _MAY_NAME_TASK.search(text):
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError) as e:
+            incomplete.append((rel, f"unparseable: {type(e).__name__}"))
+            continue
+        if path == defaults:
+            names |= _auxiliary_tasks_in_defaults(tree)
+        if path == registry:
+            names |= _auxiliary_task_registry(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                names.update(k.value.value for k in node.keywords
+                             if k.arg in AUXILIARY_TASK_KEYWORDS and isinstance(k.value, ast.Constant)
+                             and isinstance(k.value.value, str))
+    return {"tasks": {n for n in names if n and not n.startswith("__")}, "incomplete": incomplete}
+
+
+def installed_auxiliary_tasks(workspace: Path):
+    """The auxiliary task names of the Hermes at `workspace`; raises IncompleteAuxiliaryScan rather than return a
+    partial set when any possibly task-bearing source could not be inspected."""
+    scan = scan_auxiliary_tasks(workspace)
+    if scan["incomplete"]:
+        raise IncompleteAuxiliaryScan("; ".join(f"{p} ({why})" for p, why in scan["incomplete"]))
+    return scan["tasks"]
+
+
+def unrouted_auxiliary_tasks(workspace: Path):
+    """Auxiliary tasks of the Hermes at `workspace` that the Athena profile would leave on provider "auto"."""
+    return sorted(installed_auxiliary_tasks(workspace) - set(AUXILIARY_ROUTES))
+
+
+def hermes_workspace():
+    return hermes_python().parents[2] / "workspace"
+
+
+def managed_hermes_pythons():
+    return sorted((ROOT / "config" / "hermes-home" / "installs").glob("*/environments/*/venv/Scripts/python.exe"))
 
 
 # Hermes's shared-metrics consent (hermes_cli/observability/shared_metrics_consent.py). hermeslab rewrites
@@ -55,7 +149,7 @@ def metrics_offer_version(workspace: Path):
 
 
 def hermes_python():
-    found = sorted((ROOT / "config" / "hermes-home" / "installs").glob("*/environments/*/venv/Scripts/python.exe"))
+    found = managed_hermes_pythons()
     if len(found) != 1:
         raise RuntimeError(f"expected one managed Hermes Python, found {len(found)}")
     return found[0]
