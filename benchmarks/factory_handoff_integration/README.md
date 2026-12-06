@@ -18,3 +18,12 @@ python -B -m unittest discover -s benchmarks/factory_handoff_integration -p "tes
 ```
 
 No new dependencies or issue acceptance.
+
+## Actual task-create boundary characterization
+
+Three additional tests invoke the existing `hermeslab.tasks.create` in a fresh subprocess with an explicitly asserted temporary `HERMESLAB_STATE` and separate temporary held-out directory. The task is created only in a disposable hosted test fixture and its runner is never invoked. These tests use the existing runtime test dependency psutil. They verify an ordinary source's copied workspace and baseline against the reviewed inventory, preserve agent steps and independent verifier gate, and document two negative controls:
+
+- The runtime's source copy deliberately filters paths such as .git, so the full reviewed source inventory can differ from the created workspace. G1 must review an explicitly defined copy policy or require exact full-copy-compatible inputs; never silently treat the digests as interchangeable.
+- The current create function pins verifier bytes at creation, not the previously reviewed pin. A changed checker between review and create is therefore detectable by the external guard but not refused by current create alone.
+
+These are characterization tests, not fixes. The accepted runner integration must bind review, source/copy policy, actual copied baseline, verifier and task arguments before publishing a runnable task, with drift or failure routed to review. A successful fixture creation does not establish atomicity, hostile-writer protection or execution authorization. The original six tests continue using the exact G1/G2 pins above; newer #97 receipt persistence is separate and must be checked on the integrated tree.
