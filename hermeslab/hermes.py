@@ -4,6 +4,7 @@ Same isolation as the verified benchmark harnesses: a fresh HERMES_HOME per step
 credentials and proxies stripped, Hermes's own tool approvals untouched, terminal cwd = task workspace.
 """
 import ast
+from contextlib import closing
 import json
 import os
 import re
@@ -365,20 +366,88 @@ def run_agent(prompt, session, workspace: Path, step_dir: Path, max_turns=14, to
 
 
 HERMES_OWN = ("hermes_cli", "conhost.exe")
+_ACTIVITY_REGISTRY_MAX_BYTES = 256 * 1024
+_ACTIVITY_READ_S = 0.05
+_ACTIVITY_MESSAGE_WINDOW = 32
+# Bound an observed turn independently of Hermes renewing its SQLite lease.
+# Match the managed chat client's normal request budget.
+_ACTIVITY_TURN_MAX_S = 900
+
+
+def _active_conversation(path, owned):
+    """Resolve the installed Hermes CLI's current conversation by live process identity."""
+    with path.open("rb") as stream:
+        data = stream.read(_ACTIVITY_REGISTRY_MAX_BYTES + 1)
+    if len(data) > _ACTIVITY_REGISTRY_MAX_BYTES:
+        raise ValueError("oversize activity registry")
+    registry = json.loads(data)
+    if not isinstance(registry, dict) or not isinstance(registry.get("entries"), list):
+        raise ValueError("invalid activity registry")
+    matches = {}
+    for entry in registry["entries"]:
+        if not isinstance(entry, dict) or entry.get("surface") != "cli" or type(entry.get("pid")) is not int:
+            continue
+        owner = owned.get(entry["pid"])
+        session_id = entry.get("session_id")
+        if (owner and entry.get("process_start_time") == owner["create_time"]
+                and isinstance(session_id, str) and 0 < len(session_id) <= 512 and ownership.alive(owner)):
+            matches[session_id, owner["pid"]] = owner
+    if len(matches) != 1:
+        raise ValueError("interactive conversation could not be resolved")
+    (session_id, _), owner = next(iter(matches.items()))
+    return session_id, owner
+
+
+def _conversation_progress(path, session_id, owner, bound_after):
+    """Read a bounded indexed transcript tail and an owned, live turn lease without reading messages."""
+    limit = time.monotonic() + _ACTIVITY_READ_S
+    now = time.time()
+    earliest_turn = max(bound_after, owner["create_time"], now - _ACTIVITY_TURN_MAX_S)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=_ACTIVITY_READ_S)) as db:
+        db.set_progress_handler(lambda: int(time.monotonic() >= limit), 100)
+        # Keep both reads on one WAL snapshot. The index avoids a full scan or sort on each heartbeat.
+        db.execute("BEGIN")
+        tail = db.execute(
+            """SELECT id FROM (
+                   SELECT id, role, active, compacted, _compressed_summary FROM messages
+                   INDEXED BY idx_messages_session_id WHERE session_id = ? ORDER BY id DESC LIMIT ?
+               ) WHERE role IN ('user', 'assistant', 'tool') AND active = 1
+                 AND compacted = 0 AND _compressed_summary = 0 ORDER BY id DESC LIMIT 1""",
+            (session_id, _ACTIVITY_MESSAGE_WINDOW),
+        ).fetchone()
+        turn = db.execute(
+            """WITH RECURSIVE scope(id, depth) AS (
+                   SELECT ?, 0
+                   UNION ALL
+                   SELECT parent.id, scope.depth + 1 FROM scope
+                   JOIN sessions AS current ON current.id = scope.id
+                   JOIN sessions AS parent ON parent.id = current.parent_session_id
+                   WHERE parent.end_reason = 'compression' AND scope.depth < 7
+                     AND current.source != 'tool'
+                     AND NOT CASE WHEN json_valid(current.model_config) THEN parent.id IN (
+                         COALESCE(json_extract(current.model_config, '$._branched_from'), ''),
+                         COALESCE(json_extract(current.model_config, '$._delegate_from'), ''),
+                         COALESCE(json_extract(current.model_config, '$._reset_from'), '')
+                     ) ELSE 0 END
+               )
+               SELECT acquired_at FROM scope JOIN session_turn_leases AS turn ON turn.conversation_id = scope.id
+               WHERE turn.holder LIKE ? AND turn.acquired_at BETWEEN ? AND ? AND turn.expires_at > ?
+               ORDER BY scope.depth LIMIT 1""",
+            (session_id, f"pid={owner['pid']}:turn=%", earliest_turn, now, now),
+        ).fetchone()
+    return (tail[0] if tail else 0), turn is not None
 
 
 class HermesProgress:
-    """Activity probe for an interactive Hermes: True when it made progress since the last call.
+    """Sample conversation progress, an active turn, and verified tool descendants."""
 
-    Progress = Hermes wrote its session store (each user message, model reply and tool result lands in
-    state.db), or a tool process is running under it (a long build or test run between model calls). Idle
-    typing or reading produces neither, so a genuinely idle Hermes window still lets the session unload.
-    Also records every descendant (ownership records) so leftovers can be ended when Hermes exits."""
-
-    def __init__(self, profile: Path, root, owned: dict, on_drift=None, expected_route=None):
-        self.files = [profile / "state.db", profile / "state.db-wal"]
+    def __init__(self, profile: Path, root, owned: dict, on_drift=None, expected_route=None,
+                 on_progress_unavailable=None):
+        self.db = profile.resolve() / "state.db"
+        self.registry = profile / "runtime" / "active_sessions.json"
         self.root, self.owned = root, owned
-        self.last = self._stamp()
+        self.on_progress_unavailable = on_progress_unavailable
+        self.reset_progress()
         self.config = profile / "config.yaml"
         self.on_drift, self.drift = on_drift, None
         self.expected_route = expected_route
@@ -398,8 +467,32 @@ class HermesProgress:
                 self.on_drift(problems)
         return self.drift
 
-    def _stamp(self):
-        return max((f.stat().st_mtime for f in self.files if f.exists()), default=0.0)
+    def reset_progress(self):
+        """Baseline history on registration and prevent a pre-restart turn from protecting a new session."""
+        self.bound_after = time.time()
+        self.conversation = None
+        self.message_id = None
+        self.unavailable_checks = 0
+
+    def conversation_running(self):
+        try:
+            session_id, owner = _active_conversation(self.registry, self.owned)
+            stat = self.db.stat()
+            scope = (session_id, owner["pid"], owner["create_time"], stat.st_dev, stat.st_ino)
+            newest, in_turn = _conversation_progress(self.db, session_id, owner, self.bound_after)
+        except (OSError, ValueError, RecursionError, sqlite3.Error):
+            self.conversation = self.message_id = None
+            self.unavailable_checks += 1
+            if self.unavailable_checks == 2 and self.on_progress_unavailable:
+                self.on_progress_unavailable()
+            return False
+        self.unavailable_checks = 0
+        if scope != self.conversation:
+            self.conversation, self.message_id = scope, newest
+            return in_turn
+        advanced = newest > self.message_id
+        self.message_id = max(self.message_id, newest)
+        return advanced or in_turn
 
     def tool_running(self):
         try:
@@ -422,9 +515,8 @@ class HermesProgress:
             self.check_config()
         except Exception:  # noqa: BLE001 - the drift check must not cost the activity signal
             pass
-        stamp = self._stamp()
-        wrote, self.last = stamp > self.last, max(stamp, self.last)
-        return self.tool_running() or wrote
+        tool_running = self.tool_running()
+        return self.conversation_running() or tool_running
 
 
 def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=False, echo=print):
@@ -459,6 +551,7 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
                 and not probe.check_config())
 
     def on_attach(state):
+        probe.reset_progress()
         lost.clear()  # resolved: only a later loss is reported again after exit
         echo(f"\n[hermeslab] Local inference for {state.get('model')} is ready again. Activity registration resumed.")
 
@@ -466,6 +559,10 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
         echo("\n[hermeslab] WARNING: Hermes's configuration no longer pins every route to the local model: "
              + "; ".join(problems) + ". " + NO_FALLBACK_NOTE
              + f' Exit Hermes and relaunch with:  hermeslab agent --continue --workspace "{workspace}"')
+
+    def on_progress_unavailable():
+        echo("\n[hermeslab] WARNING: Unable to verify Hermes conversation activity. "
+             f'Finish or stop the current turn, then exit and relaunch with:  hermeslab agent --continue --workspace "{workspace}"')
 
     with activity.Client(session, "interactive", on_lost=on_lost, reattach=compatible,
                          on_attach=on_attach) as client:
@@ -475,7 +572,8 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
             child = ownership.identity(root)
             owned[proc.pid] = child
             client.rec["child"] = child
-            client.probe = probe = HermesProgress(profile, root, owned, on_drift=on_drift, expected_route=expected_route)
+            client.probe = probe = HermesProgress(profile, root, owned, on_drift=on_drift, expected_route=expected_route,
+                                                 on_progress_unavailable=on_progress_unavailable)
         except psutil.Error:
             pass
         try:

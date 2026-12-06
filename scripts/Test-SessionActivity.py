@@ -403,9 +403,41 @@ check("recovery advice never suggests cloud or another provider",
       all(w not in msg.lower() for w in ("cloud", "openai.com", "api key", "fallback provider")), msg)
 
 # ------------------------------------------------------------------ interactive Hermes wrapper
-FAKE_HERMES = ("import sqlite3, sys, time; p = sys.argv[1]; con = sqlite3.connect(p + '/state.db'); "
-               "con.execute('create table if not exists m(x)'); "
-               "[ (con.execute('insert into m values (1)'), con.commit(), time.sleep(0.3)) for _ in range(int(sys.argv[2])) ]")
+FAKE_HERMES = """
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import time
+
+import psutil
+
+profile = Path(sys.argv[1])
+with sqlite3.connect(profile / "state.db") as db:
+    db.executescript('''
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, active INTEGER DEFAULT 1,
+            compacted INTEGER DEFAULT 0, _compressed_summary INTEGER DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id, id);
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY, parent_session_id TEXT, end_reason TEXT, source TEXT, model_config TEXT
+        );
+        CREATE TABLE IF NOT EXISTS session_turn_leases (
+            conversation_id TEXT PRIMARY KEY, holder TEXT, acquired_at REAL, expires_at REAL
+        );
+    ''')
+    runtime = profile / "runtime"
+    runtime.mkdir(exist_ok=True)
+    entry = {"pid": os.getpid(), "process_start_time": psutil.Process().create_time(),
+             "surface": "cli", "session_id": "stub-conversation"}
+    (runtime / "active_sessions.json").write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
+    for _ in range(int(sys.argv[2])):
+        db.execute("INSERT INTO messages(session_id, role) VALUES ('stub-conversation', 'assistant')")
+        db.commit()
+        time.sleep(0.3)
+"""
 
 
 def fake_env(profile, sess, workspace, max_turns, toolsets=("terminal",), interactive=False):

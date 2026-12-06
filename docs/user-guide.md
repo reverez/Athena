@@ -19,7 +19,7 @@ Use Athena's managed entry point rather than launching Hermes directly. From the
 | Stop the model and every engine process it owns | `.\hermeslab.ps1 stop` |
 | Offline regression tests (no inference) | `.\hermeslab.ps1 selftest` |
 
-A session can be reused until you stop it, it reaches its maximum lifetime (4 h, `--max-hours`), or it is idle for 20 minutes by default (`--idle-minutes`). In-flight inference and recognized activity can keep the session active. For a registered interactive client, the wrapper samples session-store writes and visible tool descendants. A tool command can outlast the idle window without a fresh activity signal. The attended test on 6 December 2026 used a three-minute idle limit and observed a tool run of about 181 seconds. Use the default 20-minute timeout for ordinary attended work. Explicit stop, supervisor abort and maximum lifetime take precedence over activity.
+A session can be reused until you stop it, it reaches its maximum lifetime (4 h, `--max-hours`), or it is idle for 20 minutes by default (`--idle-minutes`). In-flight inference, sampled conversation progress and visible tool descendants can keep it active. Background database writes leave the idle timer alone. A short event can fall between samples, and a tool command can outlast the idle window without a fresh activity signal. Use the default 20-minute timeout for ordinary attended work. Explicit stop, supervisor abort and maximum lifetime take precedence over activity.
 
 ### If interactive Hermes loses its model
 
