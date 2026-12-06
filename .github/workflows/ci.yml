@@ -54,6 +54,9 @@ jobs:
       - name: Loopback inference broker and Hermes profile
         run: python -B scripts/Test-InferenceBroker.py
 
+      - name: Hermes auxiliary route coverage (fixtures; installed Hermes skipped in CI)
+        run: python -B scripts/Test-HermesAuxiliaryRoutes.py
+
       - name: Daemon shutdown, verified cleanup and recovery barrier
         run: python -B scripts/Test-DaemonCleanup.py
 

@@ -47,6 +47,14 @@ uses the shared scrubbed process environment and retains Hermes's approval contr
 Tool processes run with the current user's filesystem and network permissions.
 The attended canary supplies egress evidence.
 
+The pinned auxiliary tasks are a static list (`AUXILIARY_ROUTES`). An unconfigured task resolves to
+provider `auto`. After every Hermes install or upgrade, run
+`python -B scripts/Test-HermesAuxiliaryRoutes.py`, which `hermeslab selftest` also runs. It reads the installed
+sources without importing them and fails if any auxiliary task is not pinned. It collects tasks from the
+config defaults, the task-picker registry and literal `task=`/`aux_task=` call arguments. Plugin tasks
+registered at runtime are not visible to this static check. In CI, where Hermes is not installed, it runs only
+its fixture cases and reports the installed check as skipped.
+
 ## Integration boundary (proposed, ADR-015)
 - **Hermes owns:** conversation, objective intake, memory, skills, context compression, tool use, delegation mechanics, worktree isolation of children, checkpoints, and optionally Kanban/goal state for long projects.
 - **Hermes-Lab owns:** the exclusive inference lease, admission, supervisor and receipts, engine/model lifecycle and switching, the inference broker endpoint Hermes points at, independent acceptance (commands outside the candidate's control, hidden checks), sandbox job objects, task deliverables and the evidence trail.

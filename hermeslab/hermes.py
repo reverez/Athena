@@ -3,8 +3,10 @@
 Same isolation as the verified benchmark harnesses: a fresh HERMES_HOME per step, loopback-only provider,
 credentials and proxies stripped, Hermes's own tool approvals untouched, terminal cwd = task workspace.
 """
+import ast
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import time
@@ -22,7 +24,72 @@ AUXILIARY_ROUTES = (
     "memory_query_rewrite", "tts_audio_tags", "voice_chat", "triage_specifier", "kanban_decomposer",
     "profile_describer", "goal_judge", "group_router", "curator", "monitor", "background_review",
     "moa_reference", "moa_aggregator",
+    # Named at call sites of the installed Hermes but absent from its config defaults: unconfigured tasks
+    # resolve to provider "auto", so pin them too (#63).
+    "cache_warm", "kanban_estimator",
 )
+AUXILIARY_TASK_KEYWORDS = ("task", "aux_task")
+_MAY_NAME_TASK = re.compile(r"task\s*=")  # cheap prefilter (also matches aux_task=): only these files are parsed
+
+
+def _auxiliary_tasks_in_defaults(tree):
+    """Dict-valued keys of DEFAULT_CONFIG["auxiliary"] (scalar keys there are settings, not tasks)."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "auxiliary" and isinstance(value, ast.Dict):
+                    names.update(k.value for k, v in zip(value.keys, value.values)
+                                 if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                                 and isinstance(v, (ast.Dict, ast.Call)))
+    return names
+
+
+def _auxiliary_task_registry(tree):
+    """First elements of the _AUX_TASKS picker registry: [("vision", "Vision", "..."), ...]."""
+    for node in ast.walk(tree):
+        target = node.target if isinstance(node, ast.AnnAssign) else (
+            node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None)
+        if isinstance(target, ast.Name) and target.id == "_AUX_TASKS" and isinstance(node.value, (ast.List, ast.Tuple)):
+            return {e.elts[0].value for e in node.value.elts
+                    if isinstance(e, ast.Tuple) and e.elts and isinstance(e.elts[0], ast.Constant)}
+    return set()
+
+
+def installed_auxiliary_tasks(workspace: Path):
+    """Every auxiliary task name the Hermes sources under `workspace` can route, read statically (no import, no
+    model): config defaults, the task registry, and literal task=/aux_task= arguments at call sites. Names that
+    start with "__" are sentinels. Plugin tasks registered at runtime are not visible here."""
+    workspace = Path(workspace)
+    defaults = workspace / "hermes_cli" / "config_defaults.py"
+    registry = workspace / "hermes_cli" / "main_provider_setup.py"
+    if not (defaults.is_file() and registry.is_file()):
+        raise FileNotFoundError(f"not a Hermes source tree: {workspace}")
+    names = _auxiliary_tasks_in_defaults(ast.parse(defaults.read_text(encoding="utf-8-sig")))
+    names |= _auxiliary_task_registry(ast.parse(registry.read_text(encoding="utf-8-sig")))
+    for path in workspace.rglob("*.py"):
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+            if not _MAY_NAME_TASK.search(text):
+                continue
+            tree = ast.parse(text)
+        except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                names.update(k.value.value for k in node.keywords
+                             if k.arg in AUXILIARY_TASK_KEYWORDS and isinstance(k.value, ast.Constant)
+                             and isinstance(k.value.value, str))
+    return {n for n in names if n and not n.startswith("__")}
+
+
+def unrouted_auxiliary_tasks(workspace: Path):
+    """Auxiliary tasks of the Hermes at `workspace` that the Athena profile would leave on provider "auto"."""
+    return sorted(installed_auxiliary_tasks(workspace) - set(AUXILIARY_ROUTES))
+
+
+def hermes_workspace():
+    return hermes_python().parents[2] / "workspace"
 
 
 def hermes_python():
