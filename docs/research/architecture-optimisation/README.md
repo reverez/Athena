@@ -29,6 +29,12 @@ This is the source-level research pass for the Athena deep-architecture directiv
 | R09/R10/R12: repo context, SWE workflows, experimentation | [orchestration/repository-understanding-and-swe-workflows.md](orchestration/repository-understanding-and-swe-workflows.md) |
 | R11: Windows sandboxing | [assurance/windows-sandboxing.md](assurance/windows-sandboxing.md) |
 
+## Follow-up research (2026-12-06)
+
+[Decode throughput research](decode-throughput-research.md) — latest resource matrix, physical-read roofline, trace attribution, exact-expert cache/speculation experiments and staged targets. Supplements R02–R06; no runtime changes or new experiment authorisation.
+
+The [PB-1/PB-2 performance backlog](implementation/performance-backlog.md), merged via #60, contains newer preliminary measured evidence. The roofline and research targets below remain hypotheses; no further experiment is authorized here.
+
 ## Evidence levels
 
 | Level | Meaning |
@@ -47,7 +53,7 @@ A D-level number is never a prediction for this laptop.
    - **every Hermes turn re-prefills the entire conversation**;
    - **every engine start re-prefills the ~4.5K+ token system and tool prefix**.
 
-   Both engines already ship the fix: Strata's conversation cache, prompt checkpoints and `strata_prefix`; InferSSD's `--cache-disk` and `--checkpoint-branch-points`, built for hybrid models like Qwen3.6. Prefill, not decode, dominates agent wall time in our receipts. These are the P0 items (OPP-02, OPP-07), together with Strata's own tuner (OPP-01).
+   Both engines already ship the fix: Strata's conversation cache, prompt checkpoints and `strata_prefix`; InferSSD's `--cache-disk` and `--checkpoint-branch-points`, built for hybrid models like Qwen3.6. This was the initial prefill-dominance hypothesis. The later [PB performance backlog](implementation/performance-backlog.md) reports decode dominating the sampled agent request time; prioritize attribution and verified wall time over this historical assumption. These are the P0 items (OPP-02, OPP-07), together with Strata's own tuner (OPP-01).
 2. **Speculation on an offloaded MoE is bounded by verify-time expert reads.** Five independent papers report that verifying K draft tokens loads the union of their experts, at 2–3.3× one decode step. One reports vanilla EAGLE-3 at 0.90× without offload-aware sizing. This plausibly explains why DFlash2 accepted 90 % of drafts here but gained ~5 %. Upstream issue #5807 shows Strata misjudging the draft step on **this exact quant**, with an owner-endorsed fix (`--draft-conf 0.5`). Measure the union (OPP-17) before anything else.
 3. **Cache policy should be decided offline.** Strata and InferSSD both have trace switches that are not yet exercised. MoE-Infinity's Apache-2.0 cache simulator (about 20 policies plus Belady) can replay traces in seconds. That decides whether caching policy is a lever at all before any live A/B.
 4. **No engine port is justified.** Palm-Infra (Linux/macOS, NVFP4 second weight copy) and SSD-LLaMA (no code, io_uring) contribute ideas only. A llama.cpp `--moe-cache-mib` run is worth one independent baseline. Strata 0.2.25–0.2.28 contain no Flash-Next changes, so upgrade only by A/B.
