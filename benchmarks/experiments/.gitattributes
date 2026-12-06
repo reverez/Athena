@@ -1,0 +1,2 @@
+# Experiment fixtures are hash-pinned byte for byte: keep LF on every checkout (Windows included).
+* text eol=lf

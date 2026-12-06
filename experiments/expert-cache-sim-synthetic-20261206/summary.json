@@ -1,0 +1,1339 @@
+{
+  "args": {
+    "bootstrap": 200,
+    "budgets_gib": "2,4,8,13",
+    "cmd": "run",
+    "compute_ms_per_token": 0.0,
+    "drive_gbps": 4.375165,
+    "engine_policy": "static+lru",
+    "half_life": 64,
+    "live_budget_gib": null,
+    "live_hit_rate": null,
+    "live_ms_per_token": null,
+    "out": "summary.json",
+    "pin_fraction": 0.75,
+    "policies": "lru,lfu,lfu-decay,per-layer-lru,static+lru,lru+prefetch-prev,lru+prefetch-oracle,belady",
+    "profile_trace": "task-a.jsonl",
+    "seed": 0,
+    "trace": "task-b.jsonl",
+    "warmup_tokens": 32
+  },
+  "profile_hot_set_jaccard": {
+    "jaccard": 0.2494908350305499,
+    "top_n": 1227
+  },
+  "profile_trace": {
+    "path": "task-a.jsonl",
+    "sha256": "e77f31df934998a5410c116bf494219128cda348df8a4c72888891f0c9ffdb43"
+  },
+  "results": {
+    "budgets": [
+      {
+        "budget_gib": 2.0,
+        "gap_to_belady": {
+          "lfu": {
+            "policy_is_lever": true,
+            "relative_gap": 0.6519124658488242,
+            "threshold": 0.1
+          },
+          "lfu-decay": {
+            "policy_is_lever": true,
+            "relative_gap": 0.6098730379814646,
+            "threshold": 0.1
+          },
+          "lru": {
+            "policy_is_lever": true,
+            "relative_gap": 0.2681603899930358,
+            "threshold": 0.1
+          },
+          "per-layer-lru": {
+            "policy_is_lever": true,
+            "relative_gap": 0.26091498366100613,
+            "threshold": 0.1
+          }
+        },
+        "policies": {
+          "belady": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 57480290248,
+            "demand_bytes_per_token": 256608438.60714287,
+            "evictions": 37451,
+            "hit_rate": 0.6944568452380953,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.6967354910714286,
+              "level": 0.95,
+              "low": 0.691796875,
+              "resamples": 200
+            },
+            "hits": 74668,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.6944568452380953
+              }
+            },
+            "policy": "belady",
+            "predicted_io_ms_per_token": 58.651145409862906,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lfu": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 142649171546,
+            "demand_bytes_per_token": 636826658.6875,
+            "evictions": 91074,
+            "hit_rate": 0.24173177083333333,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.24375,
+              "level": 0.95,
+              "low": 0.23918340773809524,
+              "resamples": 200
+            },
+            "hits": 25991,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.24173177083333333
+              }
+            },
+            "policy": "lfu",
+            "predicted_io_ms_per_token": 145.5548896298768,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lfu-decay": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 137156944860,
+            "demand_bytes_per_token": 612307789.5535715,
+            "evictions": 87935,
+            "hit_rate": 0.2709263392857143,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.2793340773809524,
+              "level": 0.95,
+              "low": 0.26024925595238096,
+              "resamples": 200
+            },
+            "hits": 29130,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.2709263392857143
+              }
+            },
+            "policy": "lfu-decay-64",
+            "predicted_io_ms_per_token": 139.9507880396674,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 92514012750,
+            "demand_bytes_per_token": 413008985.4910714,
+            "evictions": 59509,
+            "hit_rate": 0.5082310267857143,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.5118396577380953,
+              "level": 0.95,
+              "low": 0.5043619791666667,
+              "resamples": 200
+            },
+            "hits": 54645,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.5082310267857143
+              }
+            },
+            "policy": "lru",
+            "predicted_io_ms_per_token": 94.39849365476991,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru+prefetch-oracle": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 0,
+            "demand_bytes_per_token": 0.0,
+            "evictions": 59396,
+            "hit_rate": 1.0,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 1.0,
+              "level": 0.95,
+              "low": 1.0,
+              "resamples": 200
+            },
+            "hits": 107520,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 1.0
+              }
+            },
+            "policy": "lru+prefetch-oracle",
+            "predicted_io_ms_per_token": 0.0,
+            "prefetch_bytes": 92358291764,
+            "prefetch_bytes_per_token": 412313802.51785713,
+            "prefetch_loads": 52786,
+            "prefetch_used": 52786,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru+prefetch-prev": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 92514012750,
+            "demand_bytes_per_token": 413008985.4910714,
+            "evictions": 59509,
+            "hit_rate": 0.5082310267857143,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.5118396577380953,
+              "level": 0.95,
+              "low": 0.5043619791666667,
+              "resamples": 200
+            },
+            "hits": 54645,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.5082310267857143
+              }
+            },
+            "policy": "lru+prefetch-prev",
+            "predicted_io_ms_per_token": 94.39849365476991,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "per-layer-lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 91567439116,
+            "demand_bytes_per_token": 408783210.33928573,
+            "evictions": 58934,
+            "hit_rate": 0.5132626488095238,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.516201636904762,
+              "level": 0.95,
+              "low": 0.5096354166666667,
+              "resamples": 200
+            },
+            "hits": 55186,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.5132626488095238
+              }
+            },
+            "policy": "per-layer-lru",
+            "predicted_io_ms_per_token": 93.43263861803743,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "static+lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 149927815386,
+            "demand_bytes_per_token": 669320604.4017857,
+            "evictions": 97567,
+            "hit_rate": 0.20304129464285714,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.20618489583333333,
+              "level": 0.95,
+              "low": 0.1994140625,
+              "resamples": 200
+            },
+            "hits": 21831,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.20304129464285714
+              }
+            },
+            "policy": "static-profile-75+lru",
+            "predicted_io_ms_per_token": 152.98179712120245,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 1609700080,
+            "tokens": 224
+          }
+        }
+      },
+      {
+        "budget_gib": 4.0,
+        "gap_to_belady": {
+          "lfu": {
+            "policy_is_lever": true,
+            "relative_gap": 0.48498651483368294,
+            "threshold": 0.1
+          },
+          "lfu-decay": {
+            "policy_is_lever": true,
+            "relative_gap": 0.4232903805813605,
+            "threshold": 0.1
+          },
+          "lru": {
+            "policy_is_lever": true,
+            "relative_gap": 0.2142283488163021,
+            "threshold": 0.1
+          },
+          "per-layer-lru": {
+            "policy_is_lever": true,
+            "relative_gap": 0.21252622115672765,
+            "threshold": 0.1
+          }
+        },
+        "policies": {
+          "belady": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 42158395030,
+            "demand_bytes_per_token": 188207120.66964287,
+            "evictions": 27446,
+            "hit_rate": 0.7759021577380952,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7821335565476191,
+              "level": 0.95,
+              "low": 0.7689081101190476,
+              "resamples": 200
+            },
+            "hits": 83425,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7759021577380952
+              }
+            },
+            "policy": "belady",
+            "predicted_io_ms_per_token": 43.01714807776229,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lfu": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 112950205070,
+            "demand_bytes_per_token": 504241986.91964287,
+            "evictions": 69566,
+            "hit_rate": 0.3996000744047619,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.402632068452381,
+              "level": 0.95,
+              "low": 0.3964657738095238,
+              "resamples": 200
+            },
+            "hits": 42965,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.3996000744047619
+              }
+            },
+            "policy": "lfu",
+            "predicted_io_ms_per_token": 115.25096468810727,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lfu-decay": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 103944632992,
+            "demand_bytes_per_token": 464038540.14285713,
+            "evictions": 64419,
+            "hit_rate": 0.4474702380952381,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.457319568452381,
+              "level": 0.95,
+              "low": 0.43486793154761905,
+              "resamples": 200
+            },
+            "hits": 48112,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.4474702380952381
+              }
+            },
+            "policy": "lfu-decay-64",
+            "predicted_io_ms_per_token": 106.06195198189259,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 73428568758,
+            "demand_bytes_per_token": 327806110.52678573,
+            "evictions": 46158,
+            "hit_rate": 0.6096819196428571,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.612881324404762,
+              "level": 0.95,
+              "low": 0.6058035714285714,
+              "resamples": 200
+            },
+            "hits": 65553,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.6096819196428571
+              }
+            },
+            "policy": "lru",
+            "predicted_io_ms_per_token": 74.92428526164973,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru+prefetch-oracle": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 0,
+            "demand_bytes_per_token": 0.0,
+            "evictions": 46136,
+            "hit_rate": 1.0,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 1.0,
+              "level": 0.95,
+              "low": 1.0,
+              "resamples": 200
+            },
+            "hits": 107520,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 1.0
+              }
+            },
+            "policy": "lru+prefetch-oracle",
+            "predicted_io_ms_per_token": 0.0,
+            "prefetch_bytes": 73390075930,
+            "prefetch_bytes_per_token": 327634267.54464287,
+            "prefetch_loads": 41945,
+            "prefetch_used": 41945,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru+prefetch-prev": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 73428568758,
+            "demand_bytes_per_token": 327806110.52678573,
+            "evictions": 46158,
+            "hit_rate": 0.6096819196428571,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.612881324404762,
+              "level": 0.95,
+              "low": 0.6058035714285714,
+              "resamples": 200
+            },
+            "hits": 65553,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.6096819196428571
+              }
+            },
+            "policy": "lru+prefetch-prev",
+            "predicted_io_ms_per_token": 74.92428526164973,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "per-layer-lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 73180115050,
+            "demand_bytes_per_token": 326696942.1875,
+            "evictions": 45973,
+            "hit_rate": 0.6110026041666666,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.613857886904762,
+              "level": 0.95,
+              "low": 0.6076729910714286,
+              "resamples": 200
+            },
+            "hits": 65695,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.6110026041666666
+              }
+            },
+            "policy": "per-layer-lru",
+            "predicted_io_ms_per_token": 74.6707706309362,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "static+lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 76371520426,
+            "demand_bytes_per_token": 340944287.6160714,
+            "evictions": 49350,
+            "hit_rate": 0.594038318452381,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.5964564732142857,
+              "level": 0.95,
+              "low": 0.591117931547619,
+              "resamples": 200
+            },
+            "hits": 63871,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.594038318452381
+              }
+            },
+            "policy": "static-profile-75+lru",
+            "predicted_io_ms_per_token": 77.92718391559437,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 3221149834,
+            "tokens": 224
+          }
+        }
+      },
+      {
+        "budget_gib": 8.0,
+        "gap_to_belady": {
+          "lfu": {
+            "policy_is_lever": true,
+            "relative_gap": 0.3073962572093381,
+            "threshold": 0.1
+          },
+          "lfu-decay": {
+            "policy_is_lever": true,
+            "relative_gap": 0.22424763732204098,
+            "threshold": 0.1
+          },
+          "lru": {
+            "policy_is_lever": true,
+            "relative_gap": 0.15255676492319226,
+            "threshold": 0.1
+          },
+          "per-layer-lru": {
+            "policy_is_lever": true,
+            "relative_gap": 0.15314123134945568,
+            "threshold": 0.1
+          }
+        },
+        "policies": {
+          "belady": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 29462760486,
+            "demand_bytes_per_token": 131530180.74107143,
+            "evictions": 17735,
+            "hit_rate": 0.8433872767857142,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.8546595982142857,
+              "level": 0.95,
+              "low": 0.8260323660714286,
+              "resamples": 200
+            },
+            "hits": 90681,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.8433872767857142
+              }
+            },
+            "policy": "belady",
+            "predicted_io_ms_per_token": 30.06290751116162,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lfu": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 78234923236,
+            "demand_bytes_per_token": 349263050.16071427,
+            "evictions": 45651,
+            "hit_rate": 0.5841331845238096,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.6153831845238096,
+              "level": 0.95,
+              "low": 0.5639973958333333,
+              "resamples": 200
+            },
+            "hits": 62806,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.5841331845238096
+              }
+            },
+            "policy": "lfu",
+            "predicted_io_ms_per_token": 79.82854364594576,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lfu-decay": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 65042381276,
+            "demand_bytes_per_token": 290367773.5535714,
+            "evictions": 38111,
+            "hit_rate": 0.6542596726190476,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.6681733630952381,
+              "level": 0.95,
+              "low": 0.6424665178571428,
+              "resamples": 200
+            },
+            "hits": 70346,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.6542596726190476
+              }
+            },
+            "policy": "lfu-decay-64",
+            "predicted_io_ms_per_token": 66.36727381791805,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 53667750602,
+            "demand_bytes_per_token": 239588172.33035713,
+            "evictions": 31610,
+            "hit_rate": 0.7147228422619047,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7161830357142858,
+              "level": 0.95,
+              "low": 0.7131231398809523,
+              "resamples": 200
+            },
+            "hits": 76847,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7147228422619047
+              }
+            },
+            "policy": "lru",
+            "predicted_io_ms_per_token": 54.76094554842095,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru+prefetch-oracle": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 0,
+            "demand_bytes_per_token": 0.0,
+            "evictions": 31604,
+            "hit_rate": 1.0,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 1.0,
+              "level": 0.95,
+              "low": 1.0,
+              "resamples": 200
+            },
+            "hits": 107520,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 1.0
+              }
+            },
+            "policy": "lru+prefetch-oracle",
+            "predicted_io_ms_per_token": 0.0,
+            "prefetch_bytes": 53659002232,
+            "prefetch_bytes_per_token": 239549117.10714287,
+            "prefetch_loads": 30668,
+            "prefetch_used": 30668,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru+prefetch-prev": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 53667750602,
+            "demand_bytes_per_token": 239588172.33035713,
+            "evictions": 31610,
+            "hit_rate": 0.7147228422619047,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7161830357142858,
+              "level": 0.95,
+              "low": 0.7131231398809523,
+              "resamples": 200
+            },
+            "hits": 76847,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7147228422619047
+              }
+            },
+            "policy": "lru+prefetch-prev",
+            "predicted_io_ms_per_token": 54.76094554842095,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "per-layer-lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 53760483324,
+            "demand_bytes_per_token": 240002157.69642857,
+            "evictions": 31678,
+            "hit_rate": 0.7142299107142858,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7159133184523809,
+              "level": 0.95,
+              "low": 0.7121930803571429,
+              "resamples": 200
+            },
+            "hits": 76794,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7142299107142858
+              }
+            },
+            "policy": "per-layer-lru",
+            "predicted_io_ms_per_token": 54.85556720636332,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "static+lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 58090926474,
+            "demand_bytes_per_token": 259334493.1875,
+            "evictions": 36924,
+            "hit_rate": 0.6912109375,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.6941964285714286,
+              "level": 0.95,
+              "low": 0.6882998511904762,
+              "resamples": 200
+            },
+            "hits": 74319,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.6912109375
+              }
+            },
+            "policy": "static-profile-75+lru",
+            "predicted_io_ms_per_token": 59.27422010084191,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 6442299668,
+            "tokens": 224
+          }
+        }
+      },
+      {
+        "budget_gib": 13.0,
+        "gap_to_belady": {
+          "lfu": {
+            "policy_is_lever": true,
+            "relative_gap": 0.17050178147268408,
+            "threshold": 0.1
+          },
+          "lfu-decay": {
+            "policy_is_lever": false,
+            "relative_gap": 0.08429122836783166,
+            "threshold": 0.1
+          },
+          "lru": {
+            "policy_is_lever": false,
+            "relative_gap": 0.0971114692908042,
+            "threshold": 0.1
+          },
+          "per-layer-lru": {
+            "policy_is_lever": false,
+            "relative_gap": 0.09679334916864603,
+            "threshold": 0.1
+          }
+        },
+        "policies": {
+          "belady": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 23123691584,
+            "demand_bytes_per_token": 103230766.0,
+            "evictions": 11044,
+            "hit_rate": 0.8770833333333333,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.8966610863095238,
+              "level": 0.95,
+              "low": 0.8467633928571429,
+              "resamples": 200
+            },
+            "hits": 94304,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.8770833333333333
+              }
+            },
+            "policy": "belady",
+            "predicted_io_ms_per_token": 23.59471379936528,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lfu": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 51256699830,
+            "demand_bytes_per_token": 228824552.8125,
+            "evictions": 27123,
+            "hit_rate": 0.7275390625,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7520275297619048,
+              "level": 0.95,
+              "low": 0.7000093005952381,
+              "resamples": 200
+            },
+            "hits": 78225,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7275390625
+              }
+            },
+            "policy": "lfu",
+            "predicted_io_ms_per_token": 52.30078244191933,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lfu-decay": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 37031850210,
+            "demand_bytes_per_token": 165320759.86607143,
+            "evictions": 18993,
+            "hit_rate": 0.8031529017857143,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.8079427083333334,
+              "level": 0.95,
+              "low": 0.7954148065476191,
+              "resamples": 200
+            },
+            "hits": 86355,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.8031529017857143
+              }
+            },
+            "policy": "lfu-decay-64",
+            "predicted_io_ms_per_token": 37.78617717641996,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 39147206076,
+            "demand_bytes_per_token": 174764312.8392857,
+            "evictions": 20202,
+            "hit_rate": 0.7919084821428571,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7955822172619048,
+              "level": 0.95,
+              "low": 0.7864118303571429,
+              "resamples": 200
+            },
+            "hits": 85146,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7919084821428571
+              }
+            },
+            "policy": "lru",
+            "predicted_io_ms_per_token": 39.94462216608647,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru+prefetch-oracle": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 0,
+            "demand_bytes_per_token": 0.0,
+            "evictions": 20196,
+            "hit_rate": 1.0,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 1.0,
+              "level": 0.95,
+              "low": 1.0,
+              "resamples": 200
+            },
+            "hits": 107520,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 1.0
+              }
+            },
+            "policy": "lru+prefetch-oracle",
+            "predicted_io_ms_per_token": 0.0,
+            "prefetch_bytes": 39136708032,
+            "prefetch_bytes_per_token": 174717446.57142857,
+            "prefetch_loads": 22368,
+            "prefetch_used": 22368,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "lru+prefetch-prev": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 39147206076,
+            "demand_bytes_per_token": 174764312.8392857,
+            "evictions": 20202,
+            "hit_rate": 0.7919084821428571,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7955822172619048,
+              "level": 0.95,
+              "low": 0.7864118303571429,
+              "resamples": 200
+            },
+            "hits": 85146,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7919084821428571
+              }
+            },
+            "policy": "lru+prefetch-prev",
+            "predicted_io_ms_per_token": 39.94462216608647,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "per-layer-lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": true,
+            "demand_bytes": 39094715856,
+            "demand_bytes_per_token": 174529981.5,
+            "evictions": 20181,
+            "hit_rate": 0.7921875,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7958240327380952,
+              "level": 0.95,
+              "low": 0.7866908482142857,
+              "resamples": 200
+            },
+            "hits": 85176,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7921875
+              }
+            },
+            "policy": "per-layer-lru",
+            "predicted_io_ms_per_token": 39.89106273706249,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 0,
+            "tokens": 224
+          },
+          "static+lru": {
+            "accesses": 107520,
+            "bypass": 0,
+            "comparable_to_belady": false,
+            "demand_bytes": 42436593196,
+            "demand_bytes_per_token": 189449076.76785713,
+            "evictions": 26210,
+            "hit_rate": 0.7744233630952381,
+            "hit_rate_ci": {
+              "block_tokens": 16,
+              "blocks": 14,
+              "high": 0.7772786458333333,
+              "level": 0.95,
+              "low": 0.7714936755952381,
+              "resamples": 200
+            },
+            "hits": 83266,
+            "per_phase": {
+              "decode": {
+                "accesses": 107520,
+                "hit_rate": 0.7744233630952381
+              }
+            },
+            "policy": "static-profile-75+lru",
+            "predicted_io_ms_per_token": 43.3010130515894,
+            "prefetch_bytes": 0,
+            "prefetch_bytes_per_token": 0.0,
+            "prefetch_loads": 0,
+            "prefetch_used": 0,
+            "preload_bytes": 10468299542,
+            "tokens": 224
+          }
+        }
+      }
+    ],
+    "marginal_hit_rate": {
+      "belady": [
+        {
+          "from_gib": 2.0,
+          "pp_per_gib": 4.072265624999999,
+          "to_gib": 4.0
+        },
+        {
+          "from_gib": 4.0,
+          "pp_per_gib": 1.687127976190475,
+          "to_gib": 8.0
+        },
+        {
+          "from_gib": 8.0,
+          "pp_per_gib": 0.6739211309523818,
+          "to_gib": 13.0
+        }
+      ],
+      "lfu": [
+        {
+          "from_gib": 2.0,
+          "pp_per_gib": 7.89341517857143,
+          "to_gib": 4.0
+        },
+        {
+          "from_gib": 4.0,
+          "pp_per_gib": 4.613327752976192,
+          "to_gib": 8.0
+        },
+        {
+          "from_gib": 8.0,
+          "pp_per_gib": 2.8681175595238084,
+          "to_gib": 13.0
+        }
+      ],
+      "lfu-decay": [
+        {
+          "from_gib": 2.0,
+          "pp_per_gib": 8.82719494047619,
+          "to_gib": 4.0
+        },
+        {
+          "from_gib": 4.0,
+          "pp_per_gib": 5.169735863095237,
+          "to_gib": 8.0
+        },
+        {
+          "from_gib": 8.0,
+          "pp_per_gib": 2.977864583333334,
+          "to_gib": 13.0
+        }
+      ],
+      "lru": [
+        {
+          "from_gib": 2.0,
+          "pp_per_gib": 5.072544642857141,
+          "to_gib": 4.0
+        },
+        {
+          "from_gib": 4.0,
+          "pp_per_gib": 2.6260230654761907,
+          "to_gib": 8.0
+        },
+        {
+          "from_gib": 8.0,
+          "pp_per_gib": 1.543712797619048,
+          "to_gib": 13.0
+        }
+      ],
+      "lru+prefetch-oracle": [
+        {
+          "from_gib": 2.0,
+          "pp_per_gib": 0.0,
+          "to_gib": 4.0
+        },
+        {
+          "from_gib": 4.0,
+          "pp_per_gib": 0.0,
+          "to_gib": 8.0
+        },
+        {
+          "from_gib": 8.0,
+          "pp_per_gib": 0.0,
+          "to_gib": 13.0
+        }
+      ],
+      "lru+prefetch-prev": [
+        {
+          "from_gib": 2.0,
+          "pp_per_gib": 5.072544642857141,
+          "to_gib": 4.0
+        },
+        {
+          "from_gib": 4.0,
+          "pp_per_gib": 2.6260230654761907,
+          "to_gib": 8.0
+        },
+        {
+          "from_gib": 8.0,
+          "pp_per_gib": 1.543712797619048,
+          "to_gib": 13.0
+        }
+      ],
+      "per-layer-lru": [
+        {
+          "from_gib": 2.0,
+          "pp_per_gib": 4.886997767857143,
+          "to_gib": 4.0
+        },
+        {
+          "from_gib": 4.0,
+          "pp_per_gib": 2.5806826636904785,
+          "to_gib": 8.0
+        },
+        {
+          "from_gib": 8.0,
+          "pp_per_gib": 1.5591517857142856,
+          "to_gib": 13.0
+        }
+      ],
+      "static+lru": [
+        {
+          "from_gib": 2.0,
+          "pp_per_gib": 19.549851190476193,
+          "to_gib": 4.0
+        },
+        {
+          "from_gib": 4.0,
+          "pp_per_gib": 2.4293154761904745,
+          "to_gib": 8.0
+        },
+        {
+          "from_gib": 8.0,
+          "pp_per_gib": 1.6642485119047623,
+          "to_gib": 13.0
+        }
+      ]
+    }
+  },
+  "tool": "scripts/expert_cache_sim.py",
+  "tool_version": "0.1.0",
+  "trace": {
+    "header": {
+      "expert_bytes": 1749674,
+      "experts": 512,
+      "format": "athena-expert-trace",
+      "layers": 48,
+      "meta": {
+        "generator": "expert_cache_sim 0.1.0",
+        "prefill_tokens": 0,
+        "repeat_p": 0.4,
+        "seed": 2,
+        "shared_fraction": 0.5,
+        "task_seed": 2,
+        "tokens": 256,
+        "zipf_s": 1.0
+      },
+      "model": "synthetic-flash-next-geometry",
+      "source": "synth",
+      "synthetic": true,
+      "topk": 10,
+      "version": 1
+    },
+    "path": "task-b.jsonl",
+    "rows": 12288,
+    "sha256": "326fb72d6f780112abda075caa7311df3124626c075c676f2aa333c0f30158c6",
+    "tokens": 256,
+    "union": {
+      "decode": 10.0
+    }
+  },
+  "warnings": [
+    "SYNTHETIC trace: results exercise the method only; they are not evidence about any model",
+    "predicted_io_ms_per_token is the demand-I/O term only and is uncalibrated (EXP-04 gate)"
+  ]
+}

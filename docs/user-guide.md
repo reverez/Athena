@@ -86,7 +86,12 @@ Follow and control tasks:
   them pass; otherwise the verified code from before the self-check is delivered and the unresolved checks are
   listed as warnings in `summary.md` and `task show` (they may be wrong checks or real gaps). It adds a long
   agent step (20-70 min on Qwen so far) and has not yet shown a benefit, hence opt-in.
-- A failing verification re-runs the agent with the failure output (bounded attempts). A failed specialist
+- For a reviewed verifier, submit a code-changing task with `--verification-script <reviewed.py>`
+  outside the source folder (not together with `--self-check`). A failed reviewed check stops for
+  operator review; its detailed output stays in the step log. Candidate or verifier drift blocks delivery
+  and apply. Submit a new task to verify changed code. See [Software Factory](software-factory/README.md)
+  for supervised Spec Kit draft submission. These features are offline-tested; not a security boundary.
+- A failing ordinary acceptance verification re-runs the agent with the failure output (bounded attempts). A failed specialist
   step escalates to Qwen. If it still fails the task stops in `needs-review` with the evidence. It never
   silently claims success.
 

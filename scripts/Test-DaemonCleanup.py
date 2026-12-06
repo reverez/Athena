@@ -44,6 +44,16 @@ def check(name, cond, detail=""):
         failures.append(name)
 
 
+def exited_record(name):
+    """An ownership record for a throwaway child that has already exited: a real pid and create time that can never
+    match a live process again (Windows may reuse the pid, never with the same create time). Never a system pid."""
+    child = subprocess.Popen([sys.executable, "-c", "pass"], creationflags=subprocess.CREATE_NO_WINDOW)
+    rec = {"pid": child.pid, "create_time": psutil.Process(child.pid).create_time(), "name": name}
+    child.wait(30)
+    return rec
+
+
+
 def raises(fn, exc):
     try:
         fn()
@@ -55,7 +65,7 @@ def raises(fn, exc):
 
 
 ME = ownership.me()
-OTHER = {"pid": 4, "create_time": 0.0, "name": "someone-else.exe"}  # never matches a live process
+OTHER = exited_record("someone-else.exe")
 QUIET = dict(engines_fn=lambda: [], port_free_fn=lambda p: True, wait_s=0)
 
 

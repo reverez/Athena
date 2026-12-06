@@ -1,0 +1,26 @@
+"""Pure functions: no I/O, so they are easy to test."""
+from dataclasses import asdict, dataclass
+
+
+@dataclass(frozen=True)
+class Stats:
+    lines: int
+    words: int
+    chars: int
+
+    def as_dict(self):
+        return asdict(self)
+
+
+def stats(text):
+    """Count lines, whitespace-separated words and characters, like ``wc`` without byte mode."""
+    if not isinstance(text, str):
+        raise TypeError("text must be str")
+    lines = text.count("\n") + (1 if text and not text.endswith("\n") else 0)
+    return Stats(lines=lines, words=len(text.split()), chars=len(text))
+
+
+def combine(items):
+    items = list(items)
+    return Stats(lines=sum(s.lines for s in items), words=sum(s.words for s in items),
+                 chars=sum(s.chars for s in items))

@@ -59,9 +59,18 @@ def cap_working_set(pid, gib):
         kernel.CloseHandle(handle)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def loopback_opener():
+    """Use the caller's fixed loopback destination without proxies or redirects."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 def models_endpoint(port, timeout=3):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(f"http://127.0.0.1:{port}/v1/models", timeout=timeout) as r:
+    with loopback_opener().open(f"http://127.0.0.1:{port}/v1/models", timeout=timeout) as r:
         return json.load(r)
 
 
