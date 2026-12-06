@@ -1,0 +1,38 @@
+name: Self-development Git source export
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/selfdev_git_export/**'
+      - '.github/workflows/selfdev-git-export.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing runtime test dependency
+        run: python -m pip install --disable-pip-version-check psutil
+      - run: python -B -m unittest discover -s benchmarks/selfdev_git_export -p "test_*.py" -v
+      - uses: actions/checkout@v4
+        with:
+          ref: efe93656676e50dad99457e57d81312aa29f6b5f
+          path: .selfdev-contract-input
+          persist-credentials: false
+      - name: Verify pinned task-pack dependency and integration
+        shell: pwsh
+        run: |
+          $pin = (git -C .selfdev-contract-input rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $pin -ne 'efe93656676e50dad99457e57d81312aa29f6b5f') { throw 'Task-pack dependency pin mismatch' }
+          $env:SELFDEV_TASKPACK_CHECKOUT = (Resolve-Path .selfdev-contract-input).Path
+          python -B benchmarks/selfdev_git_export/integration_contract.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
