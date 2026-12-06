@@ -44,8 +44,8 @@ Line 1 is the header; every following line is one row, meaning one token at one 
 | `p` | Phase: `prefill`, `decode` or `verify`. A `prefill` or `verify` row may hold the union of experts over a chunk; a `decode` row holds at most `topk`. |
 | `t` | Token index; it must never decrease. |
 
-The loader refuses a malformed trace and names the offending line: wrong header, an index out of range,
-duplicate experts, a decode row above `topk`, or invalid JSON. The CLI exits 2 on a malformed trace.
+The loader refuses a malformed trace and names the offending line. It checks the header and geometry, expert
+and layer indices, duplicate experts, the decode row limit and JSON syntax. The CLI exits 2 on a malformed trace.
 
 ## Model and its assumptions
 
@@ -60,8 +60,8 @@ duplicate experts, a decode row above `topk`, or invalid JSON. The CLI exits 2 o
   engine.
 - **`predicted_io_ms_per_token`:** demand bytes per token divided by the drive rate. The default drive rate is
   4.375 GB/s, the profiled models drive in
-  [`qwen-profile-estimate-13gib.json`](../../experiments/qwen-profile-estimate-13gib.json). An optional
-  `--compute-ms-per-token` adds compute time. This is the I/O term only.
+  [`qwen-profile-estimate-13gib.json`](../../experiments/qwen-profile-estimate-13gib.json). Use
+  `--compute-ms-per-token` to add a separately estimated compute term when comparing against wall-clock decode.
 - **Not modelled:**
   - the OS page cache;
   - VRAM as a separate tier;
@@ -100,14 +100,40 @@ duplicate experts, a decode row above `topk`, or invalid JSON. The CLI exits 2 o
 
 ## Calibration gate (EXP-04 acceptance)
 
-`run --live-hit-rate H --live-ms-per-token M --live-budget-gib B --engine-policy P` compares the simulated policy
-`P` at budget `B` with the live run. The simulator is usable for decisions only if both hold:
-- the hit rates are within **±5 percentage points**;
-- the predicted ms/token is within **±20 %** of the measured value.
+`run --live-receipt R` compares the simulated policy with an undrafted decode run. `R` is a JSON live decode
+measurement:
 
-A missing live value fails the gate, because missing evidence is a failure. The existing cache-trial receipts
-([`qwen-cachetrial.json`](../../experiments/qwen-cachetrial.json)) hold request timings and KV prompt-cache
-counts only. They contain no expert hit rate, so nothing on record can calibrate the simulator yet.
+```json
+{"kind": "strata-decode-measurement", "trace_sha256": "<SHA-256 of the --trace file>",
+ "engine_policy": "static+lru", "budget_gib": 8, "decode_hit_rate": 0.61, "decode_ms_per_token": 412.0}
+```
+
+The live metrics, engine policy and budget come only from this receipt; there are no bare command-line metric
+flags. The receipt must name the exact SHA-256 of the evaluated trace file, so a measurement cannot be paired
+with a different or relabelled trace. The calibration verdict records the receipt's own SHA-256 next to the
+trace hash. The evaluation trace must come from that run's measured
+Strata routing dump and declare `source: "strata-route-dump"` and `synthetic: false`. With `static+lru`, use
+`--profile-trace` with a separate measured profile matching the engine's model and pinning configuration.
+Record live hit rate and wall-clock ms/token for the same decode interval and apply the same
+`--warmup-tokens` cutoff to both. Prefill still warms the simulated cache. The calibration receipt reports
+only decode accesses and decode demand-read time plus the compute term for its comparison.
+
+The numerical gate also requires complete, contiguous decode tokens with exactly one full top-k row
+per routed layer. Prefill may precede decode but must not be interleaved with it. A separate static
+profile must have matching model identity, geometry and per-layer expert sizes. Belady and oracle
+prefetch are theoretical comparisons, not measured engine policies; prefetch policies cannot qualify
+for calibration because their overlap timing is not modelled.
+
+The gate requires finite, valid measurements and both of these tolerances:
+
+- Hit rates within ±5 percentage points.
+- Predicted ms/token within ±20 % of the measured value.
+
+The trace labels describe the data origin declared by the operator. A numerical gate pass is not
+independent proof of provenance. Retain the linked live receipt so a reviewer can verify the trace
+origin, engine policy, matching measurement interval and compute term before using results for decisions. The existing cache-trial
+receipts ([`qwen-cachetrial.json`](../../experiments/qwen-cachetrial.json)) have request timings and KV
+prompt-cache counts. The gate still needs a measured expert hit rate.
 
 ## Synthetic demonstration (method check only)
 
@@ -143,20 +169,22 @@ python -B scripts/expert_cache_sim.py run --trace task-b.jsonl --profile-trace t
 
 EXP-04 step 1, attended, from the main checkout, under the lease and the supervisor, with no other engine
 running:
-1. One Strata start of Flash-Next on the 4K repair prompt with `STRATA_ROUTE_DUMP=1` (and `STRATA_ROUTE_STATS=1`,
-   which may report the engine's own hit rate), about 15 minutes.
+1. Run Flash-Next on the 4K repair prompt once, with drafting disabled and `STRATA_ROUTE_DUMP=1`.
+   `STRATA_ROUTE_STATS=1` may provide the engine's expert hit rate. Allow about 15 minutes.
 2. Stop if the dump exceeds 2 GiB or the supervisor's write budget.
 3. Record the dump's location, schema and size per token. The format is unverified (level E; see the
    [capability audit](../research/architecture-optimisation/inference/installed-capability-audit.md)).
-4. Record the run's measured decode ms/token and the GiB read from the supervisor receipt.
+4. Record the engine policy and expert-cache budget, the expert hit rate and elapsed ms/token over the
+   same decode tokens, and the GiB read from the supervisor receipt. Capture the engine's separately
+   profiled inputs if calibrating `static+lru`.
 
 **Afterwards, offline:**
 - Add a `strata-route-dump` importer for the verified schema.
-- Replay the trace with `--engine-policy static+lru` at the run's expert-cache budget.
+- Replay the trace using the policy and expert-cache budget recorded in the live receipt. For
+  `--engine-policy static+lru`, pass the separate measured profile trace.
 - Apply the calibration gate.
 
-Only if the gate passes may the simulator decide whether a cache-policy live arm is worth running. With
-DFlash2 drafting enabled, the same trace's `verify` rows give the OPP-17 union ratio; if it is 2× or more, file an
-upstream Strata issue.
+A passing gate permits using the results to select a cache-policy live arm. Use a separate trace with
+DFlash2 enabled to measure OPP-17's `verify` union ratio. If it reaches 2×, file an upstream Strata issue.
 
 No inference engine is modified by this work. Any engine change needs its own ADR.

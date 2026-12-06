@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import psutil
 
@@ -33,10 +33,40 @@ check("same pid, different name is not ours", ownership.still_ours({**record, "n
 child.kill()
 child.wait()
 check("exited child is not ours", ownership.still_ours(record) is None)
-check("protected system process with a stale record is not ours",
-      ownership.still_ours({"pid": 4, "create_time": 0.0, "name": "python3.exe"}) is None)
+# A live process that is not ours (this test's own pid with another name and create time): never a system process.
+check("a live foreign process with a stale record is not ours",
+      ownership.still_ours({"pid": os.getpid(), "create_time": 0.0, "name": "python3.exe"}) is None)
 check("nonexistent pid is not ours",
       ownership.still_ours({"pid": 2**31 - 2, "create_time": 0.0, "name": "x.exe"}) is None)
+# Deterministic races: disappearing verified processes are not refusals, but access denial is.
+fake = Mock(pid=12345)
+rec = {"pid": fake.pid, "name": "stub.exe", "create_time": 1.0}
+fake.terminate.side_effect = psutil.NoSuchProcess(fake.pid)
+with (patch.object(ownership, "still_ours", return_value=fake),
+      patch.object(psutil, "wait_procs", return_value=([], []))):
+    result = ownership.terminate_owned([rec])
+    check("exit between identity check and terminate is not a refusal",
+          result["skipped_not_ours"] == [fake.pid] and not result["refused"])
+fake.terminate.side_effect = None
+fake.kill.side_effect = psutil.NoSuchProcess(fake.pid)
+with (patch.object(ownership, "still_ours", return_value=fake),
+      patch.object(psutil, "wait_procs", return_value=([], [fake]))):
+    result = ownership.terminate_owned([rec])
+    check("exit between wait and kill is not a refusal",
+          result["skipped_not_ours"] == [fake.pid] and not result["refused"])
+fake.terminate.side_effect = psutil.AccessDenied(fake.pid)
+with (patch.object(ownership, "still_ours", return_value=fake),
+      patch.object(psutil, "wait_procs", return_value=([], []))):
+    result = ownership.terminate_owned([rec])
+    check("access-denied termination remains a refusal",
+          len(result["refused"]) == 1 and not result["skipped_not_ours"])
+fake.terminate.side_effect = None
+fake.kill.side_effect = psutil.AccessDenied(fake.pid)
+with (patch.object(ownership, "still_ours", return_value=fake),
+      patch.object(psutil, "wait_procs", return_value=([], [fake]))):
+    result = ownership.terminate_owned([rec])
+    check("access-denied kill remains a refusal",
+          len(result["refused"]) == 1 and not result["skipped_not_ours"])
 with TemporaryDirectory() as temp:
     arm = launcher.StrataArm(["strata-launch-stub"], {}, Path(temp), 18921)
     owner = {"pid": 1234, "create_time": 1.0, "name": "strata.exe"}

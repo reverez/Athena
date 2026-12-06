@@ -69,6 +69,9 @@ def terminate_owned(records, timeout=8):
             proc.terminate()
             live.append(proc)
             report["terminated"].append(rec["pid"])
+        except psutil.NoSuchProcess:
+            # A verified child can exit between the ownership check and terminate().
+            report["skipped_not_ours"].append(rec["pid"])
         except psutil.Error as e:
             report["refused"].append({"pid": rec["pid"], "error": repr(e)})
     _, survivors = psutil.wait_procs(live, timeout=timeout)
@@ -76,6 +79,8 @@ def terminate_owned(records, timeout=8):
         try:
             proc.kill()
             report["killed"].append(proc.pid)
+        except psutil.NoSuchProcess:
+            report["skipped_not_ours"].append(proc.pid)
         except psutil.Error as e:
             report["refused"].append({"pid": proc.pid, "error": repr(e)})
     return report

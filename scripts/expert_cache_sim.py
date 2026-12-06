@@ -95,16 +95,18 @@ class Trace:
 def validate_header(h):
     if not isinstance(h, dict) or h.get("format") != FORMAT:
         raise TraceError(f"line 1: not an {FORMAT} header")
-    if h.get("version") != FORMAT_VERSION:
+    if type(h.get("version")) is not int or h["version"] != FORMAT_VERSION:
         raise TraceError(f"line 1: unsupported version {h.get('version')!r} (expected {FORMAT_VERSION})")
     for k in ("layers", "experts", "topk"):
-        if not isinstance(h.get(k), int) or h[k] <= 0:
+        if type(h.get(k)) is not int or h[k] <= 0:
             raise TraceError(f"line 1: {k} must be a positive integer")
+    if h["topk"] > h["experts"]:
+        raise TraceError("line 1: topk must not exceed the number of experts")
     eb = h.get("expert_bytes")
     if isinstance(eb, list):
-        if len(eb) != h["layers"] or not all(isinstance(x, int) and x > 0 for x in eb):
+        if len(eb) != h["layers"] or not all(type(x) is int and x > 0 for x in eb):
             raise TraceError("line 1: expert_bytes list must hold one positive integer per layer")
-    elif not isinstance(eb, int) or eb <= 0:
+    elif type(eb) is not int or eb <= 0:
         raise TraceError("line 1: expert_bytes must be a positive integer or a per-layer list")
     if not isinstance(h.get("synthetic"), bool):
         raise TraceError("line 1: synthetic must be true or false")
@@ -115,17 +117,17 @@ def validate_row(row, h, lineno, last_t):
     if not isinstance(row, dict):
         raise TraceError(f"line {lineno}: row is not an object")
     t, layer, experts, phase = row.get("t"), row.get("l"), row.get("e"), row.get("p", "decode")
-    if not isinstance(t, int) or t < 0:
+    if type(t) is not int or t < 0:
         raise TraceError(f"line {lineno}: t must be a non-negative integer")
     if last_t is not None and t < last_t:
         raise TraceError(f"line {lineno}: token index went backwards ({t} after {last_t})")
-    if not isinstance(layer, int) or not 0 <= layer < h["layers"]:
+    if type(layer) is not int or not 0 <= layer < h["layers"]:
         raise TraceError(f"line {lineno}: layer {layer!r} outside 0..{h['layers'] - 1}")
     if phase not in PHASES:
         raise TraceError(f"line {lineno}: phase {phase!r} not in {PHASES}")
     if not isinstance(experts, list) or not experts:
         raise TraceError(f"line {lineno}: e must be a non-empty list")
-    if not all(isinstance(e, int) and 0 <= e < h["experts"] for e in experts):
+    if not all(type(e) is int and 0 <= e < h["experts"] for e in experts):
         raise TraceError(f"line {lineno}: expert id outside 0..{h['experts'] - 1}")
     if len(set(experts)) != len(experts):
         raise TraceError(f"line {lineno}: duplicate expert ids in one row")
@@ -199,7 +201,7 @@ def from_moe_infinity(nested, experts, expert_bytes, model="unknown", phase="dec
     rows, last = [], None
     for t in range(seq):
         for layer in range(layers):
-            rows.append(validate_row({"t": t, "l": layer, "e": [int(x) for x in nested[layer][t]], "p": phase},
+            rows.append(validate_row({"t": t, "l": layer, "e": nested[layer][t], "p": phase},
                                      header, f"[{layer}][{t}]", last))
             last = t
     return Trace(header, rows)
@@ -221,6 +223,14 @@ def synth_trace(layers=FLASH_NEXT["layers"], experts=FLASH_NEXT["experts"], topk
     """A deterministic synthetic routing trace. Per layer, expert popularity is a Zipf mixture: a part shared by
     every task (shared_fraction) and a task-specific part (task_seed). With probability repeat_p a slot reuses
     an expert the previous token used at the same layer (temporal locality). Not evidence about any model."""
+    if type(tokens) is not int or tokens <= 0 or type(prefill_tokens) is not int or not 0 <= prefill_tokens <= tokens:
+        raise TraceError("tokens must be positive and prefill-tokens must be between zero and tokens")
+    if not _finite_in_range(zipf_s, 0, 10) or not _finite_in_range(shared_fraction, 0, 1) or not _finite_in_range(repeat_p, 0, 1):
+        raise TraceError("invalid synthetic distribution parameters")
+    header = make_header(layers, experts, topk, expert_bytes, True, model, "synth",
+                         {"tokens": tokens, "prefill_tokens": prefill_tokens, "zipf_s": zipf_s,
+                          "shared_fraction": shared_fraction, "repeat_p": repeat_p, "task_seed": task_seed,
+                          "seed": seed, "generator": f"expert_cache_sim {TOOL_VERSION}"})
     rng = random.Random(seed * 1_000_003 + task_seed)
     zipf = [1.0 / (r + 1) ** zipf_s for r in range(experts)]
     cums = []
@@ -234,10 +244,6 @@ def synth_trace(layers=FLASH_NEXT["layers"], experts=FLASH_NEXT["experts"], topk
             w[g[rank]] += shared_fraction * zipf[rank]
             w[k[rank]] += (1 - shared_fraction) * zipf[rank]
         cums.append(_cumulative(w))
-    header = make_header(layers, experts, topk, expert_bytes, True, model, "synth",
-                         {"tokens": tokens, "prefill_tokens": prefill_tokens, "zipf_s": zipf_s,
-                          "shared_fraction": shared_fraction, "repeat_p": repeat_p, "task_seed": task_seed,
-                          "seed": seed, "generator": f"expert_cache_sim {TOOL_VERSION}"})
     rows, prev = [], [None] * layers
     for t in range(tokens):
         phase = "prefill" if t < prefill_tokens else "decode"
@@ -394,7 +400,8 @@ class DecayLFU(_HeapPolicy):
         return 2.0 ** ((t - self.base) / self.hl)
 
     def hit(self, key, pos, t, nxt):
-        self.score[key] += self._inc(t)
+        increment = self._inc(t)
+        self.score[key] += increment
         self._push(key, (self.score[key],))
 
     def insert(self, key, pos, t, nxt):
@@ -489,10 +496,10 @@ def _next_use(uses, key, pos):
     return lst[j] if j < len(lst) else math.inf
 
 
-def simulate(trace, policy, capacity_bytes, prefetch=None, warmup_tokens=0, _index=None):
+def simulate(trace, policy, capacity_bytes, prefetch=None, warmup_tokens=0, _index=None, *, measure_phase=None):
     """Replay the trace. prefetch: None, 'oracle-next' (loads the next row's true experts after each row: an
     upper bound) or 'prev-token' (predicts the next row from the same layer's previous token).
-    Metrics count rows with t >= warmup_tokens; the cache state evolves over all rows."""
+    Count demand metrics after warmup, optionally limited to one phase. All rows still affect cache state."""
     flat, uses = _index or _flat(trace)
     cache = Cache(capacity_bytes, trace.layers)
     stats = {"accesses": 0, "hits": 0, "demand_bytes": 0, "prefetch_bytes": 0, "prefetch_loads": 0,
@@ -527,7 +534,7 @@ def simulate(trace, policy, capacity_bytes, prefetch=None, warmup_tokens=0, _ind
     pos = 0
     rows = trace.rows
     for i, (t, layer, experts, phase) in enumerate(rows):
-        measured = t >= warmup_tokens
+        measured = t >= warmup_tokens and (measure_phase is None or phase == measure_phase)
         for e in experts:
             key = (layer, e)
             nxt = _next_use(uses, key, pos)
@@ -553,7 +560,7 @@ def simulate(trace, policy, capacity_bytes, prefetch=None, warmup_tokens=0, _ind
             pos += 1
         last_by_layer[layer] = experts
         if prefetch and i + 1 < len(rows):
-            nt, nlayer, nexperts, _ = rows[i + 1]
+            nt, nlayer, nexperts, next_phase = rows[i + 1]
             if prefetch == "oracle-next":
                 target = [(nlayer, e) for e in nexperts]
             elif prefetch == "prev-token":
@@ -564,7 +571,7 @@ def simulate(trace, policy, capacity_bytes, prefetch=None, warmup_tokens=0, _ind
             for key in target:
                 if key not in cache.resident and load(key, pos - 1, t, protected):
                     prefetched.add(key)
-                    if nt >= warmup_tokens:
+                    if nt >= warmup_tokens and (measure_phase is None or next_phase == measure_phase):
                         stats["prefetch_bytes"] += trace.size(key[0])
                         stats["prefetch_loads"] += 1
     n_tokens = len(per_token)
@@ -639,23 +646,100 @@ def bootstrap_hit_rate(per_token, block_tokens=16, resamples=200, seed=0, level=
             "blocks": len(blocks)}
 
 
+def _measured_strata_trace(trace):
+    return trace is not None and trace.header["synthetic"] is False and trace.header.get("source") == "strata-route-dump"
+
+
+def _complete_decode(trace):
+    groups = defaultdict(list)
+    non_decode = set()
+    for token, layer, experts, phase in trace.rows:
+        if phase == "decode":
+            groups[token].append((layer, len(experts)))
+        else:
+            non_decode.add(token)
+    tokens = sorted(groups)
+    expected = [(layer, trace.header["topk"]) for layer in range(trace.layers)]
+    return (bool(tokens) and not non_decode.intersection(groups)
+            and not any(token > tokens[0] for token in non_decode)
+            and all(b == a + 1 for a, b in zip(tokens, tokens[1:]))
+            and all(sorted(rows) == expected for rows in groups.values()))
+
+
+def _same_geometry(a, b):
+    return (all(a.header[k] == b.header[k] for k in ("layers", "experts", "topk"))
+            and all(a.size(i) == b.size(i) for i in range(a.layers)))
+
+
+def _finite_in_range(value, minimum, maximum=math.inf):
+    return type(value) in (int, float) and math.isfinite(value) and minimum <= value <= maximum
+
+
+LIVE_RECEIPT_KIND = "strata-decode-measurement"
+LIVE_RECEIPT_KEYS = ("kind", "trace_sha256", "engine_policy", "budget_gib", "decode_hit_rate", "decode_ms_per_token")
+
+
+def load_live_receipt(receipt_path, trace_path):
+    """Read an EXP-04 live decode measurement and bind it to the evaluated trace file by SHA-256.
+
+    Returns {"metrics": {...}, "binding": {...} or None, "problems": [...]}. The binding is only set when the
+    receipt names this exact trace file, so live metrics can never be paired with a different (or relabelled)
+    trace. Malformed files raise TraceError."""
+    try:
+        data = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise TraceError(f"live receipt unreadable: {e}") from None
+    if not isinstance(data, dict) or any(k not in data for k in LIVE_RECEIPT_KEYS):
+        raise TraceError(f"live receipt must be a JSON object with {', '.join(LIVE_RECEIPT_KEYS)}")
+    problems = []
+    if data["kind"] != LIVE_RECEIPT_KIND:
+        problems.append(f"live receipt kind must be {LIVE_RECEIPT_KIND!r}")
+    trace_sha = sha256_file(trace_path)
+    if not isinstance(data["trace_sha256"], str) or data["trace_sha256"].lower() != trace_sha:
+        problems.append("live receipt does not name this trace's SHA-256")
+    binding = None if problems else {"receipt_sha256": sha256_file(receipt_path), "trace_sha256": trace_sha}
+    metrics = {k: data[k] for k in ("engine_policy", "budget_gib", "decode_hit_rate", "decode_ms_per_token")}
+    return {"metrics": metrics, "binding": binding, "problems": problems}
+
+
 def calibrate(sim_hit_rate, live_hit_rate, sim_ms_per_token=None, live_ms_per_token=None,
-              hit_pp=CAL_HIT_PP, ms_rel=CAL_MS_REL):
-    """EXP-04 gate: |hit-rate difference| <= 5 percentage points and |ms/token error| <= 20 %. Without a live
-    ms/token the time half is 'unchecked' and the gate fails (missing evidence is a failure)."""
-    out = {"hit_delta_pp": 100.0 * (sim_hit_rate - live_hit_rate), "hit_tolerance_pp": hit_pp,
-           "ms_tolerance_rel": ms_rel, "problems": []}
-    if abs(out["hit_delta_pp"]) > hit_pp:
-        out["problems"].append(f"hit rate off by {out['hit_delta_pp']:+.2f} pp (limit {hit_pp} pp)")
-    if sim_ms_per_token is None or live_ms_per_token is None or live_ms_per_token <= 0:
-        out["ms_rel_error"] = None
-        out["problems"].append("ms/token not compared (missing simulated or live value)")
+              hit_pp=CAL_HIT_PP, ms_rel=CAL_MS_REL, *, trace=None, binding=None):
+    """Compare matched, undrafted decode observations from EXP-04.
+
+    binding: the verified receipt binding from load_live_receipt; without one the verdict is never usable."""
+    problems = []
+    out = {"scope": "decode", "hit_delta_pp": None, "ms_rel_error": None, "hit_tolerance_pp": hit_pp,
+           "ms_tolerance_rel": ms_rel, "live_receipt": binding, "problems": problems}
+    if not (isinstance(binding, dict) and all(isinstance(binding.get(k), str) and len(binding[k]) == 64
+                                              for k in ("receipt_sha256", "trace_sha256"))):
+        problems.append("calibration requires a live run receipt bound to the trace SHA-256 (--live-receipt)")
+    if not _measured_strata_trace(trace):
+        problems.append("calibration requires a measured Strata routing trace")
     else:
-        out["ms_rel_error"] = (sim_ms_per_token - live_ms_per_token) / live_ms_per_token
-        if abs(out["ms_rel_error"]) > ms_rel:
-            out["problems"].append(f"ms/token off by {out['ms_rel_error']:+.1%} (limit {ms_rel:.0%})")
-    out["ok"] = not out["problems"]
-    out["use_for_decisions"] = out["ok"]
+        phases = {phase for _, _, _, phase in trace.rows}
+        if "verify" in phases or "decode" not in phases:
+            problems.append("calibration requires an undrafted decode run")
+        if not _complete_decode(trace):
+            problems.append("calibration requires contiguous decode tokens with one full top-k row per layer")
+
+    if not (_finite_in_range(sim_hit_rate, 0, 1) and _finite_in_range(live_hit_rate, 0, 1)):
+        problems.append("simulated and live decode hit rates must be finite numbers in [0, 1]")
+    else:
+        delta_pp = 100.0 * (sim_hit_rate - live_hit_rate)
+        out["hit_delta_pp"] = delta_pp
+        if abs(delta_pp) > hit_pp and not math.isclose(abs(delta_pp), hit_pp):
+            problems.append(f"hit rate off by {delta_pp:+.2f} pp (limit {hit_pp} pp)")
+
+    if not (_finite_in_range(sim_ms_per_token, 0) and _finite_in_range(live_ms_per_token, 0)
+            and live_ms_per_token > 0):
+        problems.append("decode ms/token must be finite, with a non-negative simulation and positive measurement")
+    else:
+        rel_error = (sim_ms_per_token - live_ms_per_token) / live_ms_per_token
+        if math.isfinite(rel_error):
+            out["ms_rel_error"] = rel_error
+        if abs(rel_error) > ms_rel and not math.isclose(abs(rel_error), ms_rel):
+            problems.append(f"ms/token off by {rel_error:+.1%} (limit {ms_rel:.0%})")
+    out["ok"] = out["use_for_decisions"] = not problems
     return out
 
 
@@ -750,10 +834,25 @@ def _cmd_run(a):
     trace = load_trace(a.trace)
     profile_trace = load_trace(a.profile_trace) if a.profile_trace else None
     profile = counts_of(profile_trace) if profile_trace else None
-    budgets = [float(x) for x in a.budgets_gib.split(",")]
+    try:
+        budgets = [float(x) for x in a.budgets_gib.split(",")]
+    except ValueError as exc:
+        raise TraceError("budgets-gib must contain numbers") from exc
+    if not all(_finite_in_range(b, 0) and b > 0 for b in budgets) or budgets != sorted(set(budgets)):
+        raise TraceError("budgets-gib must be finite, positive, unique and increasing")
+    if not _finite_in_range(a.pin_fraction, 0, 1) or not _finite_in_range(a.half_life, 0) or a.half_life == 0:
+        raise TraceError("pin-fraction must be in [0,1] and half-life must be positive")
+    if a.bootstrap < 0 or a.warmup_tokens < 0 or a.warmup_tokens > max(trace.tokens()):
+        raise TraceError("bootstrap and warmup-tokens must be non-negative and warmup must leave measured rows")
+    if profile_trace is not None and not _same_geometry(trace, profile_trace):
+        raise TraceError("profile trace geometry differs from the evaluated trace")
+    if not _finite_in_range(a.drive_gbps * 1e9, 0) or a.drive_gbps == 0:
+        raise TraceError("drive-gbps must be finite and positive")
+    if not _finite_in_range(a.compute_ms_per_token, 0):
+        raise TraceError("compute-ms-per-token must be finite and non-negative")
     policies = a.policies.split(",")
-    for p in policies:
-        build(p, trace)  # fail early on unknown names
+    if len(policies) != len(set(policies)) or any(p not in POLICY_NAMES for p in policies):
+        raise TraceError("policies must be unique supported names")
     sweep = run_sweep(trace, policies, budgets, a.drive_gbps * 1e9, a.compute_ms_per_token, a.warmup_tokens,
                       profile, a.pin_fraction, a.half_life, a.bootstrap, a.seed)
     warnings = []
@@ -775,20 +874,50 @@ def _cmd_run(a):
         # Hot-set stability (R03 question 3): overlap of the keys that fit the smallest budget, by frequency.
         top_n = int(min(float(x) for x in a.budgets_gib.split(",")) * GIB // max(trace.size(0), 1))
         receipt["profile_hot_set_jaccard"] = {"top_n": top_n, "jaccard": hot_set_jaccard(profile_trace, trace, top_n)}
-    if a.live_hit_rate is not None:
-        pol = a.engine_policy
-        b = next((r for r in sweep["budgets"] if r["budget_gib"] == a.live_budget_gib), None)
-        if b is None or pol not in b["policies"]:
-            raise SystemExit("--live-hit-rate needs --live-budget-gib among the budgets and --engine-policy "
-                             "among the policies")
-        p = b["policies"][pol]
-        receipt["calibration"] = calibrate(p["hit_rate"], a.live_hit_rate, p["predicted_io_ms_per_token"],
-                                           a.live_ms_per_token)
-    out = json.dumps(receipt, indent=2, sort_keys=True, default=str)
+    if a.live_receipt:
+        receipt["calibration"] = _calibrate_run(a, trace, profile_trace, profile, budgets, policies)
+    out = json.dumps(receipt, indent=2, sort_keys=True, default=str, allow_nan=False)
     if a.out:
         Path(a.out).write_text(out + "\n", encoding="utf-8")
     _print_table(sweep, warnings)
+    if "calibration" in receipt:
+        verdict = receipt["calibration"]
+        print("\nDecode calibration passed." if verdict["ok"] else "\nDecode calibration evidence did not pass.")
+        for problem in verdict["problems"]:
+            print(f"  {problem}")
     return 0
+
+
+def _calibrate_run(a, trace, profile_trace, profile, budgets, policies):
+    live = load_live_receipt(a.live_receipt, a.trace)
+    engine_policy, budget_gib = live["metrics"]["engine_policy"], live["metrics"]["budget_gib"]
+    if (not isinstance(budget_gib, (int, float)) or isinstance(budget_gib, bool) or budget_gib not in budgets
+            or engine_policy not in policies):
+        raise TraceError("calibration needs the live receipt's budget_gib among the budgets and its engine_policy "
+                         "among the policies")
+    policy, prefetch = build(engine_policy, trace, profile, a.pin_fraction, a.half_life)
+    stats = simulate(trace, policy, int(budget_gib * GIB), prefetch, a.warmup_tokens, measure_phase="decode")
+    ms_per_token = predicted_ms_per_token(stats["demand_bytes_per_token"], a.drive_gbps * 1e9,
+                                          a.compute_ms_per_token)
+    verdict = calibrate(stats["hit_rate"], live["metrics"]["decode_hit_rate"], ms_per_token,
+                        live["metrics"]["decode_ms_per_token"], trace=trace, binding=live["binding"])
+    verdict["problems"][:0] = live["problems"]
+    verdict["ok"] = verdict["use_for_decisions"] = not verdict["problems"]
+    verdict["live_metrics"] = {k: (v if not isinstance(v, float) or math.isfinite(v) else str(v))
+                               for k, v in live["metrics"].items()}
+    if engine_policy in ("belady", "lru+prefetch-oracle", "lru+prefetch-prev"):
+        verdict["problems"].append("calibration requires a non-oracle demand policy; prefetch timing is not modelled")
+        verdict["ok"] = verdict["use_for_decisions"] = False
+    if engine_policy == "static+lru" and (
+        not _measured_strata_trace(profile_trace) or profile_trace.rows == trace.rows
+        or not _same_geometry(trace, profile_trace) or profile_trace.header.get("model") != trace.header.get("model")
+        or not _complete_decode(profile_trace)
+    ):
+        verdict["problems"].append("static+lru calibration requires a separate measured routing profile")
+        verdict["ok"] = verdict["use_for_decisions"] = False
+    verdict.update(sim_decode_hit_rate=stats["hit_rate"], sim_decode_ms_per_token=ms_per_token,
+                   sim_decode_tokens=stats["tokens"])
+    return verdict
 
 
 def _portable_args(a):
@@ -797,7 +926,9 @@ def _portable_args(a):
     for k, v in vars(a).items():
         if k == "func":
             continue
-        out[k] = Path(v).name if k in ("trace", "profile_trace", "out") and v else v
+        if isinstance(v, float) and not math.isfinite(v):
+            v = str(v)
+        out[k] = Path(v).name if k in ("trace", "profile_trace", "out", "live_receipt") and v else v
     return out
 
 
@@ -858,10 +989,8 @@ def main(argv=None):
     r.add_argument("--half-life", type=float, default=64)
     r.add_argument("--bootstrap", type=int, default=200)
     r.add_argument("--seed", type=int, default=0)
-    r.add_argument("--live-hit-rate", type=float, help="engine-reported hit rate (0..1) for calibration")
-    r.add_argument("--live-ms-per-token", type=float)
-    r.add_argument("--live-budget-gib", type=float)
-    r.add_argument("--engine-policy", default="static+lru")
+    r.add_argument("--live-receipt", help="EXP-04 live decode measurement JSON naming this trace's SHA-256; "
+                   "supplies the engine policy, budget and live metrics for the calibration gate")
     r.set_defaults(func=_cmd_run)
     a = ap.parse_args(argv)
     try:

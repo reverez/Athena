@@ -44,7 +44,18 @@ spec.loader.exec_module(clear_script)
 
 QUIET = dict(engines_fn=lambda: [], port_free_fn=lambda p: True)
 BARRIER = lease.recovery_path()
-DEAD = {"pid": 4, "create_time": 0.0, "name": "strata.exe"}  # never matches a live process
+
+
+def exited_record(name):
+    """An ownership record for a throwaway child that has already exited: a real pid and create time that can never
+    match a live process again (Windows may reuse the pid, never with the same create time). Never a system pid."""
+    child = subprocess.Popen([sys.executable, "-c", "pass"], creationflags=subprocess.CREATE_NO_WINDOW)
+    rec = {"pid": child.pid, "create_time": psutil.Process(child.pid).create_time(), "name": name}
+    child.wait(30)
+    return rec
+
+
+DEAD = exited_record("strata.exe")
 
 
 def reset():
@@ -121,13 +132,13 @@ info = recovery.inspect(**QUIET)
 check("present: inspect shows reason, run, created, writer and recorded owners",
       info["present"] and not info["corrupt"] and "taskkill" in info["reason"] and info["run"].endswith("qwen-flash-next")
       and info["created"] and info["writers"] and info["writers"][0]["pid"] == os.getpid()
-      and info["recorded_processes"] == [{"pid": 4, "name": "strata.exe", "alive": False}]
+      and info["recorded_processes"] == [{"pid": DEAD["pid"], "name": "strata.exe", "alive": False}]
       and len(info["token"]) == 64 and info["clear_blockers"] == [], info)
 code, rows = status_json()
 row = rows["recovery barrier"]
 check("present: status flags the barrier with reason, run, owners and the clear command",
       row["ok"] is False and "REQUIRED" in row["detail"] and "taskkill" in row["detail"]
-      and "20261206-040000" in row["detail"] and "4 strata.exe (gone)" in row["detail"]
+      and "20261206-040000" in row["detail"] and f"{DEAD['pid']} strata.exe (gone)" in row["detail"]
       and "Clear-InferenceRecovery.py" in row["detail"] and row["recovery"]["run"], row)
 code, out = capture(cli.main, ["status"])
 check("present: status text says not ready and prints the steps",
@@ -214,7 +225,7 @@ def raises(fn, exc):
     return False
 
 
-OTHER = {"pid": 4, "create_time": 0.0, "name": "someone-else.exe"}
+OTHER = exited_record("someone-else.exe")
 check("corrupt: acquire still refuses (fail closed)",
       raises(lambda: lease.acquire("x", owner=OTHER), lease.RecoveryRequired))
 code, rows = status_json()

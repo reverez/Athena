@@ -21,6 +21,14 @@ def _s(id_, title, kind, depends_on=(), **kw):
             "started": None, "finished": None, "result": None, **kw}
 
 
+def with_independent_check(steps):
+    """Gate delivery with a reviewed verifier after the workflow's regular checks."""
+    index, deliver = next((i, step) for i, step in enumerate(steps) if step["kind"] == "deliver")
+    verification = _s("independent-verify", "Run reviewed requirement checks", "verify",
+                      deliver["depends_on"], independent_check=True, max_attempts=1)
+    return [*steps[:index], verification, {**deliver, "depends_on": [verification["id"]]}, *steps[index + 1:]]
+
+
 SELF_CHECK = (
     "Independent requirements check. An earlier step changed the code and the acceptance commands pass, but visible "
     "tests usually cover only part of the written requirements. (1) Read the objective, the acceptance criteria and "

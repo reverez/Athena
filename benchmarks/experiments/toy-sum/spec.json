@@ -1,0 +1,29 @@
+{
+  "schema": "hermeslab.experiment/1",
+  "id": "toy-sum-ops",
+  "parent": null,
+  "question": "Can the toy solver sum a list with fewer counted work units than the baseline?",
+  "hypothesis": "The baseline recomputes every prefix; a single running total cuts work units by more than 2%.",
+  "hypothesis_space": "Any rewrite of solver.py that keeps the solve(xs, counter) signature.",
+  "baseline": {"path": "baseline", "hash": "77034bf6060a02907bc52b55ee89adb1a6c6c287077e463a6f916849e636a198"},
+  "permitted_paths": ["solver.py"],
+  "prohibited_paths": ["tests/**"],
+  "metrics": {"primary": "ops", "direction": "minimize", "secondary": ["n"]},
+  "gates": [{"metric": "correct", "op": "==", "value": 1}],
+  "evaluator": {
+    "path": "evaluator",
+    "hash": "2b27ed8d3ccd2eac7a541b5c184d7e46488e132b65f0719cd88bb18d32c852ec",
+    "command": ["{python}", "-B", "-I", "{evaluator}/evaluate.py", "--candidate", "{candidate}", "--seed", "{seed}",
+                "--result", "{result}"],
+    "timeout_s": 20,
+    "memory_mib": 512,
+    "max_processes": 4
+  },
+  "seeds": {"search": [1, 2, 3], "reproduction": [101, 102, 103]},
+  "acceptance": {"statistic": "median", "min_improvement_pct": 2.0},
+  "budget": {"iterations": 8, "evaluations": 60, "wall_s": 600, "inference_requests": 0},
+  "search": "sequential",
+  "stop": {"max_consecutive_crashes": 3, "target": null, "on_scope_violation": "continue"},
+  "retention": {"candidate_trees": "kept", "receipts": "all"},
+  "notes": "Offline fixture for scripts/Test-ExperimentEngine.py. Stub proposers only; no model, no inference."
+}

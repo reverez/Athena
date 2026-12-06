@@ -6,7 +6,8 @@ The 5 December assessment below records the earlier supervised-use baseline. Rel
 requires the [Phase 0 exit gate](research/architecture-optimisation/implementation/phase-0-work-package.md)
 and the [operational alpha review](https://github.com/reverez/Athena/issues/12).
 
-- Verify the reviewed cleanup and lease stack in portable CI, then integrate with owner approval.
+- Verify the reviewed cleanup and lease stack in portable CI, then integrate with owner approval
+  ([integration, rollback and attended live sequence](release-a-integration.md)).
 - With an attended slot in the canonical checkout, verify an active interactive Hermes session
   beyond the configured idle timeout, a genuine idle shutdown, explicit stop and retained CPU
   scheduler progress. Link the outcomes and session receipts to [issue #4](https://github.com/reverez/Athena/issues/4).

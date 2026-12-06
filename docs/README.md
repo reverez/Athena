@@ -13,6 +13,7 @@ Baseline: 3 December 2026. Architecture is an evolving prototype, not a frozen m
 | [Runtime interfaces](runtime-interfaces.md) | State files, lease, session and task schemas, file ownership between agents |
 | [Release readiness](release-readiness.md) | v0.1 acceptance gates, tests, honest limits and next steps |
 | [Evaluation](evaluation.md) | RIEF, quality gates and controlled experiments |
+| [Offline experiment engine](experiment-engine.md) | Pinned evaluator, candidate ledger and deterministic replay |
 | [Evidence](evidence.md) | Raw run references and measured results |
 | [Research](research.md) | Prior findings, external references and candidates |
 | [Roadmap](roadmap.md) | Ranked workstreams and milestone gates |
@@ -24,6 +25,11 @@ Baseline: 3 December 2026. Architecture is an evolving prototype, not a frozen m
 Authoritative recorded state: [manifest](../manifest.json), [development journal](../reports/development-journal.md), [experiments](../experiments/), [benchmark reports](../benchmarks/), [scripts](../scripts/) and [config](../config/). Raw receipts determine measurements, executable code determines current behavior, latest explicit user directives determine requirements. Preserve corrections instead of erasing old evidence.
 
 New developer: charter -> status -> operations -> roadmap. Performance researcher: evidence -> evaluation -> research -> ideas. Agent developer: architecture -> evaluation -> decisions. Returning after a limit: status, recent journal, next roadmap item, exact relevant code. Do not load the entire documentation tree every turn.
+
+## Software Factory and reviewed verification
+
+[Software Factory](software-factory/README.md) - offline Spec Kit mapping, Python CLI blueprint,
+supervised draft submission and independent requirement checks. The attended Build-mode pilot is pending.
 
 ## Additional research workstream
 
