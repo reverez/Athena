@@ -488,6 +488,94 @@ print(json.dumps({"task": t, "baseline_exists": (directory / "baseline").is_dir(
         self.assertFalse(observation["event_exists"])
         self.assertTrue(observation["verifier_exists"])
 
+    def native_verify(self, created, independent=False):
+        import json
+        import os
+        import subprocess
+        import sys
+        state = Path(self.temp) / "test-state"
+        script = """
+import json
+import os
+from pathlib import Path
+from hermeslab import paths, tasks, runner
+assert paths.STATE == Path(os.environ["HERMESLAB_STATE"])
+data = json.loads(input())
+t = tasks.load(data["id"])
+s = next(s for s in t["steps"] if s["kind"] == "verify"
+         and bool(s.get("independent_check")) == data["independent"])
+s.update(status="running", attempts=1)
+ok, result = runner.do_verify(t, s, lambda _: None)
+s.update(status="done" if ok else "failed", result=result)
+print(json.dumps({"ok": ok, "result": result,
+                  "runtime_candidate_sha256": tasks.candidate_digest(Path(t["workspace"])),
+                  "reviewed_candidate_matches": tasks.reviewed_candidate_matches(t)}))
+"""
+        run = subprocess.run([sys.executable, "-B", "-c", script],
+                             input=json.dumps({"id": created["task"]["id"],
+                                               "independent": independent}),
+                             text=True, capture_output=True,
+                             env={**os.environ, "HERMESLAB_STATE": str(state),
+                                  "PYTHONDONTWRITEBYTECODE": "1"}, timeout=45)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def test_native_public_verification_success_does_not_prove_unchanged_candidate(self):
+        # Trusted synthetic public test intentionally writes a benign file.
+        # No candidate-provided executable or external command is used here.
+        self.write(self.root, "test_fixture.py", b"import unittest\nfrom pathlib import Path\n"
+                   b"class Fixture(unittest.TestCase):\n"
+                   b"    def test_write(self):\n"
+                   b"        Path('README.md').write_text('changed by public test', encoding='utf-8')\n"
+                   b"        self.assertTrue(True)\n")
+        self.expected["inventory_sha256"] = capture(self.root)["inventory_sha256"]
+        self.review(self.root)
+        created = self.runtime_create()
+        ws = Path(created["task"]["workspace"])
+        before = capture(ws)["inventory"]
+        result = self.native_verify(created)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["result"]["all_passed"])
+        after = capture(ws)["inventory"]
+        self.assertEqual(set(before), set(after))
+        self.assertNotEqual(before["README.md"], after["README.md"])
+        self.assertEqual((self.root / "README.md").read_bytes(), b"Unchanged project documentation.\n")
+        directory = Path(self.temp) / "verify-history"
+        directory.mkdir()
+        # No scoped attempt authorized this change. Existing history fails closed.
+        from factory.scope_history import check_history
+        with self.assertRaisesRegex(ScopeError, "current inventory differs from history"):
+            check_history(directory, task_id=created["task"]["id"], expected=[],
+                          initial_sha256=manifest_digest(before), current=after)
+
+    def test_native_independent_verification_digest_excludes_protected_context(self):
+        # Use an actual tiny independently supplied assertion, not a fabricated verdict.
+        self.verifier.write_bytes(b"from pathlib import Path\n"
+                                  b"assert Path('src/count.py').read_text().startswith('def count')\n")
+        self.expected["verifier_sha256"] = sha(self.verifier.read_bytes())
+        self.review(self.root)
+        created = self.runtime_create()
+        ws = Path(created["task"]["workspace"])
+        self.write(ws, ".hermeslab/context.md", b"reviewed context fixture")
+        before = capture(ws)["inventory"]
+        first = self.native_verify(created, independent=True)
+        self.assertTrue(first["ok"], first)
+        self.assertTrue(first["reviewed_candidate_matches"])
+        self.assertEqual(capture(ws)["inventory"], before)
+        self.write(ws, ".hermeslab/context.md", b"altered protected context")
+        second = self.native_verify(created, independent=True)
+        self.assertTrue(second["ok"], second)
+        self.assertEqual(first["runtime_candidate_sha256"], second["runtime_candidate_sha256"])
+        after = capture(ws)["inventory"]
+        self.assertNotEqual(manifest_digest(before), manifest_digest(after))
+        self.assertEqual(set(before), set(after))
+        directory = Path(self.temp) / "verify-history"
+        directory.mkdir()
+        from factory.scope_history import check_history
+        with self.assertRaisesRegex(ScopeError, "current inventory differs from history"):
+            check_history(directory, task_id=created["task"]["id"], expected=[],
+                          initial_sha256=manifest_digest(before), current=after)
+
 
 if __name__ == "__main__":
     unittest.main()
