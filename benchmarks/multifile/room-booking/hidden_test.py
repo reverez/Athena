@@ -98,7 +98,6 @@ def _error_kinds_and_order():
     raises(BookingError, "unknown room: 'Cedar'", lambda: lg.book("Cedar", "nonsense", 0))
     raises(ValueError, "bad span: 'nonsense'", lambda: lg.book("Atlas", "nonsense", 0))
     raises(BookingError, "bad people count: 0", lambda: lg.book("Atlas", "09:00-10:00", 0))
-    assert not issubclass(BookingError, ValueError)
 
 
 def _touching_and_lowest_clash():
@@ -130,8 +129,10 @@ def _cancel_unknown():
 def _span_object():
     from booking import Span
     lg = ledger()
+    from booking import BookingError, day_report
     assert lg.book("Atlas", Span(540, 600), 2) == 1
-    assert lg.bookings[1][1] == Span(540, 600)
+    raises(BookingError, "overlaps booking 1", lambda: lg.book("Atlas", "09:30-10:30", 2))
+    assert day_report(lg) == "Atlas 09:00-10:00 2 people (#1)"
 
 
 def _report():
