@@ -1,6 +1,7 @@
 """Offline candidate-return evidence review; never applies or executes a patch."""
 import difflib
 import json
+from pathlib import Path
 
 from taskpack import PackError, review_task_pack, pack_digest, sha, matches, SHA, MAX_FILE_BYTES, MAX_TOTAL_BYTES
 
@@ -31,15 +32,28 @@ def read_json(raw):
         raise PackError("invalid artifact JSON") from exc
 
 
+def runtime_digest_for_inventory(candidate):
+    """Mirror tasks.candidate_digest for the admitted complete source byte map.
+
+    The runtime sorts native Path objects by components, not POSIX strings.
+    Use the same native ordering as the candidate's execution host (Windows).
+    Pack validation excludes hidden metadata, bytecode and aliased file names.
+    The caller must still establish complete inventory custody.
+    """
+    manifest = [(name, sha(candidate[name])) for name in sorted(candidate, key=Path)]
+    return sha(json.dumps(manifest, ensure_ascii=True, separators=(",", ":")).encode())
+
+
 def review_delivery(pack, baseline, candidate, *, pack_options, draft,
                     expected_draft_sha256, expected_candidate_inventory_sha256,
                     runtime_candidate_sha256, artifacts, artifact_pins):
     """Bind exact original delivery bytes to reviewer-observed candidate bytes.
 
     The reviewer supplies independent pack/draft/inventory pins and runtime
-    candidate digest from the same quiescent workspace. No custody, authenticity,
-    actual run, or equality of the two digest schemes is established by this
-    function. Initial profile is deliberately restricted to LF text edits.
+    candidate digest from the same quiescent workspace. The runtime digest is
+    recomputed from these exact candidate bytes using native Path ordering.
+    No custody, authenticity or actual run is established by this function.
+    Initial profile is deliberately restricted to LF text edits.
     """
     review_task_pack(pack, baseline, **pack_options)
     require(isinstance(draft, dict) and matches(SHA, expected_draft_sha256)
@@ -57,6 +71,9 @@ def review_delivery(pack, baseline, candidate, *, pack_options, draft,
     require(matches(SHA, expected_candidate_inventory_sha256)
             and inventory_pin == expected_candidate_inventory_sha256,
             "candidate inventory pin mismatch")
+    require(matches(SHA, runtime_candidate_sha256)
+            and runtime_digest_for_inventory(candidate) == runtime_candidate_sha256,
+            "runtime candidate digest differs from reviewed inventory")
     changed = [p for p in sorted(baseline) if baseline[p] != candidate[p]]
     require(bool(changed) and set(changed) <= set(pack["writable_paths"]),
             "no changes or scope violation")
