@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 TMP = tempfile.mkdtemp(prefix="hermeslab-activity-test-")
 os.environ["HERMESLAB_STATE"] = str(Path(TMP) / "state")
@@ -106,6 +107,36 @@ check("heartbeat refreshes the record and probe progress updates last_activity",
 c.stop()
 check("stopping the client removes its record", not c.path.exists())
 
+with activity.Client(SESSION_STATE, "interactive") as c:
+    heartbeat = paths.read_json(c.path)["heartbeat"]
+    writes = []
+
+    def sharing_violation(path, record):
+        writes.append(path)
+        if len(writes) <= 4:
+            raise PermissionError(13, "sharing violation")
+        paths.write_json(path, record)
+
+    with patch.object(activity, "write_json", sharing_violation):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and paths.read_json(c.path, {}).get("heartbeat", 0) <= heartbeat:
+            time.sleep(0.02)
+    check("heartbeat survives an entire failed write and retries on the next check",
+          len(writes) > 4 and paths.read_json(c.path)["heartbeat"] > heartbeat)
+
+    real_unlink = Path.unlink
+    refused = []
+
+    def transient_unlink(path, *args, **kwargs):
+        if path == c.path and not refused:
+            refused.append(path)
+            raise PermissionError(13, "sharing violation")
+        return real_unlink(path, *args, **kwargs)
+
+    with patch.object(Path, "unlink", transient_unlink):
+        c.stop()
+    check("client stop retries unlink after a sharing violation", refused and not c.path.exists())
+
 publish_ready()
 lost = []
 c = activity.Client(SESSION_STATE, "interactive", on_lost=lambda s: lost.append(s)).start()
@@ -177,6 +208,38 @@ def run_serve(busy_until=0.0, abort_after=None, max_lifetime_s=60, before=None, 
 
 r, secs, _ = run_serve()
 check("genuinely idle session still unloads by policy", r.startswith("idle for") and secs < IDLE + 1.0, (r, secs))
+
+with patch.object(activity, "live_clients", side_effect=PermissionError(13, "sharing violation")):
+    r, _, reports = run_serve(max_lifetime_s=0.4)
+    check("unreadable activity registry preserves supervision and maximum lifetime",
+          r.startswith("maximum lifetime") and reports[0]["activity"]["reason"] == "activity registry unavailable")
+    r, _, _ = run_serve(abort_after=0.25)
+    check("supervisor still aborts with an unreadable registry", "supervisor abort" in r, r)
+
+# Re-admission uses the original launch options and the exact admitted target.
+launch_state = {**SESSION_STATE, "port": 18081, "idle_timeout_s": 420, "max_lifetime_s": 9000,
+                "policy": "stub-policy.json"}
+publish_ready(**launch_state)
+decision = {"action": "upgrade", "current_gib": 4, "target_gib": 6, "reason": "test"}
+with patch.object(session, "readmission", return_value=decision), patch.object(session, "stop") as stop, \
+        patch.object(session, "start") as start:
+    with activity.Client(launch_state, "interactive"):
+        kept = session.ensure("qwen", adapt=True, echo=lambda msg: None)
+        check("re-admission leaves an attached interactive session in place",
+              kept == launch_state and not stop.called and not start.called)
+
+    with activity.client_gate() as locked:
+        code = ("from hermeslab import activity; "
+                "gate = activity.client_gate(); print(gate.__enter__()); gate.__exit__(None, None, None)")
+        result = subprocess.check_output([sys.executable, "-B", "-c", code], cwd=ROOT, text=True).strip()
+        check("registration lock excludes a second Windows process", locked and result == "False", result)
+
+    session.ensure("qwen", adapt=True, ram_budget="auto", echo=lambda msg: None)
+    options = start.call_args.kwargs if start.called else {}
+    check("re-admission passes the calculated RAM target, context, port and session policy",
+          stop.call_count == 1 and {k: v for k, v in options.items() if k != "echo"} == {
+              "context": 65536, "port": 18081, "ram_budget": 6, "idle_minutes": 7,
+              "max_hours": 2.5, "policy": "stub-policy.json"}, options)
 
 r, secs, pub = run_serve(busy_until=3.0)
 check("engine working longer than the idle timeout is not stopped; unloads only after work ends",

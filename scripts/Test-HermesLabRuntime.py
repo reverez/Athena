@@ -150,6 +150,7 @@ FAKE = {"status": "ready", "model": "qwen-flash-next", "model_id": "stub-model",
         "context": 65536, "ram_budget_gib": 4}
 ensured = []
 session.ready = lambda: dict(FAKE)
+session.current = lambda strict=False: dict(FAKE)
 session.ensure = lambda model, context=None, echo=None, **kw: (ensured.append(model), FAKE.update(model=model), dict(FAKE))[-1]
 router.admissible = lambda model, context, free_gib=None, loaded=None: (True, "test")
 quiet = lambda *a, **k: None  # noqa: E731

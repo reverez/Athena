@@ -180,33 +180,37 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
     from .session import recovery_text
     base, env = profile_env(profile, session, workspace, max_turns, toolsets=("terminal", "file"), interactive=True)
     cmd = base + (["--continue"] if resume else [])
-    proc = subprocess.Popen(cmd, cwd=workspace, env=env)
     owned = {}
-    try:
-        root = psutil.Process(proc.pid)
-        child = ownership.identity(root)
-        owned[proc.pid] = child
-    except psutil.Error:
-        root, child = None, None
     lost = []
 
     def on_lost(state):
         lost.append(state)
         echo("\n[hermeslab] " + recovery_text(state).replace("\n", "\n[hermeslab] "))
 
-    probe = HermesProgress(profile, root, owned) if root else None
-    with activity.Client(session, "interactive", probe=probe, child=child, on_lost=on_lost):
-        while True:
-            try:
-                rc = proc.wait()
-                break
-            except KeyboardInterrupt:  # the console's Ctrl+C reaches Hermes too; Hermes decides
-                continue
-    if probe:
-        probe.tool_running()  # final collection of descendants
-    left = [r for r in owned.values() if ownership.alive(r)]
-    if left:
-        ownership.terminate_owned(left)
+    with activity.Client(session, "interactive", on_lost=on_lost) as client:
+        proc = subprocess.Popen(cmd, cwd=workspace, env=env)
+        probe = None
+        try:
+            root = psutil.Process(proc.pid)
+            child = ownership.identity(root)
+            owned[proc.pid] = child
+            client.rec["child"] = child
+            client.probe = probe = HermesProgress(profile, root, owned)
+        except psutil.Error:
+            pass
+        try:
+            while True:
+                try:
+                    rc = proc.wait()
+                    break
+                except KeyboardInterrupt:  # the console's Ctrl+C reaches Hermes too; Hermes decides
+                    continue
+        finally:
+            if probe:
+                probe.tool_running()  # final collection of descendants
+            left = [r for r in owned.values() if ownership.alive(r)]
+            if left:
+                ownership.terminate_owned(left)
     if lost:
         echo("\n" + recovery_text(lost[-1]))
     return rc

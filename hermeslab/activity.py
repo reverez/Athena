@@ -18,20 +18,62 @@ Activity sources, combined by idle_decision():
 
 Explicit stop, the resource supervisor and the maximum lifetime are checked before idle and always win.
 """
+from contextlib import contextmanager
 import json
+import logging
+import msvcrt
 import os
 import threading
 import time
 import uuid
 
 from . import ownership
-from .paths import STATE, read_json, write_json
+from .paths import STATE, write_json
 
 CLIENTS = STATE / "clients"
 HEARTBEAT_S = 30.0          # same cadence run_agent already uses for session.activity
 CLIENT_STALE_S = 120.0      # four missed heartbeats: the client is hung or gone
 CHECK_S = 5.0               # how often a client looks at the session (prompt loss detection)
 ENGINE_BUSY_READ_MIB_S = 32.0
+LOG = logging.getLogger(__name__)
+
+
+def _retry_sharing(operation, *args, **kwargs):
+    for attempt in range(4):
+        try:
+            return operation(*args, **kwargs)
+        except PermissionError:
+            if attempt == 3:
+                raise
+            time.sleep(0.02)
+
+
+def _remove_record(path):
+    try:
+        _retry_sharing(path.unlink, missing_ok=True)
+    except OSError:
+        LOG.warning("Could not remove activity record %s", path, exc_info=True)
+
+
+@contextmanager
+def client_gate(folder=None):
+    """Serialize registration with implicit session shutdown across Windows processes."""
+    folder = CLIENTS if folder is None else folder
+    # Keep the file in place. Windows releases the byte lock when the handle closes.
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        lock = (folder / "registration.lock").open("a+b")
+    except OSError:
+        yield False
+        return
+    with lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            yield False
+        else:
+            yield True
 
 
 def session_key(s):
@@ -78,14 +120,23 @@ def live_clients(s, now=None, stale_s=None, clean=True, alive=ownership.alive, f
     now = time.time() if now is None else now
     key = session_key(s)
     out = []
-    if not folder.exists():
+    try:
+        records = list(folder.iterdir())
+    except FileNotFoundError:
         return out
-    for p in folder.glob("*.json"):
-        rec = read_json(p)
-        dead = not rec or not alive(rec.get("owner")) or (rec.get("child") and not alive(rec["child"]))
+    for p in records:
+        if p.suffix != ".json":
+            continue
+        try:
+            rec = json.loads(_retry_sharing(p.read_text, encoding="utf-8-sig"))
+        except FileNotFoundError:
+            continue
+        if not isinstance(rec, dict):
+            raise ValueError(f"invalid activity record: {p}")
+        dead = not alive(rec.get("owner")) or (rec.get("child") and not alive(rec["child"]))
         if dead or not same_session(rec.get("session"), key):
             if clean:
-                p.unlink(missing_ok=True)
+                _remove_record(p)
             continue
         if now - rec.get("heartbeat", 0) > stale_s:
             continue
@@ -136,7 +187,7 @@ class Client:
         self.heartbeat_s, self.check_s = heartbeat_s, min(check_s, heartbeat_s)
         if session_now is None:
             from . import session as _session
-            session_now = _session.current
+            session_now = lambda: _session.current(strict=True)
         self.session_now = session_now
         now = time.time()
         self.rec = {"schema": 1, "id": self.id, "kind": kind, "session": self.key, "owner": ownership.me(),
@@ -147,8 +198,13 @@ class Client:
         self._thread = None
 
     def start(self):
-        self.folder.mkdir(parents=True, exist_ok=True)
-        write_json(self.path, self.rec)
+        with client_gate(self.folder) as acquired:
+            if not acquired:
+                raise RuntimeError("Session registration is busy. Retry after the current session transition.")
+            ok, _ = self._session_ok()
+            if not ok:
+                raise RuntimeError("The session changed before the client could attach. Retry with the ready session.")
+            _retry_sharing(write_json, self.path, self.rec)
         self._thread = threading.Thread(target=self._run, name=f"heartbeat-{self.id}", daemon=True)
         self._thread.start()
         return self
@@ -162,10 +218,13 @@ class Client:
     def _run(self):
         last_beat = time.monotonic()
         while not self._stop.wait(self.check_s):
-            ok, s = self._session_ok()
+            try:
+                ok, s = self._session_ok()
+            except (OSError, ValueError):
+                continue  # An unreadable session record does not prove the session has stopped.
             if not ok:
                 self.lost = s or {"status": "missing"}
-                self.path.unlink(missing_ok=True)
+                _remove_record(self.path)
                 if self.on_lost:
                     try:
                         self.on_lost(self.lost)
@@ -174,7 +233,6 @@ class Client:
                 return
             if time.monotonic() - last_beat < self.heartbeat_s:
                 continue
-            last_beat = time.monotonic()
             now = time.time()
             try:
                 if self.probe and self.probe():
@@ -182,7 +240,11 @@ class Client:
             except Exception:  # noqa: BLE001 - a failing probe only loses that activity signal
                 pass
             self.rec["heartbeat"] = now
-            write_json(self.path, self.rec)
+            try:
+                _retry_sharing(write_json, self.path, self.rec)
+            except OSError:
+                continue  # Try again at the next session check.
+            last_beat = time.monotonic()
 
     def stop(self):
         """End heartbeats and remove the record. The client's last activity is folded into session.activity
@@ -190,7 +252,7 @@ class Client:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=self.check_s + 5)
-        self.path.unlink(missing_ok=True)
+        _remove_record(self.path)
         if self.lost is None:
             try:
                 ok, _ = self._session_ok()
@@ -201,7 +263,7 @@ class Client:
                     if last > current:  # only ever move it forward
                         SESSION_ACTIVITY.touch()
                         os.utime(SESSION_ACTIVITY, (last, last))
-            except OSError:
+            except (OSError, ValueError):
                 pass
 
     def __enter__(self):
@@ -218,4 +280,7 @@ def describe(records):
 
 def dump(s):
     """For status output."""
-    return json.dumps(describe(live_clients(s, clean=False)))
+    try:
+        return json.dumps(describe(live_clients(s, clean=False)))
+    except (OSError, AttributeError, TypeError, ValueError):
+        return json.dumps({"error": "activity registry unavailable"})
