@@ -14,6 +14,7 @@ Baseline: 3 December 2026. Architecture is an evolving prototype, not a frozen m
 | [Release readiness](release-readiness.md) | v0.1 acceptance gates, tests, honest limits and next steps |
 | [Evaluation](evaluation.md) | RIEF, quality gates and controlled experiments |
 | [Offline experiment engine](experiment-engine.md) | Pinned evaluator, candidate ledger and deterministic replay |
+| [Offline ODE experiment pilot](experiment-pilot.md) | Synthetic cost optimisation and fresh-seed reproduction |
 | [Evidence](evidence.md) | Raw run references and measured results |
 | [Research](research.md) | Prior findings, external references and candidates |
 | [Roadmap](roadmap.md) | Ranked workstreams and milestone gates |
