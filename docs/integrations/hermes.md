@@ -48,12 +48,21 @@ Tool processes run with the current user's filesystem and network permissions.
 The attended canary supplies egress evidence.
 
 The pinned auxiliary tasks are a static list (`AUXILIARY_ROUTES`). An unconfigured task resolves to
-provider `auto`. After every Hermes install or upgrade, run
-`python -B scripts/Test-HermesAuxiliaryRoutes.py`, which `hermeslab selftest` also runs. It reads the installed
-sources without importing them and fails if any auxiliary task is not pinned. It collects tasks from the
-config defaults, the task-picker registry and literal `task=`/`aux_task=` call arguments. Plugin tasks
-registered at runtime are not visible to this static check. In CI, where Hermes is not installed, it runs only
-its fixture cases and reports the installed check as skipped.
+provider `auto`. **After every Hermes install or upgrade, and before the upgraded Hermes is used**, run
+`python -B scripts/Test-HermesAuxiliaryRoutes.py`. `hermeslab selftest` also runs it. It reads the installed
+sources without importing them. It collects tasks from the config defaults, the task-picker registry and
+literal `task=`/`aux_task=` call arguments. The check fails when:
+
+- any task is not pinned;
+- a source that may name a task cannot be read or parsed, because the scan is then incomplete;
+- more than one managed install exists;
+- the install is not a Hermes source tree.
+
+Only a machine with no managed install, such as CI, reports the installed check as skipped. There it runs only
+the fixture cases.
+
+The scope is static configuration coverage. Plugin tasks registered at runtime and dynamically built names are
+not discovered. Pinning routes prevents a configured cloud fallback, but it does not enforce network egress (#11).
 
 ## Integration boundary (proposed, ADR-015)
 - **Hermes owns:** conversation, objective intake, memory, skills, context compression, tool use, delegation mechanics, worktree isolation of children, checkpoints, and optionally Kanban/goal state for long projects.

@@ -56,31 +56,56 @@ def _auxiliary_task_registry(tree):
     return set()
 
 
-def installed_auxiliary_tasks(workspace: Path):
-    """Every auxiliary task name the Hermes sources under `workspace` can route, read statically (no import, no
-    model): config defaults, the task registry, and literal task=/aux_task= arguments at call sites. Names that
-    start with "__" are sentinels. Plugin tasks registered at runtime are not visible here."""
+class IncompleteAuxiliaryScan(RuntimeError):
+    """Some Hermes source that may name an auxiliary task could not be read or parsed: coverage is unknown."""
+
+
+def scan_auxiliary_tasks(workspace: Path):
+    """Statically scan the Hermes sources under `workspace` (no import, no model).
+
+    Returns {"tasks": set, "incomplete": [(relative path, reason)]}. Tasks come from config defaults, the task
+    registry and literal task=/aux_task= call arguments; names starting with "__" are sentinels. A file that cannot
+    be read, or that mentions task= but does not parse, is listed as incomplete rather than skipped, because it may
+    name a task. Plugin tasks registered at runtime and dynamically built names are out of scope."""
     workspace = Path(workspace)
     defaults = workspace / "hermes_cli" / "config_defaults.py"
     registry = workspace / "hermes_cli" / "main_provider_setup.py"
     if not (defaults.is_file() and registry.is_file()):
         raise FileNotFoundError(f"not a Hermes source tree: {workspace}")
-    names = _auxiliary_tasks_in_defaults(ast.parse(defaults.read_text(encoding="utf-8-sig")))
-    names |= _auxiliary_task_registry(ast.parse(registry.read_text(encoding="utf-8-sig")))
-    for path in workspace.rglob("*.py"):
+    names, incomplete = set(), []
+    for path in sorted(workspace.rglob("*.py")):
+        rel = path.relative_to(workspace).as_posix()
         try:
             text = path.read_text(encoding="utf-8-sig")
-            if not _MAY_NAME_TASK.search(text):
-                continue
-            tree = ast.parse(text)
-        except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        except (OSError, UnicodeDecodeError) as e:
+            incomplete.append((rel, f"unreadable: {type(e).__name__}"))
             continue
+        if path not in (defaults, registry) and not _MAY_NAME_TASK.search(text):
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError) as e:
+            incomplete.append((rel, f"unparseable: {type(e).__name__}"))
+            continue
+        if path == defaults:
+            names |= _auxiliary_tasks_in_defaults(tree)
+        if path == registry:
+            names |= _auxiliary_task_registry(tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 names.update(k.value.value for k in node.keywords
                              if k.arg in AUXILIARY_TASK_KEYWORDS and isinstance(k.value, ast.Constant)
                              and isinstance(k.value.value, str))
-    return {n for n in names if n and not n.startswith("__")}
+    return {"tasks": {n for n in names if n and not n.startswith("__")}, "incomplete": incomplete}
+
+
+def installed_auxiliary_tasks(workspace: Path):
+    """The auxiliary task names of the Hermes at `workspace`; raises IncompleteAuxiliaryScan rather than return a
+    partial set when any possibly task-bearing source could not be inspected."""
+    scan = scan_auxiliary_tasks(workspace)
+    if scan["incomplete"]:
+        raise IncompleteAuxiliaryScan("; ".join(f"{p} ({why})" for p, why in scan["incomplete"]))
+    return scan["tasks"]
 
 
 def unrouted_auxiliary_tasks(workspace: Path):
@@ -92,8 +117,12 @@ def hermes_workspace():
     return hermes_python().parents[2] / "workspace"
 
 
+def managed_hermes_pythons():
+    return sorted((ROOT / "config" / "hermes-home" / "installs").glob("*/environments/*/venv/Scripts/python.exe"))
+
+
 def hermes_python():
-    found = sorted((ROOT / "config" / "hermes-home" / "installs").glob("*/environments/*/venv/Scripts/python.exe"))
+    found = managed_hermes_pythons()
     if len(found) != 1:
         raise RuntimeError(f"expected one managed Hermes Python, found {len(found)}")
     return found[0]
