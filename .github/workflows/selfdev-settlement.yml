@@ -1,0 +1,37 @@
+name: Self-development settlement review
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/selfdev_settlement/**'
+      - '.github/workflows/selfdev-settlement.yml'
+      - 'hermeslab/daemon.py'
+      - 'hermeslab/runner.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/selfdev_settlement -p "test_*.py" -v
+      - name: Install existing runtime test dependency
+        run: python -m pip install --disable-pip-version-check psutil
+      - uses: actions/checkout@v4
+        with:
+          ref: efe93656676e50dad99457e57d81312aa29f6b5f
+          path: .selfdev-settlement-contract-input
+          persist-credentials: false
+      - name: Verify pinned task receipt dependency and composition
+        shell: pwsh
+        run: |
+          $pin = (git -C .selfdev-settlement-contract-input rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $pin -ne 'efe93656676e50dad99457e57d81312aa29f6b5f') { throw 'Task receipt dependency pin mismatch' }
+          $env:SELFDEV_TASKPACK_CHECKOUT = (Resolve-Path .selfdev-settlement-contract-input).Path
+          python -B benchmarks/selfdev_settlement/integration_contract.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
