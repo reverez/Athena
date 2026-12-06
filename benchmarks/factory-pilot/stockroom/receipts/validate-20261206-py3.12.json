@@ -1,0 +1,136 @@
+{
+  "pilot": "stockroom",
+  "python": "3.12.15",
+  "reference": {
+    "returncode": 0,
+    "score": "29/29",
+    "failed": [],
+    "seconds": 12.3
+  },
+  "mutants": {
+    "low-strict": {
+      "returncode": 1,
+      "score": "27/29",
+      "failed": [
+        "low_boundaries_and_order_multiple",
+        "project_tests_pass"
+      ],
+      "seconds": 11.6
+    },
+    "issue-largest-first": {
+      "returncode": 1,
+      "score": "27/29",
+      "failed": [
+        "issue_takes_alphabetical_locations",
+        "project_tests_pass"
+      ],
+      "seconds": 11.4
+    },
+    "import-partial-commit": {
+      "returncode": 1,
+      "score": "27/29",
+      "failed": [
+        "import_is_all_or_nothing_with_file_line_numbers",
+        "project_tests_pass"
+      ],
+      "seconds": 11.4
+    },
+    "import-data-row-numbers": {
+      "returncode": 1,
+      "score": "26/29",
+      "failed": [
+        "import_receipts_success",
+        "import_is_all_or_nothing_with_file_line_numbers",
+        "project_tests_pass"
+      ],
+      "seconds": 12.0
+    },
+    "decimal-display": {
+      "returncode": 1,
+      "score": "20/29",
+      "failed": [
+        "add_and_list_trimmed_name",
+        "receive_output_formats",
+        "exact_decimal_arithmetic",
+        "issue_from_location",
+        "move_and_history_order",
+        "count_records_signed_change",
+        "list_json_shape",
+        "low_decimal_units",
+        "project_tests_pass"
+      ],
+      "seconds": 12.3
+    },
+    "float-arithmetic": {
+      "returncode": 1,
+      "score": "28/29",
+      "failed": [
+        "exact_decimal_arithmetic"
+      ],
+      "seconds": 11.7
+    },
+    "count-absolute": {
+      "returncode": 1,
+      "score": "28/29",
+      "failed": [
+        "count_records_signed_change"
+      ],
+      "seconds": 11.4
+    },
+    "move-log-order": {
+      "returncode": 1,
+      "score": "28/29",
+      "failed": [
+        "move_and_history_order"
+      ],
+      "seconds": 11.8
+    },
+    "zipapp-no-entry": {
+      "returncode": 1,
+      "score": "28/29",
+      "failed": [
+        "zipapp_build_behaves_like_module"
+      ],
+      "seconds": 11.9
+    }
+  },
+  "runtime": {
+    "reference": {
+      "status": "done",
+      "steps": [
+        "done",
+        "done",
+        "done"
+      ],
+      "verifier_held_out_of_task_tree": true,
+      "hidden": "29/29",
+      "checker_in_criteria": false,
+      "patch_delivered": true
+    },
+    "count-absolute": {
+      "status": "needs-review",
+      "steps": [
+        "done",
+        "failed",
+        "pending"
+      ],
+      "verifier_held_out_of_task_tree": true,
+      "hidden": "28/29",
+      "checker_in_criteria": false,
+      "patch_delivered": false
+    }
+  },
+  "problems": [],
+  "valid": true,
+  "receipt": {
+    "utc": "2026-12-06T13:25:37+00:00",
+    "git_head": "1f2fab8744d085824c1b04c986d97c74b2fa30d6",
+    "pilot_files_modified": false,
+    "python": "3.12.15",
+    "platform": "win32",
+    "checker_sha256": "65b1cfc6794eddb78555b4300891f18519440d464e2836ea925b6a37121c166d",
+    "reference_tree_sha256": "4023134092e560e1bf6dbe59b11f69cb2b77026ce8415a83fb440da350d390ed",
+    "mutants_sha256": "0d65e304f3a126c95170e94984686f8ea3653cf00ff8923e5a3b88f4a941afe9",
+    "requirements_sha256": "f5f19cee4e4412eb20d897c58deec2ae1be1e7f6f726c7ad6c75dfd0d954f9fc"
+  }
+}
