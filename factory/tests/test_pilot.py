@@ -4,6 +4,8 @@ The slow end-to-end validation (reference passes, every mutant fails, runtime ga
 benchmarks/factory-pilot/validate.py; it is not run here to keep the portable suite quick.
 """
 import ast
+import datetime
+import hashlib
 import contextlib
 import io
 import json
@@ -18,7 +20,8 @@ STOCKROOM = pilot.PILOTS / "stockroom"
 
 
 def t(seconds):
-    return f"2026-12-06T10:{seconds // 60:02d}:{seconds % 60:02d}+00:00"
+    return (datetime.datetime(2026, 12, 6, 10, tzinfo=datetime.timezone.utc)
+            + datetime.timedelta(seconds=seconds)).isoformat()
 
 
 class Package(NoNetwork):
@@ -70,7 +73,9 @@ class Prepare(NoNetwork):
 
     def test_prepare_copies_only_public_files(self):
         with tempfile.TemporaryDirectory() as d:
-            dest = Path(d) / "stockroom-pilot"
+            # prepare() resolves its destination; on Windows runners the temp folder can be an 8.3 short
+            # name (RUNNER~1), so resolve here too before comparing paths.
+            dest = Path(d).resolve() / "stockroom-pilot"
             written = pilot.prepare("stockroom", dest)
             names = sorted(p.relative_to(dest).as_posix() for p in written)
             self.assertIn("REQUIREMENTS.md", names)
@@ -102,109 +107,233 @@ class Prepare(NoNetwork):
             pilot.prepare("no-such-pilot", Path(d) / "x")
 
 
-class Scorecard(NoNetwork):
-    def make_task(self, folder, independent=True, passed=True, status="done"):
+SPEC = "specs/001-stockroom"
+DOCS = {f"{SPEC}/{n}": f"# {n}\n" for n in ("spec.md", "plan.md", "tasks.md")}
+VERIFIER = b"import sys\nsys.exit(0)\n"
+
+
+def write_tree(root, files):
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+
+class RunBuilder:
+    """Builds realistic task folders: real workspace, baseline, deliverables and recomputable digests."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.verifier = self.root / "held-out" / "checks.py"
+        self.verifier.parent.mkdir(parents=True)
+        self.verifier.write_bytes(VERIFIER)
+
+    def stage_a(self, name="a", start=0, status="done", visible="done", delivered=None, workspace=None):
+        folder = self.root / name
+        steps = [contract.step("inspect", "I", "inspect"),
+                 contract.step("implement", "Write the documents", "agent", ["inspect"], instructions="x"),
+                 contract.step("verify", "V", "verify", ["implement"], fixes="implement"),
+                 contract.step("deliver", "D", "deliver", ["verify"])]
+        for s in steps:
+            s["status"], s["attempts"] = "done", 1
+        steps[2]["status"] = visible
+        self._write(folder, "feature", status, steps, start, 100, workspace if workspace is not None else DOCS)
+        delivered = list(DOCS) if delivered is None else delivered
+        (folder / "deliverables" / "changed-files.json").write_text(json.dumps(delivered), encoding="utf-8")
+        return folder
+
+    def stage_b(self, name="b", start=200, status="done", passed=True, baseline=None, proof=None):
+        folder = self.root / name
+        workspace = {**DOCS, "stockroom/cli.py": "print('hi')\n"}
         steps = [contract.step("inspect", "I", "inspect"),
                  contract.step("t001", "Build", "agent", ["inspect"], instructions="x"),
-                 contract.step("verify", "V", "verify", ["t001"], fixes="t001")]
-        if independent:
-            steps.append(contract.step("independent-verify", "R", "verify", ["verify"], independent_check=True))
-        steps.append(contract.step("deliver", "D", "deliver", [steps[-1]["id"]]))
+                 contract.step("verify", "V", "verify", ["t001"], fixes="t001"),
+                 contract.step("independent-verify", "R", "verify", ["verify"], independent_check=True),
+                 contract.step("deliver", "D", "deliver", ["independent-verify"])]
         for s in steps:
             s["status"], s["attempts"] = "done", 1
         steps[1]["attempts"] = 2
-        if independent:
-            steps[3]["result"] = {"all_passed": passed, "sha256": "v" * 64, "candidate_sha256": "c" * 64}
-            if not passed:
-                steps[3]["status"], steps[4]["status"] = "failed", "pending"
-        task = {"id": "t-20261206-100000-abcd", "objective": "stockroom", "workflow": "project",
-                "mode": "supervised", "status": status, "steps": steps}
+        if not passed:
+            steps[3]["status"], steps[4]["status"] = "failed", "pending"
+        task = self._write(folder, "project", status, steps, start, 300, workspace,
+                           baseline=DOCS if baseline is None else baseline, independent=passed)
+        if proof is not None:
+            task["steps"][3]["result"] = proof
+            (folder / "task.json").write_text(json.dumps(task), encoding="utf-8")
+        log = folder / "steps" / "independent-verify-1"
+        log.mkdir(parents=True)
+        (log / "independent.log").write_text("29/29 checks passed\n" if passed else "FAIL x: y\n28/29 checks passed\n",
+                                             encoding="utf-8")
+        (folder / "deliverables" / "changed-files.json").write_text('["stockroom/cli.py"]', encoding="utf-8")
+        return folder
+
+    def _write(self, folder, workflow, status, steps, start, length, workspace, baseline=None, independent=False):
+        from hermeslab.tasks import candidate_digest
+
+        folder.mkdir()
+        write_tree(folder / "workspace", workspace)
+        (folder / "baseline").mkdir()
+        write_tree(folder / "baseline", baseline or {})
+        (folder / "deliverables").mkdir()
+        task = {"id": f"t-20261206-10{start // 60:02d}{start % 60:02d}-abcd", "objective": workflow,
+                "workflow": workflow, "mode": "supervised", "status": status, "steps": steps,
+                "source": "C:/work/pilot/stockroom"}
+        if any(s.get("independent_check") for s in steps):
+            digest = hashlib.sha256(VERIFIER).hexdigest()
+            task["independent_check"] = {"sha256": digest}
+            step = next(s for s in steps if s.get("independent_check"))
+            step["result"] = {"sha256": digest, "all_passed": independent,
+                              "candidate_sha256": candidate_digest(folder / "workspace")}
         (folder / "task.json").write_text(json.dumps(task), encoding="utf-8")
         ev = [(0, None, "created"), (1, None, "running"), (2, "inspect", "start"), (4, "inspect", "done"),
-              (5, "t001", "awaiting-approval"), (65, None, "approved"), (66, None, "running"),
-              (70, "t001", "start"), (170, "t001", "failed"), (171, "t001", "correction"),
-              (172, "t001", "start"), (272, "t001", "done"), (273, "verify", "start"), (283, "verify", "done"),
-              (284, "independent-verify", "start"), (304, "independent-verify", "done" if passed else "failed"),
-              (305, "deliver", "start"), (306, "deliver", "done"), (307, None, status)]
+              (5, steps[1]["id"], "awaiting-approval"), (35, None, "approved"), (36, None, "running"),
+              (40, steps[1]["id"], "start"), (60, steps[1]["id"], "failed"), (61, steps[1]["id"], "correction"),
+              (62, steps[1]["id"], "start"), (82, steps[1]["id"], "done"), (83, "verify", "start"),
+              (90, "verify", "done" if steps[2]["status"] == "done" else "failed")]
+        if independent or any(s.get("independent_check") for s in steps):
+            ev += [(91, "independent-verify", "start"), (95, "independent-verify", "done" if independent else "failed")]
+        ev += [(length, None, status)]
         with (folder / "events.jsonl").open("w", encoding="utf-8") as f:
             for sec, step, name in ev:
                 detail = {"reason": "acceptance failed"} if name == "failed" else None
-                f.write(json.dumps({"utc": t(sec), "task": task["id"], "step": step, "event": name,
+                f.write(json.dumps({"utc": t(start + sec), "task": task["id"], "step": step, "event": name,
                                     "detail": detail}) + "\n")
-        log = folder / "steps" / "independent-verify-1"
-        log.mkdir(parents=True)
-        (log / "independent.log").write_text("PASS a\nFAIL b: x\n28/29 checks passed\n" if not passed
-                                             else "29/29 checks passed\n", encoding="utf-8")
-        (folder / "deliverables").mkdir()
-        (folder / "deliverables" / "changed-files.json").write_text('["stockroom/cli.py"]', encoding="utf-8")
+        return task
 
-    def test_verified_run(self):
-        with tempfile.TemporaryDirectory() as d:
-            folder = Path(d)
-            self.make_task(folder)
-            card = pilot.scorecard(folder)
+
+class Evidence(NoNetwork):
+    def setUp(self):
+        super().setUp()
+        self.runs = RunBuilder(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def card(self, folder, **kw):
+        return pilot.scorecard(folder, verifier=kw.pop("verifier", self.runs.verifier), **kw)
+
+    def test_reverified_completion(self):
+        card = self.card(self.runs.stage_b())
+        self.assertEqual(card["independent_check"]["evidence"], "reverified")
         self.assertTrue(card["verified_completion"])
-        self.assertEqual(card["independent_check"]["score"], {"passed": 29, "total": 29})
-        self.assertEqual(card["time_seconds"]["wall"], 307.0)
-        self.assertEqual(card["time_seconds"]["waiting_for_approval"], 60.0)
-        self.assertEqual(card["time_seconds"]["model_steps"], 200.0)
-        self.assertEqual(card["time_seconds"]["by_kind"]["verify"], 30.0)
-        self.assertEqual(card["interventions"]["approvals"], 1)
-        self.assertEqual(card["interventions"]["total"], 1)
-        self.assertEqual(card["failures"]["corrections"], 1)
+        self.assertEqual(card["independent_check"]["recorded_score"], {"passed": 29, "total": 29})
+        self.assertEqual(card["time_seconds"]["task_wall"], 300.0)
+        self.assertEqual(card["time_seconds"]["waiting_for_approval"], 30.0)
+        self.assertEqual(card["time_seconds"]["model_steps"], 40.0)
+        self.assertEqual((card["interventions"]["approvals"], card["interventions"]["total"]), (1, 1))
         self.assertEqual(card["failures"]["failed_attempts"][0]["reason"], "acceptance failed")
-        self.assertEqual(card["steps"]["attempts"], 6)
-        self.assertEqual(card["changed_files"], ["stockroom/cli.py"])
 
-    def test_hidden_failure_is_not_verified_completion(self):
-        with tempfile.TemporaryDirectory() as d:
-            folder = Path(d)
-            self.make_task(folder, passed=False, status="needs-review")
-            card = pilot.scorecard(folder)
-        self.assertFalse(card["verified_completion"])
-        self.assertEqual(card["independent_check"]["score"], {"passed": 28, "total": 29})
-
-    def test_without_reviewed_verifier_never_counts_as_verified(self):
-        with tempfile.TemporaryDirectory() as d:
-            folder = Path(d)
-            self.make_task(folder, independent=False)
-            card = pilot.scorecard(folder)
-        self.assertTrue(card["visible_acceptance_passed"])
+    def test_candidate_changed_after_verification_is_stale(self):
+        folder = self.runs.stage_b()
+        (folder / "workspace" / "stockroom" / "cli.py").write_text("print('edited')\n", encoding="utf-8")
+        card = self.card(folder)
+        self.assertEqual(card["independent_check"]["evidence"], "stale")
         self.assertFalse(card["verified_completion"])
 
-    def test_operator_log_and_cli(self):
-        with tempfile.TemporaryDirectory() as d:
-            folder = Path(d) / "task"
-            folder.mkdir()
-            self.make_task(folder)
-            log = Path(d) / "operator.json"
-            log.write_text(json.dumps([{"utc": t(200), "kind": "manual-edit", "note": "fixed import"}]),
-                           encoding="utf-8")
-            out = Path(d) / "card.json"
-            with contextlib.redirect_stdout(io.StringIO()):
-                code = cli.main(["pilot-report", str(folder), "--operator-log", str(log), "--out", str(out)])
-            card = json.loads(out.read_text(encoding="utf-8"))
-            self.assertEqual((code, card["interventions"]["manual"], card["interventions"]["total"]), (0, 1, 2))
-            log.write_text('{"not": "a list"}', encoding="utf-8")
-            with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(cli.main(["pilot-report", str(folder), "--operator-log", str(log)]), 1)
+    def test_verifier_changed_is_stale(self):
+        folder = self.runs.stage_b()
+        self.runs.verifier.write_bytes(b"import sys\nsys.exit(1)\n")
+        self.assertEqual(self.card(folder)["independent_check"]["evidence"], "stale")
 
-    def test_combined_run(self):
-        with tempfile.TemporaryDirectory() as d:
-            first, second = Path(d) / "a", Path(d) / "b"
-            first.mkdir(), second.mkdir()
-            self.make_task(first, independent=False)
-            self.make_task(second)
-            log = Path(d) / "operator.json"
-            log.write_text(json.dumps([{"kind": "apply", "note": "applied spec task"}]), encoding="utf-8")
-            run = pilot.combined([first, second], operator_log=log)
-        totals = run["totals"]
-        self.assertTrue(totals["verified_completion"])
-        self.assertEqual((totals["tasks"], totals["approvals"], totals["manual_interventions"]), (2, 2, 1))
-        self.assertEqual(totals["interventions"], 3)
-        self.assertEqual(totals["wall_seconds"], 614.0)
-        self.assertEqual(totals["hidden_score"], {"passed": 29, "total": 29})
+    def test_unreadable_verifier_is_recorded_not_verified(self):
+        card = self.card(self.runs.stage_b(), verifier=self.runs.root / "missing" / "checks.py")
+        self.assertEqual(card["independent_check"]["evidence"], "recorded")
+        self.assertFalse(card["verified_completion"])
+        self.assertEqual(card["independent_check"]["recorded_score"], {"passed": 29, "total": 29})
+
+    def test_malformed_proofs(self):
+        digest = hashlib.sha256(VERIFIER).hexdigest()
+        cases = {
+            "string-true": {"sha256": digest, "all_passed": "true", "candidate_sha256": "c" * 64},
+            "no-candidate": {"sha256": digest, "all_passed": True},
+            "other-verifier": {"sha256": "f" * 64, "all_passed": True, "candidate_sha256": "c" * 64},
+            "not-a-dict": ["all_passed", True],
+        }
+        for i, (name, proof) in enumerate(cases.items()):
+            with self.subTest(name):
+                card = self.card(self.runs.stage_b(name=f"b{i}", proof=proof))
+                self.assertEqual(card["independent_check"]["evidence"], "malformed")
+                self.assertFalse(card["verified_completion"])
+
+    def test_failed_and_absent_verifier(self):
+        failed = self.card(self.runs.stage_b(passed=False, status="needs-review"))
+        self.assertEqual(failed["independent_check"]["evidence"], "failed")
+        self.assertEqual(failed["independent_check"]["recorded_score"], {"passed": 28, "total": 29})
+        absent = self.card(self.runs.stage_a())
+        self.assertEqual(absent["independent_check"]["evidence"], "absent")
+        self.assertTrue(absent["visible_acceptance_passed"])
+        self.assertFalse(absent["verified_completion"])
 
     def test_unreadable_task(self):
-        with tempfile.TemporaryDirectory() as d, self.assertRaises(pilot.PilotError):
-            pilot.scorecard(d)
+        with self.assertRaises(pilot.PilotError):
+            pilot.scorecard(self.runs.root)
+
+
+class PilotRun(NoNetwork):
+    def setUp(self):
+        super().setUp()
+        self.runs = RunBuilder(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def run_card(self, a, b, **kw):
+        return pilot.combined(a, b, verifier=self.runs.verifier, spec_folder=SPEC, **kw)
+
+    def test_success_needs_both_stages_and_lineage(self):
+        run = self.run_card(self.runs.stage_a(), self.runs.stage_b())
+        self.assertTrue(run["pilot_success"], run["reasons"])
+        self.assertTrue(run["lineage"]["ok"])
+        totals = run["totals"]
+        self.assertEqual(totals["end_to_end_wall_seconds"], 500.0)  # A starts at 0 s, B ends at 200 + 300 s
+        self.assertEqual(totals["summed_task_wall_seconds"], 400.0)
+        self.assertEqual(totals["between_tasks_seconds"], 100.0)
+        self.assertEqual(totals["independent_evidence"], "reverified")
+        self.assertEqual(totals["approvals"], 2)
+
+    def test_missing_stage_a(self):
+        run = self.run_card(None, self.runs.stage_b())
+        self.assertFalse(run["pilot_success"])
+        self.assertIn("stage A (specification) missing", run["reasons"])
+
+    def test_failed_stage_a(self):
+        for i, kw in enumerate(({"status": "needs-review"}, {"visible": "failed"})):
+            with self.subTest(kw=kw):
+                run = self.run_card(self.runs.stage_a(name=f"a{i}", **kw), self.runs.stage_b(name=f"b{i}"))
+                self.assertFalse(run["pilot_success"])
+                self.assertTrue(any("stage A did not complete" in r for r in run["reasons"]))
+
+    def test_unrelated_stage_a_breaks_lineage(self):
+        other = {k: v + "changed later\n" for k, v in DOCS.items()}
+        run = self.run_card(self.runs.stage_a(), self.runs.stage_b(baseline=other))
+        self.assertFalse(run["pilot_success"])
+        self.assertTrue(all("different content" in p for p in run["lineage"]["problems"]))
+
+    def test_stage_a_without_spec_documents(self):
+        run = self.run_card(self.runs.stage_a(delivered=["README.md"], workspace={"README.md": "x\n"}),
+                            self.runs.stage_b())
+        self.assertFalse(run["pilot_success"])
+        self.assertTrue(any("did not deliver" in p for p in run["lineage"]["problems"]))
+
+    def test_stage_b_before_stage_a_finished(self):
+        run = self.run_card(self.runs.stage_a(), self.runs.stage_b(start=50))
+        self.assertFalse(run["pilot_success"])
+        self.assertIn("stage B was created before stage A finished", run["lineage"]["problems"])
+
+    def test_stale_stage_b_fails_the_run(self):
+        b = self.runs.stage_b()
+        (b / "workspace" / "stockroom" / "cli.py").write_text("print('edited')\n", encoding="utf-8")
+        run = self.run_card(self.runs.stage_a(), b)
+        self.assertFalse(run["pilot_success"])
+        self.assertEqual(run["totals"]["independent_evidence"], "stale")
+
+    def test_cli_and_operator_log(self):
+        a, b = self.runs.stage_a(), self.runs.stage_b()
+        log = self.runs.root / "operator.json"
+        log.write_text(json.dumps([{"kind": "apply", "note": "applied stage A"}]), encoding="utf-8")
+        out = self.runs.root / "card.json"
+        argv = ["pilot-report", "--stage-a", str(a), "--stage-b", str(b), "--operator-log", str(log),
+                "--verifier", str(self.runs.verifier), "--out", str(out)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(argv), 0)
+        run = json.loads(out.read_text(encoding="utf-8"))
+        self.assertTrue(run["pilot_success"])
+        self.assertEqual((run["totals"]["manual_interventions"], run["totals"]["interventions"]), (1, 3))
+        log.write_text('{"not": "a list"}', encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(argv), 1)
+            self.assertEqual(cli.main(["pilot-report"]), 2)

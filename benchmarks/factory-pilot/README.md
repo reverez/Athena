@@ -22,7 +22,11 @@ Layout per pilot:
 Validate without a model (the reference must pass, every mutant must fail, and the run goes through the
 runtime's reviewed-verifier gate):
 
-    python -B benchmarks/factory-pilot/validate.py stockroom --runtime
+    python -B benchmarks/factory-pilot/validate.py stockroom --runtime [--out <receipt.json>]
+
+These checks are held out of the agent's workspace and prompts, not confidential. The same user account,
+and so the agent's terminal, can read this folder (#11). Do not present a pilot as a blind benchmark.
+Record validation receipts with `--out receipts/<name>.json`.
 
 Never tune the checker on a pilot's own results. A changed specification gets a new version. The pilot
 protocol, gap analysis and scorecard are in [docs/software-factory/pilot.md](../../docs/software-factory/pilot.md).

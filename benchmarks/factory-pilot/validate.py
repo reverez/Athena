@@ -7,6 +7,8 @@ With --runtime the reference and one visible-test-passing mutant also go through
 No model, engine or network is used.
 """
 import argparse
+import datetime
+import hashlib
 import json
 import os
 import re
@@ -47,8 +49,8 @@ def runtime_gate(pilot, checker, mutant):
         sys.path.insert(0, str(PROJECT))
         from hermeslab import paths, runner, tasks, workflows
 
-        if not paths.TASKS.is_relative_to(Path(temp)):
-            raise SystemExit("refusing: runtime state is not in the temporary folder")
+        if not (paths.TASKS.is_relative_to(Path(temp)) and paths.HELD_OUT.is_relative_to(Path(temp))):
+            raise SystemExit("refusing: runtime state or held-out copies are not in the temporary folder")
         out = {}
         for label, m in (("reference", None), (mutant["id"], mutant)):
             project = Path(temp) / label
@@ -65,17 +67,45 @@ def runtime_gate(pilot, checker, mutant):
             log = paths.TASKS / task["id"] / "steps" / "independent-verify-1" / "independent.log"
             text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
             found = SCORE.findall(text)
+            pinned = tasks.verifier_path(task["id"])
+            task_tree = paths.TASKS / task["id"]
+            held_out = (pinned.is_file() and not pinned.is_relative_to(task_tree)
+                        and not any(f.is_file() and f.read_bytes() == pinned.read_bytes() for f in task_tree.rglob("*.py")))
             out[label] = {"status": result["status"], "steps": [s["status"] for s in result["steps"]],
+                          "verifier_held_out_of_task_tree": held_out,
                           "hidden": f"{found[-1][0]}/{found[-1][1]}" if found else None,
                           "checker_in_criteria": str(checker) in runner.criteria_text(result),
                           "patch_delivered": (paths.TASKS / task["id"] / "deliverables" / "changes.patch").exists()}
         return out
 
 
+def tree_digest(root):
+    items = sorted((p.relative_to(root).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest())
+                   for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+    return hashlib.sha256(json.dumps(items).encode()).hexdigest()
+
+
+def receipt_metadata(pilot, checker):
+    try:
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=PROJECT, capture_output=True, text=True,
+                              timeout=30).stdout.strip() or None
+        dirty = bool(subprocess.run(["git", "status", "--porcelain", "--", str(HERE)], cwd=PROJECT,
+                                    capture_output=True, text=True, timeout=30).stdout.strip())
+    except OSError:
+        head, dirty = None, None
+    return {"utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "git_head": head, "pilot_files_modified": dirty, "python": sys.version.split()[0],
+            "platform": sys.platform, "checker_sha256": hashlib.sha256(checker.read_bytes()).hexdigest(),
+            "reference_tree_sha256": tree_digest(pilot / "reference"),
+            "mutants_sha256": hashlib.sha256((pilot / "reference-mutants.json").read_bytes()).hexdigest(),
+            "requirements_sha256": hashlib.sha256((pilot / "REQUIREMENTS.md").read_bytes()).hexdigest()}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("pilot")
     p.add_argument("--runtime", action="store_true", help="also exercise the runtime reviewed-verifier gate")
+    p.add_argument("--out", help="also write the report as a JSON receipt (no local paths)")
     a = p.parse_args(argv)
     pilot = HERE / a.pilot
     meta = json.loads((pilot / "pilot.json").read_text(encoding="utf-8"))
@@ -109,8 +139,15 @@ def main(argv=None):
             problems.append(f"reviewed verifier did not stop the visible-passing mutant: {bad}")
         if any(v["checker_in_criteria"] for v in rt.values()):
             problems.append("checker path leaked into the agent-visible criteria")
+        if not all(v["verifier_held_out_of_task_tree"] for v in rt.values()):
+            problems.append("pinned verifier is inside, or copied into, the task tree")
     report["problems"] = problems
-    print(json.dumps(report, indent=2))
+    report["valid"] = not problems
+    report["receipt"] = receipt_metadata(pilot, checker)
+    text = json.dumps(report, indent=2)
+    print(text)
+    if a.out:
+        Path(a.out).write_text(text + "\n", encoding="utf-8")
     print("PILOT VALID" if not problems else "PILOT INVALID")
     return 0 if not problems else 1
 

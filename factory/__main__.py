@@ -6,7 +6,7 @@
     python -m factory blueprint NAME DEST --name N  render a project blueprint into an empty folder
     python -m factory templates DEST              copy the lightweight spec/plan/tasks templates
     python -m factory pilot-prepare PILOT DEST    starting project for a held-out pilot (public files only)
-    python -m factory pilot-report TASK_FOLDER... read-only scorecard of a finished pilot run
+    python -m factory pilot-report --stage-a A --stage-b B  read-only scorecard of a pilot run
 """
 import argparse
 import json
@@ -92,10 +92,15 @@ def cmd_pilot_prepare(a):
 
 def cmd_pilot_report(a):
     try:
-        if len(a.task_folder) == 1:
-            card = pilot.scorecard(a.task_folder[0], operator_log=a.operator_log)
+        if a.stage_b:
+            card = pilot.combined(a.stage_a, a.stage_b, operator_log=a.operator_log, verifier=a.verifier,
+                                  spec_folder=a.spec_folder)
+        elif a.task_folder:
+            card = pilot.scorecard(a.task_folder, operator_log=a.operator_log, verifier=a.verifier)
         else:
-            card = pilot.combined(a.task_folder, operator_log=a.operator_log)
+            print("pilot-report: give TASK_FOLDER, or --stage-b (with --stage-a) for a whole pilot run",
+                  file=sys.stderr)
+            return 2
     except (pilot.PilotError, OSError, ValueError) as e:
         print(f"pilot-report: {e}", file=sys.stderr)
         return 1
@@ -137,7 +142,11 @@ def build_parser():
     pp.add_argument("dest")
     pp.set_defaults(func=cmd_pilot_prepare)
     pr = sub.add_parser("pilot-report", help="read-only scorecard of a pilot task folder")
-    pr.add_argument("task_folder", nargs="+", help="state/tasks/<id> folders of one run, in order (only read)")
+    pr.add_argument("task_folder", nargs="?", help="one state/tasks/<id> folder (only read)")
+    pr.add_argument("--stage-a", help="specification task folder of a pilot run")
+    pr.add_argument("--stage-b", help="build task folder of a pilot run (submitted with --draft)")
+    pr.add_argument("--spec-folder", default="specs/001-stockroom", help="Spec Kit folder stage A must deliver")
+    pr.add_argument("--verifier", help="pinned verifier copy to recheck (default: the runtime's held-out path)")
     pr.add_argument("--operator-log", help="JSON list of manual interventions [{utc, kind, note}]")
     pr.add_argument("--out", help="write the scorecard here instead of stdout")
     pr.set_defaults(func=cmd_pilot_report)

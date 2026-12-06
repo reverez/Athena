@@ -1,8 +1,19 @@
-"""Software factory pilot support: prepare the held-out starting project and score a finished task.
+"""Software factory pilot support: prepare the held-out starting project and score a finished run.
 
-Both functions are offline and standard library only. ``scorecard`` only *reads* a task folder
-(``state/tasks/<id>/task.json`` and ``events.jsonl``); it never writes state, runs commands or starts engines.
-The held-out acceptance checker is never copied into the prepared project.
+Offline and standard library only. The scorecard only *reads* task folders (``task.json``, ``events.jsonl``,
+the workspace, baseline and deliverables) and the pinned verifier; it never writes state, runs commands or
+starts engines. The held-out acceptance checker is never copied into the prepared project.
+
+Evidence levels for the reviewed verifier (``independent_check.evidence``):
+  reverified  - the step passed, its proof is well formed, and the pinned verifier and the task workspace
+                still hash to the digests the proof recorded (checked now, by this report);
+  recorded    - the proof claims a pass but the pinned verifier could not be read, so it was not rechecked;
+  stale       - a digest no longer matches (verifier or candidate changed after verification);
+  malformed   - the proof is missing fields or has the wrong types;
+  failed      - the reviewed verifier did not pass;
+  absent      - the task has no reviewed verifier.
+Only ``reverified`` counts as a verified completion. The hidden score is copied from the verifier's own log and
+is reported as recorded, separately from that judgement.
 """
 import datetime
 import json
@@ -83,17 +94,90 @@ def _hidden_score(folder, step_id):
     return {"passed": int(found[-1][0]), "total": int(found[-1][1])} if found else None
 
 
-def scorecard(task_folder, operator_log=None):
-    """Summarise one task for the pilot report: verified completion, time, interventions and failures.
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
-    ``operator_log`` is an optional JSON list of ``{"utc", "kind", "note"}`` entries the operator keeps for
-    manual actions the runtime cannot see (edits, restarts, environment fixes).
-    """
-    folder = Path(task_folder)
+
+def _load_task(folder):
     try:
         task = json.loads((folder / "task.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
         raise PilotError(f"cannot read {folder / 'task.json'}: {e}") from None
+    if not isinstance(task, dict) or not isinstance(task.get("steps"), list) or "id" not in task:
+        raise PilotError(f"{folder / 'task.json'} is not a task record")
+    return task
+
+
+def _sha256_file(path):
+    import hashlib
+
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _verifier_candidates(task, folder, verifier):
+    if verifier:
+        return [Path(verifier)]
+    out = []
+    try:
+        from hermeslab import tasks as runtime_tasks
+
+        out.append(Path(runtime_tasks.verifier_path(task["id"])))
+    except Exception:  # noqa: BLE001 - an unconfigured runtime only means the default location is unknown
+        pass
+    out.append(folder / "verifier" / "checks.py")  # tasks created before the held-out move
+    return out
+
+
+def _evidence(task, folder, verifier=None):
+    """Classify the reviewed-verifier proof; recompute both digests rather than trusting recorded booleans."""
+    steps = [s for s in task["steps"] if isinstance(s, dict) and s.get("independent_check")]
+    pinned = (task.get("independent_check") or {}).get("sha256") if isinstance(task.get("independent_check"), dict) else None
+    out = {"present": bool(steps), "evidence": "absent", "reason": None, "verifier_sha256": pinned,
+           "candidate_sha256": None, "verifier_path_checked": None}
+    if not steps:
+        return out
+    if len(steps) != 1:
+        return {**out, "evidence": "malformed", "reason": "more than one reviewed-verifier step"}
+    step, proof = steps[0], steps[0].get("result")
+    if step.get("status") != "done":
+        return {**out, "evidence": "failed", "reason": f"reviewed verifier step is {step.get('status')}"}
+    if not isinstance(proof, dict):
+        return {**out, "evidence": "malformed", "reason": "no proof recorded"}
+    candidate = proof.get("candidate_sha256")
+    out["candidate_sha256"] = candidate
+    if proof.get("all_passed") is not True:
+        return {**out, "evidence": "malformed", "reason": "step done but all_passed is not true"}
+    if not (isinstance(pinned, str) and SHA256.fullmatch(pinned) and proof.get("sha256") == pinned
+            and isinstance(candidate, str) and SHA256.fullmatch(candidate)):
+        return {**out, "evidence": "malformed", "reason": "proof digests missing, malformed or not the pinned digest"}
+    for path in _verifier_candidates(task, folder, verifier):
+        if path.is_file():
+            out["verifier_path_checked"] = str(path)
+            if _sha256_file(path) != pinned:
+                return {**out, "evidence": "stale", "reason": "pinned verifier no longer matches its digest"}
+            break
+    else:
+        return {**out, "evidence": "recorded", "reason": "pinned verifier not found; proof not rechecked"}
+    workspace = folder / "workspace"
+    try:
+        from hermeslab.tasks import candidate_digest
+
+        current = candidate_digest(workspace) if workspace.is_dir() else None
+    except (OSError, ValueError) as e:
+        return {**out, "evidence": "stale", "reason": f"candidate cannot be hashed: {e}"}
+    if current != candidate:
+        return {**out, "evidence": "stale", "reason": "candidate changed after verification" if current
+                else "task workspace missing"}
+    return {**out, "evidence": "reverified"}
+
+
+def scorecard(task_folder, operator_log=None, verifier=None):
+    """Summarise one task: completion, evidence, time, interventions and failures.
+
+    ``operator_log`` is an optional JSON list of ``{"utc", "kind", "note"}`` entries the operator keeps for
+    manual actions the runtime cannot see (edits, restarts, applies, environment fixes).
+    """
+    folder = Path(task_folder)
+    task = _load_task(folder)
     events = _events(folder)
     kinds = {s["id"]: s["kind"] for s in task["steps"]}
     durations, open_attempts, waits, open_wait = {}, {}, 0.0, None
@@ -120,31 +204,28 @@ def scorecard(task_folder, operator_log=None):
         elif name == "approved" and open_wait:
             waits += _seconds(open_wait, e["utc"])
             open_wait = None
-    manual = []
-    if operator_log:
-        manual = json.loads(Path(operator_log).read_text(encoding="utf-8"))
-        if not isinstance(manual, list) or not all(isinstance(m, dict) and m.get("kind") for m in manual):
-            raise PilotError("operator log must be a JSON list of objects with a 'kind'")
-    verify = [s for s in task["steps"] if s["kind"] == "verify"]
-    independent = next((s for s in verify if s.get("independent_check")), None)
-    proof = (independent or {}).get("result") or {}
-    visible_ok = all(s["status"] == "done" for s in verify if not s.get("independent_check"))
-    independent_ok = bool(independent) and independent["status"] == "done" and proof.get("all_passed") is True
+    manual = _operator_log(operator_log)
+    verify = [s for s in task["steps"] if s["kind"] == "verify" and not s.get("independent_check")]
+    visible_ok = bool(verify) and all(s["status"] == "done" for s in verify)
+    evidence = _evidence(task, folder, verifier)
+    independent = next((s for s in task["steps"] if s.get("independent_check")), None)
+    evidence["recorded_score"] = _hidden_score(folder, independent["id"]) if independent else None
     changed = folder / "deliverables" / "changed-files.json"
     try:
         changed_files = json.loads(changed.read_text(encoding="utf-8")) if changed.is_file() else None
     except json.JSONDecodeError:
         changed_files = None
-    wall = _seconds(events[0]["utc"], events[-1]["utc"]) if len(events) > 1 else 0.0
+    first, last = (events[0]["utc"], events[-1]["utc"]) if events else (None, None)
     return {
-        "task": task["id"], "objective": task["objective"], "workflow": task["workflow"], "mode": task["mode"],
-        "status": task["status"],
-        "verified_completion": task["status"] == "done" and visible_ok and independent_ok,
-        "visible_acceptance_passed": visible_ok and bool(verify),
-        "independent_check": {"present": independent is not None, "passed": independent_ok,
-                              "verifier_sha256": proof.get("sha256"), "candidate_sha256": proof.get("candidate_sha256"),
-                              "score": _hidden_score(folder, independent["id"]) if independent else None},
-        "time_seconds": {"wall": round(wall, 1), "waiting_for_approval": round(waits, 1),
+        "task": task["id"], "objective": task.get("objective"), "workflow": task.get("workflow"),
+        "mode": task.get("mode"), "status": task.get("status"), "source": task.get("source"),
+        "completed": task.get("status") == "done",
+        "visible_acceptance_passed": visible_ok,
+        "verified_completion": task.get("status") == "done" and visible_ok and evidence["evidence"] == "reverified",
+        "independent_check": evidence,
+        "time_seconds": {"first_event": first, "last_event": last,
+                         "task_wall": round(_seconds(first, last), 1) if len(events) > 1 else 0.0,
+                         "waiting_for_approval": round(waits, 1),
                          "model_steps": round(sum(v for k, v in durations.items() if k in MODEL_KINDS), 1),
                          "by_kind": {k: round(v, 1) for k, v in sorted(durations.items())}},
         "steps": {"total": len(task["steps"]), "done": sum(s["status"] == "done" for s in task["steps"]),
@@ -157,33 +238,96 @@ def scorecard(task_folder, operator_log=None):
                      "interruptions": counts["interrupted"], "cancellations": counts["cancelled"],
                      "blocked": counts["blocked"]},
         "changed_files": changed_files,
-        "note": "time is from runtime event timestamps (1 s resolution); the hidden score comes from the "
-                "reviewed verifier's own log and is not shown to the agent",
     }
 
 
-def combined(task_folders, operator_log=None):
-    """Scorecards for every task of one pilot run (for example spec authoring, then the build) plus totals.
+def _operator_log(path):
+    if not path:
+        return []
+    try:
+        manual = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PilotError(f"cannot read operator log: {e}") from None
+    if not isinstance(manual, list) or not all(isinstance(m, dict) and m.get("kind") for m in manual):
+        raise PilotError("operator log must be a JSON list of objects with a 'kind'")
+    return manual
 
-    The run counts as verified only when its last task is a verified completion.
+
+def _lineage(stage_a_folder, stage_a, stage_b_folder, stage_b, spec_folder):
+    """Stage B must have started from Stage A's delivered documents: compare B's baseline with A's output."""
+    problems = []
+    changed = stage_a.get("changed_files")
+    if not isinstance(changed, list) or not changed:
+        return {"ok": False, "problems": ["stage A delivered no changed-files.json"], "files": []}
+    documents = [f for f in changed if isinstance(f, str) and (not spec_folder or f.startswith(spec_folder + "/"))]
+    if spec_folder:
+        for name in ("spec.md", "plan.md", "tasks.md"):
+            if f"{spec_folder}/{name}" not in documents:
+                problems.append(f"stage A did not deliver {spec_folder}/{name}")
+    for rel in documents:
+        if Path(rel).is_absolute() or ".." in Path(rel).parts:
+            problems.append(f"unsafe path {rel!r} in stage A changed files")
+            continue
+        a, b = stage_a_folder / "workspace" / rel, stage_b_folder / "baseline" / rel
+        if not a.is_file():
+            problems.append(f"{rel}: missing from stage A workspace")
+        elif not b.is_file():
+            problems.append(f"{rel}: missing from stage B baseline")
+        elif _sha256_file(a) != _sha256_file(b):
+            problems.append(f"{rel}: stage B started from different content")
+    a_end, b_start = stage_a["time_seconds"]["last_event"], stage_b["time_seconds"]["first_event"]
+    if a_end and b_start and _time(b_start) < _time(a_end):
+        problems.append("stage B was created before stage A finished")
+    return {"ok": not problems, "problems": problems, "files": documents}
+
+
+def combined(stage_a_folder, stage_b_folder, operator_log=None, verifier=None, spec_folder=None):
+    """Score one pilot run: Stage A (specification) then Stage B (build from the Spec Kit draft).
+
+    The run succeeds only when Stage A completed with its visible acceptance, Stage B is a reverified
+    completion, and Stage B demonstrably started from Stage A's delivered documents.
     """
-    if not task_folders:
-        raise PilotError("give at least one task folder")
-    cards = [scorecard(f) for f in task_folders]
-    manual = scorecard(task_folders[-1], operator_log)["interventions"]["manual_log"] if operator_log else []
-    totals = {
-        "tasks": len(cards),
-        "verified_completion": cards[-1]["verified_completion"],
-        "hidden_score": cards[-1]["independent_check"]["score"],
-        "wall_seconds": round(sum(c["time_seconds"]["wall"] for c in cards), 1),
-        "waiting_for_approval_seconds": round(sum(c["time_seconds"]["waiting_for_approval"] for c in cards), 1),
-        "model_step_seconds": round(sum(c["time_seconds"]["model_steps"] for c in cards), 1),
-        "approvals": sum(c["interventions"]["approvals"] for c in cards),
-        "manual_interventions": len(manual),
-        "interventions": sum(c["interventions"]["total"] - c["interventions"]["manual"] for c in cards) + len(manual),
-        "failed_attempts": sum(len(c["failures"]["failed_attempts"]) for c in cards),
-        "corrections": sum(c["failures"]["corrections"] for c in cards),
-        "escalations": sum(c["failures"]["escalations"] for c in cards),
-        "interruptions": sum(c["failures"]["interruptions"] for c in cards),
+    if stage_b_folder is None:
+        raise PilotError("stage B (the build task) is required")
+    b = scorecard(stage_b_folder, verifier=verifier)
+    a = scorecard(stage_a_folder) if stage_a_folder is not None else None
+    manual = _operator_log(operator_log)
+    reasons = []
+    if a is None:
+        reasons.append("stage A (specification) missing")
+    elif not (a["completed"] and a["visible_acceptance_passed"]):
+        reasons.append(f"stage A did not complete with visible acceptance (status {a['status']})")
+    if not b["verified_completion"]:
+        reasons.append(f"stage B is not a verified completion (status {b['status']}, "
+                       f"evidence {b['independent_check']['evidence']})")
+    lineage = (_lineage(Path(stage_a_folder), a, Path(stage_b_folder), b, spec_folder) if a is not None
+               else {"ok": False, "problems": ["no stage A to trace"], "files": []})
+    if not lineage["ok"]:
+        reasons.append("source lineage from stage A to stage B not established")
+    cards = [c for c in (a, b) if c is not None]
+    firsts = [c["time_seconds"]["first_event"] for c in cards if c["time_seconds"]["first_event"]]
+    lasts = [c["time_seconds"]["last_event"] for c in cards if c["time_seconds"]["last_event"]]
+    end_to_end = _seconds(min(firsts, key=_time), max(lasts, key=_time)) if firsts and lasts else 0.0
+    summed = sum(c["time_seconds"]["task_wall"] for c in cards)
+    return {
+        "pilot_success": not reasons, "reasons": reasons, "lineage": lineage,
+        "totals": {
+            "end_to_end_wall_seconds": round(end_to_end, 1),
+            "summed_task_wall_seconds": round(summed, 1),
+            "between_tasks_seconds": round(max(0.0, end_to_end - summed), 1),
+            "waiting_for_approval_seconds": round(sum(c["time_seconds"]["waiting_for_approval"] for c in cards), 1),
+            "model_step_seconds": round(sum(c["time_seconds"]["model_steps"] for c in cards), 1),
+            "approvals": sum(c["interventions"]["approvals"] for c in cards),
+            "manual_interventions": len(manual),
+            "interventions": sum(c["interventions"]["total"] for c in cards) + len(manual),
+            "failed_attempts": sum(len(c["failures"]["failed_attempts"]) for c in cards),
+            "corrections": sum(c["failures"]["corrections"] for c in cards),
+            "escalations": sum(c["failures"]["escalations"] for c in cards),
+            "interruptions": sum(c["failures"]["interruptions"] for c in cards),
+            "independent_evidence": b["independent_check"]["evidence"],
+            "recorded_hidden_score": b["independent_check"]["recorded_score"],
+        },
+        "manual_log": manual, "stage_a": a, "stage_b": b,
+        "note": "recorded_hidden_score is the verifier log's own count; pilot_success needs reverified evidence, "
+                "a completed stage A and verified lineage. Times come from event timestamps (1 s resolution).",
     }
-    return {"totals": totals, "manual_log": manual, "tasks": cards}

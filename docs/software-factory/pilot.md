@@ -1,10 +1,11 @@
 # First software factory pilot: gap analysis and bounded protocol (#16)
 
-Status: **prepared offline, not run.** The live pilot needs the integration (#58, or #54 on its own)
-merged or explicitly authorised, the Phase 0 / A09 live gates, and the owner's approval for one
-attended single-lease run from the canonical checkout. Nothing here starts an engine or runs inference.
+Status: **prepared offline, not run.** The live pilot needs the corrected integration baseline (#58)
+promoted, the Phase 0 / A09 live gates, a smaller supervised pilot with a budget gate (step 4 below), and the
+owner's approval for each attended single-lease run from the canonical checkout. Nothing here starts an
+engine or runs inference.
 
-This plan builds on what #54 already integrated and does not rebuild it: the Spec Kit adapter
+This plan builds on the factory and reviewed verification in the corrected #58 baseline and rebuilds none of it: the Spec Kit adapter
 (`factory map`), `task submit --draft`, the decomposition approval gate, the pinned reviewed verifier on a
 disposable copy, digest-bound delivery and apply, and the `python-cli` blueprint.
 
@@ -35,18 +36,39 @@ disposable copy, digest-bound delivery and apply, and the `python-cli` blueprint
 - **G2. `allowed_files` enforcement (Runtime).** Mapped tasks list their files, but the runner does not
   stop edits elsewhere. The scorecard reports the delivered changed files, and the reviewer compares
   them with `tasks.md`. Enforce it only if the pilot shows out-of-scope edits.
-- **G3. Held-out integrity on a single-user machine (known limitation, #11).** The Hermes terminal tool
-  runs with the user's filesystem permissions, and live runs happen in the canonical checkout, which
-  contains `benchmarks/factory-pilot/`. The protocol reduces this risk but does not remove it, which
-  matches the `benchmarks/multifile` policy.
-- **G4. Run scorecard (done in this change, factory-owned).** `python -m factory pilot-report` reads
-  `task.json` and `events.jsonl` (read-only) and reports the following. It is combined across the A and B tasks.
-  - verified completion: done, every visible verify done, and the reviewed verifier `all_passed`;
-  - the hidden score from the verifier's own log;
-  - wall time, time waiting for approval, and model-step time;
-  - approvals, extra runner starts and operator-logged manual interventions;
-  - failed attempts with reasons, corrections, escalations and interruptions;
-  - the changed files.
+- **G3. Held-out integrity on a single-user machine (known limitation, #11).** The pinned verifier is kept
+  outside the task tree (#58 moved it to the runtime's held-out folder). The Hermes terminal tool still runs
+  with the user's filesystem permissions, and live runs happen in the canonical checkout, which contains
+  `benchmarks/factory-pilot/`, including the reference and the checks. **This is not a blind benchmark.**
+  The checks are held out of the workspace and the prompts, not kept confidential. A transcript audit can
+  detect some accesses, but it is not confidentiality. Report results with that caveat.
+- **G4. Run scorecard (done in this change, factory-owned).**
+  `python -m factory pilot-report --stage-a A --stage-b B` only reads the task folders and the pinned verifier.
+  - **Pilot success** requires all three:
+    - Stage A completed with its visible acceptance;
+    - Stage B is a verified completion;
+    - Stage B's baseline holds byte-identical copies of the spec, plan and tasks that Stage A delivered, and
+      Stage B started after Stage A finished (source lineage).
+
+    A missing or failed Stage A, or an unrelated one, fails the run.
+  - **Evidence levels.** The report does not trust recorded booleans. It recomputes the pinned verifier's
+    SHA-256 and the candidate digest of the task workspace, and classifies the proof as one of:
+    - `reverified`, which is the only level that counts;
+    - `recorded` (the verifier could not be read);
+    - `stale` (a digest changed);
+    - `malformed`;
+    - `failed`;
+    - `absent`.
+
+    The hidden score is reported separately as `recorded_hidden_score`. It comes from the verifier's own log
+    and is not a reverification.
+  - **Time:**
+    - `end_to_end_wall_seconds` (first Stage A event to last Stage B event, including the gap);
+    - `summed_task_wall_seconds`;
+    - `between_tasks_seconds`;
+    - approval waiting and model-step time.
+  - **Other counts:** approvals, extra runner starts and operator-logged manual interventions; failed
+    attempts with reasons, corrections, escalations and interruptions; and the changed files.
 - **Hermes reuse (#15).** Native delegation, goals, Kanban and checkpoints exist in the installed Hermes.
   They stay off for this pilot until the profile and broker contract (#17) lands. Each step already runs one
   Hermes agent. No alternative coding worker is added: that needs a measured limitation first.
@@ -94,11 +116,14 @@ Run from the canonical checkout, attended, with one lease and no other engine. E
    If the draft is refused, that is a stage A failure: record it, fix by a new stage A task, and never by
    hand-editing the documents. Approve the decomposition gate after reviewing the mapped tasks.
 4. **Budget and abort.**
-   - Budget: at most 6 h wall time, 14 turns per step, 6 runner starts and 3 manual interventions (`pilot.json`).
+   - First run a **smaller supervised pilot**: Stage A only, plus Stage B stopped at the decomposition
+     gate. Its measured times and turn use set the budget gate.
+   - Do not authorise the full build budget (an upper bound of 6 h, 14 turns per step, 6 runner starts and
+     3 manual interventions in `pilot.json`) until the owner has reviewed that result.
    - Abort on a supervisor abort, a lease or cleanup failure, or any read of the held-out paths.
    - Stop the run, never retry it, when the hidden verifier fails. Record the score and the preserved candidate.
 5. **Evidence.**
-   - `python -B -m factory pilot-report <A task folder> <B task folder> --operator-log operator.json --out scorecard.json`.
+   - `python -B -m factory pilot-report --stage-a <A task folder> --stage-b <B task folder> --operator-log operator.json --out scorecard.json`.
    - Audit the Hermes transcript for any access to `factory-pilot`, `acceptance` or `checks.py`.
    - Manual quality rubric, scored 1–3 per item: module cohesion, test meaningfulness, error handling, README accuracy and code clarity.
    - Store the hash-recorded deliverables and the receipt under `experiments/`, then update #16.
@@ -116,3 +141,5 @@ Run from the canonical checkout, attended, with one lease and no other engine. E
 - Stage A acceptance only checks that the documents exist and are filled. Their real validation is the
   `submit --draft` mapping refusal plus human review at the decomposition gate.
 - `validate.py` uses deterministic steps only, so it validates the checker and the gate, not a model.
+- Python 3.12 evidence: `benchmarks/factory-pilot/stockroom/receipts/` holds the validation receipt. It
+  records the git head, interpreter version and the hashes of the checker, reference, mutants and requirements.
