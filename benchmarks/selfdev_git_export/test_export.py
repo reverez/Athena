@@ -103,12 +103,12 @@ class GitExportTests(unittest.TestCase):
                 self.export([name], new)
 
     def test_oversized_and_binary_committed_blobs(self):
-        for name, raw in (("large.txt", b"x"*262145), ("nul.txt", b"a\x00b"),
+        for name, raw in (("large.txt", b"x"*262145), ("embedded-nul.txt", b"a\x00b"),
                           ("invalid.txt", b"\xff")):
             self.put(name, raw)
-        self.run_git("add", "large.txt", "nul.txt", "invalid.txt")
+        self.run_git("add", "large.txt", "embedded-nul.txt", "invalid.txt")
         new = self.commit_now()
-        for name in ("large.txt", "nul.txt", "invalid.txt"):
+        for name in ("large.txt", "embedded-nul.txt", "invalid.txt"):
             with self.subTest(name=name), self.assertRaises(ExportError):
                 self.export([name], new)
 
