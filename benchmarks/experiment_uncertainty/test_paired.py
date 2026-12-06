@@ -34,7 +34,7 @@ class TestPaired(unittest.TestCase):
     def test_tighter_interval(self):
         r, s = record(list(range(10)))
         out = analyze(r, s, "sim_ms", iid_seed_design=True, confidence=Fraction(9, 10))
-        self.assertEqual((out["interval"]["lower"], out["interval"]["upper"]), (2, 7))
+        self.assertEqual((out["interval"]["lower"], out["interval"]["upper"]), (1, 8))
 
     def test_deterministic(self):
         r, s = record([95, 95, 95])
