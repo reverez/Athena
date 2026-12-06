@@ -20,7 +20,7 @@ os.environ["HERMESLAB_STATE"] = str(Path(TMP) / "state")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from hermeslab import activity, daemon, hermes, ownership, paths, session  # noqa: E402
+from hermeslab import activity, daemon, hermes, lease, ownership, paths, session  # noqa: E402
 
 assert str(paths.STATE).startswith(TMP), "tests must use temporary state"
 paths.ensure_state()
@@ -409,7 +409,8 @@ FAKE_HERMES = ("import sqlite3, sys, time; p = sys.argv[1]; con = sqlite3.connec
 
 
 def fake_env(profile, sess, workspace, max_turns, toolsets=("terminal",), interactive=False):
-    profile.mkdir(parents=True, exist_ok=True)
+    with patch.object(hermes, "hermes_python", return_value=Path(TMP) / "venv" / "Scripts" / "python.exe"):
+        real_env(profile, sess, workspace, max_turns, toolsets, interactive)
     fake_env.interactive = interactive
     return [sys.executable, "-c", FAKE_HERMES, str(profile), fake_env.n], dict(os.environ)
 
@@ -455,7 +456,9 @@ except RuntimeError as e:  # managed Hermes Python missing on this machine
 clear_clients()
 publish_ready()
 events = []
-c = activity.Client(SESSION_STATE, "interactive", probe=lambda: True, reattach=lambda s: s.get("model_id") == "stub-model",
+lease.acquire("session:qwen-flash-next", port=SESSION_STATE["port"])
+c = activity.Client(SESSION_STATE, "interactive", child=ME, probe=lambda: True,
+                    reattach=lambda s: s.get("model_id") == "stub-model",
                     on_lost=lambda s: events.append(("lost", s.get("reason"))),
                     on_attach=lambda s: events.append(("attach", s.get("receipt_dir")))).start()
 paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped", "reason": "idle for 3.0 min"})
@@ -484,7 +487,7 @@ check("a stopped client no longer watches for sessions", not c._thread.is_alive(
 
 events = []
 publish_ready()
-c = activity.Client(SESSION_STATE, "interactive", reattach=lambda s: False,
+c = activity.Client(SESSION_STATE, "interactive", child=ME, reattach=lambda s: False,
                     on_attach=lambda s: events.append("attach")).start()
 paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped", "reason": "idle"})
 time.sleep(0.3)
@@ -499,7 +502,7 @@ def failing_check(s):
 
 
 publish_ready()
-c = activity.Client(SESSION_STATE, "interactive", reattach=failing_check).start()
+c = activity.Client(SESSION_STATE, "interactive", child=ME, reattach=failing_check).start()
 paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped", "reason": "idle"})
 time.sleep(0.3)
 paths.write_json(paths.SESSION, S2)
@@ -532,6 +535,29 @@ threading.Timer(1.8, lambda: paths.write_json(paths.SESSION, {**S3, "status": "s
 rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=out.append)
 check("the exit notice reports the latest stop, not the first",
       len(out) == 4 and "stop requested" in out[-1] and "idle for" not in out[-1], out)
+
+# Change the profile while detached, then publish a compatible replacement from the loss hook.
+out = []
+publish_ready()
+
+
+def drift_on_loss(message):
+    out.append(message)
+    if message.startswith("\n[hermeslab] Local inference") and "idle for" in message:
+        config = profile / "config.yaml"
+        cfg = json.loads(config.read_text(encoding="utf-8"))
+        cfg["providers"]["athena-local"]["base_url"] = "http://127.0.0.1:1/v1"
+        config.write_text(json.dumps(cfg), encoding="utf-8")
+        paths.write_json(paths.SESSION, S3)
+
+
+threading.Timer(0.6, lambda: paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped",
+                                                               "reason": "idle for 3.0 min"})).start()
+rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=drift_on_loss)
+check("drift during loss blocks registration and gives managed relaunch guidance",
+      rc == 0 and not any("ready again" in message for message in out)
+      and any("WARNING" in message and "hermeslab agent --continue" in message for message in out), out)
+lease.release(ME)
 hermes.profile_env = real_env
 clear_clients()
 
@@ -600,9 +626,14 @@ try:
 finally:
     hermes.hermes_python = real_python
 
-text = session.recovery_text({"status": "stopped", "reason": "idle", "model": "qwen-flash-next", "context": 65536})
-check("recovery steps warn against adding a backup provider",
-      "stays on this machine" in text and "hermes fallback add" in text, text)
+text = session.recovery_text({**SESSION_STATE, "port": 18080},
+                             observed={"status": "ready", "model": "another-model", "port": 18081},
+                             workspace=Path(TMP) / "original work")
+check("managed recovery preserves the original model, context, endpoint and workspace",
+      "hermeslab start --model qwen-flash-next --context 65536 --port 18080" in text
+      and "http://127.0.0.1:18080/v1" in text and "another-model" not in text and "18081" not in text
+      and f'hermeslab agent --continue --workspace "{Path(TMP) / "original work"}"' in text
+      and "egress is outside" in text and "nothing was sent" not in text, text)
 
 srv.shutdown()
 print("\nALL PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")
