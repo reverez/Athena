@@ -84,5 +84,8 @@ jobs:
       - name: Offline experiment integrity and recovery
         run: python -B scripts/Test-ExperimentEngine.py
 
+      - name: Offline experiment pilot (ODE integrator cost, #24)
+        run: python -B scripts/Test-ExperimentPilot.py
+
       - name: Documentation links (advisory)
         run: python -B scripts/Check-DocLinks.py --warn-only
