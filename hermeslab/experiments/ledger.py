@@ -2,8 +2,9 @@
 
 Every record carries ``seq``, ``prev`` (the previous record's hash) and ``hash`` (sha256 of the canonical record
 without ``hash``). The chain detects changes or missing records within the retained sequence.
-Lines are flushed and fsynced as they are written. On reopen, a torn final line (the process died mid-write) is
-moved to a sidecar file and reported; any other damage refuses to open.
+Lines are flushed and fsynced as they are written. On reopen, the bytes after the last newline are classified:
+a complete record (one JSON object that extends the hash chain) whose newline was lost is kept and the newline is
+restored; anything else is a torn write, moved to a sidecar file and reported. Any other damage refuses to open.
 
 Reproducibility: ``decision_digest`` hashes the records with volatile fields removed (wall-clock times, measured
 durations, chain hashes), so two runs of the same spec with deterministic stubs produce the same digest.
@@ -49,8 +50,23 @@ def verify_records(records):
     return problems
 
 
+def _complete_record(records, tail):
+    """The tail as a record if it is one JSON object that extends the intact chain, else None."""
+    try:
+        rec = json.loads(tail.decode("utf-8"))
+    except ValueError:
+        return None
+    if not isinstance(rec, dict) or verify_records([*records, rec]):
+        return None
+    return rec
+
+
 def _read(path):
-    """(records, torn_tail_bytes). Raises LedgerCorrupt on an unparseable line that is not the last one."""
+    """(records, torn_tail_bytes). Raises LedgerCorrupt on an unparseable line that is not the last one.
+
+    A final line without its newline counts as a record when it is complete and extends the hash chain (the
+    process died between writing the record and its newline, or the newline was lost); otherwise it is torn.
+    """
     data = Path(path).read_bytes() if Path(path).exists() else b""
     records, torn = [], b""
     lines = data.split(b"\n")
@@ -61,7 +77,11 @@ def _read(path):
         except ValueError:
             raise LedgerCorrupt(f"{path}: line {n} is not valid JSON") from None
     if tail:
-        torn = tail
+        rec = _complete_record(records, tail)
+        if rec is None:
+            torn = tail
+        else:
+            records.append(rec)
     return records, torn
 
 
@@ -94,6 +114,7 @@ class Ledger:
         self.tsv_path = self.run_dir / "results.tsv"
         self.records = []
         self.torn_tail = None
+        self.completed_tail = None
         self._writable = False
 
     @classmethod
@@ -131,6 +152,14 @@ class Ledger:
                     f.flush()
                     os.fsync(f.fileno())
                 led.torn_tail = {"bytes": len(torn), "saved_to": Path(side.name).name}
+            elif records and not led.path.read_bytes().endswith(b"\n"):
+                # The final record is complete and chained; only its newline is missing. Restore it so the next
+                # append starts on a new line, and keep the record (nothing goes to a sidecar).
+                with open(led.path, "ab") as f:
+                    f.write(b"\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+                led.completed_tail = {"record": len(records) - 1}
             led.records = records
             led._writable = True
             try:

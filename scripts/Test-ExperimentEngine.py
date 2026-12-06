@@ -272,6 +272,80 @@ check("ledger with resume verifies", ledger.verify(s4["ledger"]) == [])
 check("only candidates after the lost keep build on baseline", s4["best"] == "c0008"
       and next(r for r in recs4 if r.get("candidate") == "c0008" and r["kind"] == "candidate")["parent"] == "baseline")
 
+print("== ledger tail classification (#61)")
+
+
+def interrupted_run():
+    r, base = workspace()
+    try:
+        run(r, base / "run", MAIN_SCRIPT, interrupt_at=4)
+    except sp.Interrupted:
+        pass
+    return r, base / "run"
+
+
+def sidecars(run_dir):
+    return sorted(p.name for p in run_dir.glob("ledger.torn-*"))
+
+
+r_ut, run_ut = interrupted_run()
+led_path = run_ut / "ledger.jsonl"
+raw = led_path.read_bytes()
+n_before = len(raw.splitlines())
+led_path.write_bytes(raw[:-1])  # complete, chained final record whose newline never reached the disk
+check("verify accepts a complete unterminated final record", ledger.verify(led_path) == [], ledger.verify(led_path))
+with ledger.Ledger.open(run_ut) as led_ut:
+    kept = (len(led_ut.records), led_ut.torn_tail, led_ut.completed_tail)
+check("complete unterminated record kept, nothing torn", kept[0] == n_before and kept[1] is None
+      and kept[2] == {"record": n_before - 1}, kept)
+check("file completed with its newline, no sidecar", led_path.read_bytes() == raw and sidecars(run_ut) == [])
+s_ut, _ = run(r_ut, run_ut, MAIN_SCRIPT)
+res_ut = next(r for r in statuses(s_ut)[1] if r["kind"] == "resume")
+check("resume after a completed tail: no torn_tail, same decisions",
+      res_ut["torn_tail"] is None and s_ut["decision_digest"] == s1["decision_digest"]
+      and ledger.verify(led_path) == [])
+
+r_tp, run_tp = interrupted_run()
+led_path = run_tp / "ledger.jsonl"
+raw = led_path.read_bytes()
+led_path.write_bytes(raw + raw.splitlines()[-1][: len(raw.splitlines()[-1]) // 2])  # torn partial record
+with ledger.Ledger.open(run_tp) as led_tp:
+    torn = led_tp.torn_tail
+check("torn partial record: sidecar, truncated, reported",
+      torn and len(sidecars(run_tp)) == 1 and led_path.read_bytes() == raw and led_tp.completed_tail is None)
+
+r_cb, run_cb = interrupted_run()
+led_path = run_cb / "ledger.jsonl"
+raw = led_path.read_bytes()
+lines_cb = raw.splitlines()
+replayed = lines_cb[-2]  # valid JSON object with a valid self-hash, but it does not extend the chain
+led_path.write_bytes(raw + replayed)
+check("chain-breaking tail is reported as torn by verify", any("torn" in p for p in ledger.verify(led_path)))
+with ledger.Ledger.open(run_cb) as led_cb:
+    torn = led_cb.torn_tail
+check("chain-breaking complete tail: sidecar, truncated, reported (never kept)",
+      torn and torn["bytes"] == len(replayed) and len(sidecars(run_cb)) == 1 and led_path.read_bytes() == raw)
+non_obj = TMP / "nonobj-run"
+shutil.copytree(run_cb, non_obj)
+for side in non_obj.glob("ledger.torn-*"):
+    side.unlink()
+(non_obj / "ledger.jsonl").write_bytes(raw + b"[1, 2]")
+with ledger.Ledger.open(non_obj) as led_no:
+    check("a JSON tail that is not an object is torn", led_no.torn_tail is not None and led_no.completed_tail is None)
+
+r_mid, run_mid = interrupted_run()
+led_path = run_mid / "ledger.jsonl"
+lines_mid = led_path.read_bytes().split(b"\n")
+lines_mid.insert(2, b"{not json")
+led_path.write_bytes(b"\n".join(lines_mid))
+try:
+    with ledger.Ledger.open(run_mid):
+        pass
+    check("unparseable non-final line raises LedgerCorrupt", False)
+except ledger.LedgerCorrupt:
+    check("unparseable non-final line raises LedgerCorrupt", True)
+check("verify reports the corrupt middle line", any("line 3" in p for p in ledger.verify(led_path)))
+
 r5 = specmod.resolve({**r1["spec"], "hypothesis": "a different hypothesis"}, r1["spec_dir"])
 try:
     run(r5, base1 / "run", MAIN_SCRIPT)
