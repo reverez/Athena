@@ -6,6 +6,7 @@
 - [Architecture proposal](architecture-proposal.md): logical tiers, residency, routing, verification and decision gates.
 - [Experiment plan](experiment-plan.md): comparison suites, telemetry, admission, sequencing and stop criteria.
 - [Evidence corrections](reconciliation.md): local baseline reconciliation and limitations.
+- [GPT-OSS-20B compatibility](gpt-oss-20b-compatibility.md): read-only WP-13 check (2026-12-06). The installed llama.cpp supports the model; no installed launch path does yet.
 
 The existing [architecture](../architecture.md), [roadmap](../roadmap.md), [charter](../charter.md), [manifest](../../manifest.json) and [evidence index](../evidence.md) remain authoritative for implemented behavior. No existing model is demoted or installed by this proposal. Gemma E4B and Qwen Flash-Next remain controls.
 

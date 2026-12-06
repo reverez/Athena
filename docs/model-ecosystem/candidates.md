@@ -39,6 +39,9 @@ Official: https://huggingface.co/google/gemma-4-26B-A4B-it (exists). Qwen publis
 ### LFM2.5-8B-A1B
 Official: https://huggingface.co/LiquidAI/LFM2.5-8B-A1B . Corrected from rounded handoff: 8.3B total / 1.5B active, 24 hybrid layers. Publisher lists GGUF/ONNX and recommends tools/structured outputs; cautions against heavy programming without retrieval. Optional DSpark drafter is a research lead, not installed or needed for initial baseline. Check license, actual quant size, native backend, context memory, actual throughput. Active count alone is not speed.
 
+### GPT-OSS-20B (2026-12-06)
+Read-only WP-13 check: [gpt-oss-20b-compatibility.md](gpt-oss-20b-compatibility.md). The model is supported by the bundled llama.cpp; no installed Hermes-Lab launch path supports it. Pinned candidate: `ggml-org/gpt-oss-20b-GGUF` @ `41e8a94d…`, `gpt-oss-20b-MXFP4.gguf`, 12,109,566,624 B. Not downloaded.
+
 ## Secondary source leads (not rechecked this pass)
 https://huggingface.co/Qwen/Qwen3.5-9B ; https://huggingface.co/Qwen/Qwen3.5-4B ; https://huggingface.co/Qwen/Qwen3.8-27B ; https://huggingface.co/LiquidAI/LFM2.5-2.6B ; https://huggingface.co/google/gemma-4-12B-it ; https://huggingface.co/openai/gpt-oss-20b . Existing [research atlas](../research.md) also lists Swift, Inkling, Ornith and other candidates. Do not download indiscriminately.
 
