@@ -6,6 +6,14 @@ Lines are flushed and fsynced as they are written. On reopen, the bytes after th
 a complete record (one JSON object that extends the hash chain) whose newline was lost is kept and the newline is
 restored; anything else is a torn write, moved to a sidecar file and reported. Any other damage refuses to open.
 
+Committed head (#66): the hash chain alone accepts any intact prefix, so deleting whole records from the end would
+go unnoticed and resume would hand back their evaluation reservations. After each record is fsynced, the writer
+atomically replaces ``ledger.head`` with ``{schema, seq, hash}`` of that record. On open the ledger must still hold
+that record with that hash; it may be at most one record ahead (the writer died between the record's fsync and the
+checkpoint), in which case the head is advanced. Anything else fails closed. This detects truncation and
+substitution of committed records; a same-user process that rewrites both files consistently is not prevented
+without an external trust boundary (#11).
+
 Reproducibility: ``decision_digest`` hashes the records with volatile fields removed (wall-clock times, measured
 durations, chain hashes), so two runs of the same spec with deterministic stubs produce the same digest.
 """
@@ -18,6 +26,8 @@ from pathlib import Path
 from . import hashing
 
 GENESIS = "0" * 64
+HEAD_SCHEMA = "hermeslab.ledger-head/1"
+HEAD_NAME = "ledger.head"
 VOLATILE = ("utc", "timing", "hash", "prev")
 TSV_COLUMNS = ("seq", "kind", "candidate", "parent", "status", "reason", "stat", "improvement_pct", "description")
 
@@ -85,12 +95,63 @@ def _read(path):
     return records, torn
 
 
+def _parse_head(data):
+    """(seq, hash) from checkpoint bytes; raises ValueError on anything malformed."""
+    head = json.loads(data.decode("utf-8"))
+    if not (isinstance(head, dict) and set(head) == {"schema", "seq", "hash"} and head["schema"] == HEAD_SCHEMA
+            and type(head["seq"]) is int and head["seq"] >= 0 and isinstance(head["hash"], str)
+            and len(head["hash"]) == 64 and all(c in "0123456789abcdef" for c in head["hash"])):
+        raise ValueError("malformed ledger head checkpoint")
+    return head["seq"], head["hash"]
+
+
+def head_problems(records, head_path):
+    """([problems], ahead_by). Compares the committed head checkpoint with the retained records.
+
+    No checkpoint is acceptable only for an empty ledger. The ledger may be at most one record ahead of the
+    checkpoint (a crash between the record fsync and the checkpoint write); every other mismatch is a problem.
+    """
+    head_path = Path(head_path)
+    if not head_path.exists():
+        return ([] if not records else [f"{head_path.name} missing for a non-empty ledger: committed records "
+                                        "cannot be proven intact"]), 0
+    try:
+        seq, digest = _parse_head(head_path.read_bytes())
+    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        return [f"{head_path.name}: {exc}"], 0
+    if seq >= len(records):
+        return [f"committed record {seq} missing: ledger holds {len(records)} record(s); a committed suffix was "
+                "removed"], 0
+    if records[seq].get("hash") != digest:
+        return [f"record {seq} does not match the committed head hash"], 0
+    ahead = len(records) - 1 - seq
+    if ahead > 1:
+        return [f"ledger is {ahead} records ahead of its committed head; at most one uncheckpointed record is "
+                "possible after a crash"], ahead
+    return [], ahead
+
+
+def write_head(run_dir, rec):
+    """Atomically replace the committed head checkpoint with ``rec`` (fsync before rename)."""
+    run_dir = Path(run_dir)
+    tmp = run_dir / (HEAD_NAME + ".tmp")
+    with open(tmp, "wb") as f:
+        f.write(json.dumps({"schema": HEAD_SCHEMA, "seq": rec["seq"], "hash": rec["hash"]}, sort_keys=True)
+                .encode("utf-8"))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, run_dir / HEAD_NAME)
+
+
 def verify(path):
     try:
         records, torn = _read(path)
     except LedgerCorrupt as e:
         return [str(e)]
     problems = verify_records(records) if records else [f"{path}: no complete records"]
+    head_path = Path(path).with_name(HEAD_NAME)
+    if head_path.exists():  # ledgers written before #66 have no checkpoint; they stay verifiable by chain only
+        problems += head_problems(records, head_path)[0]
     if torn:
         problems.append(f"torn final line ({len(torn)} bytes) after record {len(records) - 1}")
     return problems
@@ -115,6 +176,7 @@ class Ledger:
         self.records = []
         self.torn_tail = None
         self.completed_tail = None
+        self.head_advanced = None
         self._writable = False
 
     @classmethod
@@ -160,6 +222,15 @@ class Ledger:
                     f.flush()
                     os.fsync(f.fileno())
                 led.completed_tail = {"record": len(records) - 1}
+            # A leftover temporary checkpoint means the writer died before the rename: the previous head stands.
+            (led.run_dir / (HEAD_NAME + ".tmp")).unlink(missing_ok=True)
+            head_errors, ahead = head_problems(records, led.run_dir / HEAD_NAME)
+            if head_errors:
+                raise LedgerCorrupt(f"{led.path}: " + "; ".join(head_errors) + " (refusing to resume: committed "
+                                    "evaluation reservations are never refunded)")
+            if ahead:
+                write_head(led.run_dir, records[-1])
+                led.head_advanced = {"from": records[-2]["seq"], "to": records[-1]["seq"]}
             led.records = records
             led._writable = True
             try:
@@ -179,6 +250,7 @@ class Ledger:
             f.flush()
             os.fsync(f.fileno())
         self.records.append(rec)
+        write_head(self.run_dir, rec)  # after the record is durable: a crash in between leaves it one ahead
         return rec
 
     def of_kind(self, *kinds):

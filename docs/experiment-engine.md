@@ -31,6 +31,18 @@ Engine 1.1.0 adds these accounting records and changes the decision digest and r
 Earlier ledgers remain readable through the CLI hash-chain verifier but cannot be resumed with
 the new driver. Preserve those historical runs and start a new run directory.
 
+## Committed head checkpoint
+
+After each record is fsynced, the writer atomically replaces `ledger.head` with that record's
+sequence number and hash. It does this under the writer lock: first a temporary file, then fsync,
+then rename. On open, after any torn-tail repair, the ledger must still contain the
+checkpointed record with the same hash. It may be at most one record ahead, which happens when the
+writer died between the record and its checkpoint; the head is then advanced. Missing committed
+records, a hash mismatch, a ledger further ahead, or a missing or malformed checkpoint for a non-empty
+ledger all refuse to resume. A deleted suffix therefore never refunds evaluation reservations.
+Preserve `ledger.head` with the ledger. Ledgers written before the checkpoint existed can still be
+verified through the CLI, but cannot be resumed.
+
 ## Limits
 
 The driver checks the wall deadline before proposing and between evaluations, and passes the
@@ -44,3 +56,7 @@ tree is hash-checked before and after execution. The command comes from the trus
 process uses the current user's filesystem permissions, with proxy settings as advisory network
 controls. Use trusted, reviewed candidate code and evaluator commands. Model-generated
 candidates and live optimization require filesystem isolation and broker-owned budgets.
+
+The head checkpoint detects truncation or substitution of committed records. It does not stop a
+process running as the same user from rewriting both the ledger and `ledger.head` consistently.
+That needs an external trust boundary (#11).

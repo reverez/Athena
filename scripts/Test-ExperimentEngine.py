@@ -346,6 +346,166 @@ except ledger.LedgerCorrupt:
     check("unparseable non-final line raises LedgerCorrupt", True)
 check("verify reports the corrupt middle line", any("line 3" in p for p in ledger.verify(led_path)))
 
+print("== committed head checkpoint (#66)")
+
+
+def refuses(run_dir, needle=""):
+    try:
+        with ledger.Ledger.open(run_dir):
+            return False
+    except ledger.LedgerCorrupt as exc:
+        return needle in str(exc)
+
+
+def head_of(run_dir):
+    return json.loads((run_dir / ledger.HEAD_NAME).read_text(encoding="utf-8"))
+
+
+def lines_of(run_dir):
+    return (run_dir / "ledger.jsonl").read_bytes().splitlines(keepends=True)
+
+
+def died_mid_evaluation():
+    r, base = workspace()
+    n = {"calls": 0}
+
+    def dies(*a, **k):
+        n["calls"] += 1
+        if n["calls"] == 3 + 3 + 3 + 1 + 1:
+            raise sp.Interrupted("simulated kill during an evaluation")
+        return inproc_executor(*a, **k)
+    try:
+        run(r, base / "run", MAIN_SCRIPT, executor=dies)
+    except sp.Interrupted:
+        pass
+    return r, base / "run"
+
+
+r_h, run_h = interrupted_run()
+check("every committed record advances the head checkpoint",
+      head_of(run_h) == {"schema": ledger.HEAD_SCHEMA, "seq": len(lines_of(run_h)) - 1,
+                         "hash": json.loads(lines_of(run_h)[-1])["hash"]})
+
+r_es, run_es = died_mid_evaluation()
+full = lines_of(run_es)
+check("setup: killed run ends with a committed evaluation-start", json.loads(full[-1])["kind"] == "evaluation-start")
+(run_es / "ledger.jsonl").write_bytes(b"".join(full[:-1]))
+check("removed evaluation-start suffix: open refuses", refuses(run_es, "committed record"))
+try:
+    run(r_es, run_es, MAIN_SCRIPT)
+    check("removed evaluation-start suffix: resume fails closed (no budget refund)", False)
+except ledger.LedgerCorrupt:
+    check("removed evaluation-start suffix: resume fails closed (no budget refund)", True)
+check("refusal leaves the evidence untouched", lines_of(run_es) == full[:-1] and not sidecars(run_es))
+check("verify reports the missing committed suffix", any("committed record" in p
+                                                         for p in ledger.verify(run_es / "ledger.jsonl")))
+starts = [i for i, ln in enumerate(full) if json.loads(ln)["kind"] == "evaluation-start"]
+(run_es / "ledger.jsonl").write_bytes(b"".join(full[:starts[-3]]))
+check("removed several committed records including evaluation-starts: refused", refuses(run_es, "committed record"))
+
+r_fin, base_fin = workspace()
+s_fin, _ = run(r_fin, base_fin / "run", MAIN_SCRIPT)
+run_fin = base_fin / "run"
+fin = lines_of(run_fin)
+(run_fin / "ledger.jsonl").write_bytes(b"".join(fin[:-1]))
+check("deleted final decision: refused", refuses(run_fin, "committed record"))
+(run_fin / "ledger.jsonl").write_bytes(b"".join(fin[:-3]))
+check("deleted final, reproduction and stop: refused", refuses(run_fin, "committed record"))
+(run_fin / "ledger.jsonl").write_bytes(b"".join(fin))
+again_fin = loop.run(r_fin, run_fin, sp.Scripted([]), executor=inproc_executor)
+check("restored ledger is accepted again unchanged", again_fin["decision_digest"] == s_fin["decision_digest"])
+
+# Interrupted transitions -------------------------------------------------------------------------------------
+r_ck, base_ck = workspace()
+real_write_head = ledger.write_head
+ck = {"n": 0}
+
+
+def head_dies(run_dir, rec):
+    ck["n"] += 1
+    if ck["n"] == 15:
+        raise sp.Interrupted("simulated kill after the record fsync, before the checkpoint")
+    return real_write_head(run_dir, rec)
+
+
+ledger.write_head = head_dies
+try:
+    run(r_ck, base_ck / "run", MAIN_SCRIPT)
+    check("kill between record and checkpoint propagates", False)
+except sp.Interrupted:
+    pass
+finally:
+    ledger.write_head = real_write_head
+run_ck = base_ck / "run"
+behind = lines_of(run_ck)
+check("setup: ledger one record ahead of its checkpoint", head_of(run_ck)["seq"] == len(behind) - 2)
+with ledger.Ledger.open(run_ck) as led_ck:
+    adv = (led_ck.head_advanced, len(led_ck.records))
+check("one uncheckpointed record is kept and the head advanced", adv[0] == {"from": len(behind) - 2,
+                                                                            "to": len(behind) - 1}
+      and adv[1] == len(behind) and head_of(run_ck)["seq"] == len(behind) - 1, adv)
+s_ck, _ = run(r_ck, run_ck, MAIN_SCRIPT)
+check("resume after a checkpoint crash completes with a clean chain and head",
+      s_ck["decision"] == "promote" and ledger.verify(run_ck / "ledger.jsonl") == [])
+
+r_tmp, run_tmp = interrupted_run()
+(run_tmp / (ledger.HEAD_NAME + ".tmp")).write_bytes(b'{"schema": "hermeslab.ledger-he')
+with ledger.Ledger.open(run_tmp) as led_tmp:
+    ok_tmp = led_tmp.head_advanced is None
+check("crash during the checkpoint write (temporary file left): previous head stands, tmp removed",
+      ok_tmp and not (run_tmp / (ledger.HEAD_NAME + ".tmp")).exists())
+
+r_two, run_two = interrupted_run()
+two = lines_of(run_two)
+ledger.write_head(run_two, json.loads(two[-3]))
+check("ledger two records ahead of its checkpoint: refused", refuses(run_two, "ahead"))
+
+# Malformed metadata -------------------------------------------------------------------------------------------
+r_md, run_md = interrupted_run()
+good_head = (run_md / ledger.HEAD_NAME).read_bytes()
+last = json.loads(lines_of(run_md)[-1])
+bad_heads = {
+    "not JSON": b"{oops",
+    "not an object": b"[1, 2]",
+    "missing key": json.dumps({"schema": ledger.HEAD_SCHEMA, "seq": last["seq"]}).encode(),
+    "extra key": json.dumps({"schema": ledger.HEAD_SCHEMA, "seq": last["seq"], "hash": last["hash"], "x": 1}).encode(),
+    "wrong schema": json.dumps({"schema": "other/1", "seq": last["seq"], "hash": last["hash"]}).encode(),
+    "negative seq": json.dumps({"schema": ledger.HEAD_SCHEMA, "seq": -1, "hash": last["hash"]}).encode(),
+    "boolean seq": json.dumps({"schema": ledger.HEAD_SCHEMA, "seq": True, "hash": last["hash"]}).encode(),
+    "short hash": json.dumps({"schema": ledger.HEAD_SCHEMA, "seq": last["seq"], "hash": "abc"}).encode(),
+    "substituted record (hash mismatch)": json.dumps({"schema": ledger.HEAD_SCHEMA, "seq": last["seq"],
+                                                      "hash": "0" * 64}).encode(),
+}
+for name, data in bad_heads.items():
+    (run_md / ledger.HEAD_NAME).write_bytes(data)
+    check(f"malformed head ({name}): refused", refuses(run_md))
+(run_md / ledger.HEAD_NAME).unlink()
+check("missing head for a non-empty ledger: refused", refuses(run_md, "missing"))
+check("legacy ledger without a head stays verifiable by chain", ledger.verify(run_md / "ledger.jsonl") == [])
+(run_md / ledger.HEAD_NAME).write_bytes(good_head)
+with ledger.Ledger.open(run_md):
+    pass
+check("restored head accepted", True)
+
+# #65 tail recovery with the checkpoint ------------------------------------------------------------------------
+r_ut2, run_ut2 = interrupted_run()
+lines_ut2 = lines_of(run_ut2)
+raw_ut2 = b"".join(lines_ut2)
+(run_ut2 / "ledger.jsonl").write_bytes(raw_ut2[:-1])
+ledger.write_head(run_ut2, json.loads(lines_ut2[-2]))  # newline and checkpoint both lost in the crash
+with ledger.Ledger.open(run_ut2) as led_ut2:
+    st_ut2 = (led_ut2.completed_tail, led_ut2.head_advanced, led_ut2.torn_tail)
+check("#65 complete unterminated record with the head one behind: kept, newline restored, head advanced",
+      st_ut2[0] == {"record": len(lines_ut2) - 1} and st_ut2[1] is not None and st_ut2[2] is None
+      and (run_ut2 / "ledger.jsonl").read_bytes() == raw_ut2 and not sidecars(run_ut2))
+r_tp2, run_tp2 = interrupted_run()
+raw_tp2 = (run_tp2 / "ledger.jsonl").read_bytes()
+(run_tp2 / "ledger.jsonl").write_bytes(raw_tp2 + b'{"seq": 99, "kind": "cand')
+with ledger.Ledger.open(run_tp2) as led_tp2:
+    st_tp2 = (led_tp2.torn_tail, led_tp2.head_advanced)
+check("#65 torn partial record with the head at the last committed record: truncated, head unchanged",
+      st_tp2[0] is not None and st_tp2[1] is None and (run_tp2 / "ledger.jsonl").read_bytes() == raw_tp2)
+
 r5 = specmod.resolve({**r1["spec"], "hypothesis": "a different hypothesis"}, r1["spec_dir"])
 try:
     run(r5, base1 / "run", MAIN_SCRIPT)
