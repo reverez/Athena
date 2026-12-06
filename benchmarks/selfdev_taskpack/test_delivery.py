@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from hermeslab import context
-from delivery import review_delivery
+from hermeslab import context, tasks
+from delivery import review_delivery, runtime_digest_for_inventory
 from taskpack import PackError, pack_digest, sha
 from test_taskpack import fixture, private_ref
 from test_draft import mapped
@@ -30,8 +30,7 @@ def example():
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(raw)
         patch, changes = context.diff(root / "base", root / "candidate")
-    # Synthetic runtime pin; the actual digest is supplied by trusted adapter.
-    runtime_pin = sha(b"synthetic runtime candidate")
+        runtime_pin = tasks.candidate_digest(root / "candidate")
     verdict = {"all_passed": True, "returncode": 0,
                "sha256": options["private_reference"]["evaluator_sha256"],
                "candidate_sha256": runtime_pin}
@@ -84,6 +83,34 @@ class DeliveryTests(unittest.TestCase):
                     "runtime_candidate_sha256"):
             with self.assertRaises(PackError):
                 review_delivery(p, b, c, **(kw | {key: "a"*64}))
+
+    def test_coherent_wrong_runtime_and_verifier_pin(self):
+        p, b, c, kw = example()
+        wrong = sha(b"another candidate")
+        kw["runtime_candidate_sha256"] = wrong
+        verdict = json.loads(kw["artifacts"]["independent-result.json"])
+        verdict["candidate_sha256"] = wrong
+        raw = json.dumps(verdict).encode()
+        kw["artifacts"]["independent-result.json"] = raw
+        kw["artifact_pins"]["independent-result.json"] = sha(raw)
+        with self.assertRaisesRegex(PackError, "runtime candidate digest"):
+            review_delivery(p, b, c, **kw)
+
+    def test_native_component_order_matches_actual_runtime(self):
+        # POSIX lexical string sort differs from component sort for
+        # alpha.md vs alpha/nested.md; case differs on Windows as well.
+        values = {"alpha.md": b"one\n", "alpha/nested.md": b"two\n",
+                  "Zulu.md": b"three\n", "Beta/Example.py": b"four\n",
+                  "beta-other.md": b"five\n"}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, raw in values.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+            self.assertEqual(runtime_digest_for_inventory(values), tasks.candidate_digest(root))
+            values["alpha.md"] = b"changed\n"
+            self.assertNotEqual(runtime_digest_for_inventory(values), tasks.candidate_digest(root))
 
     def test_failed_or_wrong_verifier(self):
         for change in ({"all_passed": False}, {"returncode": True},
