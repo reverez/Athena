@@ -33,8 +33,9 @@ check("same pid, different name is not ours", ownership.still_ours({**record, "n
 child.kill()
 child.wait()
 check("exited child is not ours", ownership.still_ours(record) is None)
-check("protected system process with a stale record is not ours",
-      ownership.still_ours({"pid": 4, "create_time": 0.0, "name": "python3.exe"}) is None)
+# A live process that is not ours (this test's own pid with another name and create time): never a system process.
+check("a live foreign process with a stale record is not ours",
+      ownership.still_ours({"pid": os.getpid(), "create_time": 0.0, "name": "python3.exe"}) is None)
 check("nonexistent pid is not ours",
       ownership.still_ours({"pid": 2**31 - 2, "create_time": 0.0, "name": "x.exe"}) is None)
 # Deterministic races: disappearing verified processes are not refusals, but access denial is.
