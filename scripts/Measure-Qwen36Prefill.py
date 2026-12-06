@@ -22,7 +22,7 @@ Safety (scripts/supervised_run.py, PR #1 review):
   blocks every later lease.acquire() until scripts/Clear-InferenceRecovery.py clears it after inspection.
 
 Status/exit: completed 0, refused 2, failed/partial 3, aborted 4.
-Receipt: experiments/qwen36-prefill-<stamp>/prefill.json.
+Receipt: experiments/qwen36-prefill-<stamp>[-<n>]/prefill.json (-n only when the name is taken).
 """
 import argparse
 import dataclasses
@@ -171,8 +171,11 @@ def main(argv=None):
     ap.add_argument("--full-hash", action="store_true")
     a = ap.parse_args(argv)
 
-    out = ROOT / "experiments" / f"qwen36-prefill-{stamp()}"
-    out.mkdir(parents=True)
+    try:  # unique per run, also for two runs in the same second; refuse cleanly before any lease or engine exists
+        out = sr.new_run_dir(ROOT / "experiments", "qwen36-prefill", stamp)
+    except sr.ReceiptDirError as e:
+        print(f"refused: no receipt directory: {e}", file=sys.stderr)
+        return sr.EXIT_REFUSED
     rec = {"model": canary.MODEL, "engine": "inferssd", "context": a.context, "created": utc(), "arms": [],
            "argv": sys.argv[1:] if argv is None else list(argv), "order": a.order,
            "method": {"output_tokens": 16, "thinking": False, "cache_prompt": False, "reserve_gib": RESERVE_GIB,
