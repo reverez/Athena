@@ -74,6 +74,13 @@ Step: `{id, title, kind: inspect|agent|generate|decompose|verify|review|deliver,
 instructions, model: null|qwen-flash-next|gemma-e4b|deterministic, route_reason, status:
 pending|running|done|failed|skipped, attempts, max_attempts, started, finished, result}`
 
+Optional reviewed verification: task field `independent_check: {sha256}` pins
+`state/tasks/<id>/verifier/checks.py`. The corresponding independent-verify step records
+`candidate_sha256` and `all_passed` in its result. The digest covers candidate file paths and bytes
+excluding workspace metadata and bytecode. Delivery and apply require a matching candidate and verifier
+digest; failures stop for operator review rather than entering the correction loop.
+The disposable verification copy and digest checks are not a same-user security boundary.
+
 Event line: `{utc, task, step, event, detail}`.
 
 ## Ownership

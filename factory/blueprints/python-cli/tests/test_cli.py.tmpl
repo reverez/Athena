@@ -1,0 +1,59 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from {{package}}.cli import EXIT_ERROR, EXIT_OK, EXIT_USAGE, main
+
+
+def run(argv, stdin=""):
+    out, err = io.StringIO(), io.StringIO()
+    with mock.patch("sys.stdin", io.StringIO(stdin)):
+        code = main(argv, out, err)
+    return code, out.getvalue(), err.getvalue()
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, name, text):
+        path = os.path.join(self.tmp.name, name)
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        return path
+
+    def test_stdin_json(self):
+        code, out, _ = run(["stats", "--json"], stdin="one two\nthree\n")
+        self.assertEqual(code, EXIT_OK)
+        self.assertEqual(json.loads(out), [{"file": "-", "lines": 2, "words": 3, "chars": 14}])
+
+    def test_files_and_total(self):
+        a, b = self.write("a.txt", "x\n"), self.write("b.txt", "y z\n")
+        code, out, _ = run(["stats", a, b])
+        self.assertEqual(code, EXIT_OK)
+        last = out.strip().splitlines()[-1].split()
+        self.assertEqual(last, ["2", "3", "6", "total"])
+
+    def test_missing_file_is_runtime_error(self):
+        code, out, err = run(["stats", os.path.join(self.tmp.name, "missing.txt")])
+        self.assertEqual((code, out), (EXIT_ERROR, ""))
+        self.assertIn("error:", err)
+
+    def test_usage_error(self):
+        with mock.patch("sys.stderr", io.StringIO()):
+            code, _, _ = run(["no-such-command"])
+        self.assertEqual(code, EXIT_USAGE)
+
+    def test_version(self):
+        with mock.patch("sys.stdout", io.StringIO()) as fake:
+            code, _, _ = run(["--version"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("0.1.0", fake.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

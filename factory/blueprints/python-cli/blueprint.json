@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "name": "python-cli",
+  "description": "Offline, standard-library-only Python command-line program with unittest tests",
+  "requires_python": ">=3.11",
+  "variables": {"name": "distribution name, e.g. word-stats", "package": "import name, e.g. word_stats",
+                "description": "one-line description"},
+  "acceptance": ["python -B scripts/check.py"],
+  "network": false,
+  "third_party_dependencies": []
+}

@@ -1,4 +1,5 @@
 """Durable task store: one directory per task, task.json replaced atomically, events appended."""
+import hashlib
 import json
 import os
 import re
@@ -6,7 +7,7 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import ownership
+from . import context, ownership, workflows
 from .paths import TASKS, ensure_state, read_json, stamp, utc, write_json
 
 TERMINAL = ("done", "failed", "cancelled")
@@ -95,8 +96,55 @@ def copy_source(source: Path, dest: Path):
     return {"bytes": total, "skipped_large": skipped}
 
 
+def candidate_digest(root: Path):
+    """Hash the delivered candidate file set (not workspace metadata or bytecode)."""
+    manifest, total = [], 0
+    for path in context.files(root):
+        size = path.stat().st_size
+        total += size
+        if size > MAX_FILE_BYTES or total > MAX_COPY_BYTES:
+            raise ValueError("candidate exceeds the verification copy limits")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        manifest.append((path.relative_to(root).as_posix(), digest))
+    return hashlib.sha256(json.dumps(manifest, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def reviewed_candidate_matches(task):
+    """Detect drift between a reviewed verification result and the current candidate."""
+    expected = (task.get("independent_check") or {}).get("sha256")
+    checks = [s for s in task["steps"] if s.get("independent_check")]
+    if not expected or len(checks) != 1 or checks[0]["status"] != "done":
+        return False
+    proof = checks[0].get("result") or {}
+    if proof.get("all_passed") is not True or proof.get("sha256") != expected:
+        return False
+    try:
+        pinned = TASKS / task["id"] / "verifier" / "checks.py"
+        return (hashlib.sha256(pinned.read_bytes()).hexdigest() == expected
+                and candidate_digest(Path(task["workspace"])) == proof.get("candidate_sha256"))
+    except (OSError, ValueError):
+        return False
+
+
 def create(objective, workflow, steps, mode="supervised", source=None, acceptance=None, criteria=None,
-           permissions=None):
+           permissions=None, verifier_script=None):
+    verifier = None
+    if verifier_script:
+        if not source or workflow not in workflows.CODE_CHANGING:
+            raise RuntimeError("reviewed verification needs a source project and a code-changing workflow")
+        path = Path(verifier_script).resolve()
+        if path.is_relative_to(Path(source).resolve()) or path.suffix.lower() != ".py":
+            raise RuntimeError("provide a reviewed Python verifier outside the source project")
+        try:
+            with path.open("rb") as script:
+                verifier = script.read(MAX_FILE_BYTES + 1)
+            if not verifier or len(verifier) > MAX_FILE_BYTES:
+                raise ValueError("the verifier must fit in one task file")
+            compile(verifier, path.name, "exec")
+        except (OSError, SyntaxError, ValueError) as e:
+            raise RuntimeError(f"invalid verification script: {e}") from e
+        steps = workflows.with_independent_check(steps)
     ensure_state()
     task_id = f"t-{stamp()}-{secrets.token_hex(2)}"
     d = TASKS / task_id
@@ -120,6 +168,11 @@ def create(objective, workflow, steps, mode="supervised", source=None, acceptanc
                                                        "network": False, "max_agent_turns": 14, "max_attempts": 2,
                                                        **(permissions or {})},
             "status": "queued", "runner": None, "steps": steps, "result": None, "error": None}
+    if verifier is not None:
+        pinned = d / "verifier" / "checks.py"
+        pinned.parent.mkdir()
+        pinned.write_bytes(verifier)
+        task["independent_check"] = {"sha256": hashlib.sha256(verifier).hexdigest()}
     write_json(d / "task.json", task)
     snapshot(task)
     event(task, None, "created", {"workflow": workflow, "mode": mode, "source": task["source"]})

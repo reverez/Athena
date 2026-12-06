@@ -81,5 +81,11 @@ jobs:
       - name: Benchmark fixture validity
         run: python -B scripts/Test-MultiFileTask.py --task all
 
+      - name: Software Factory and Spec Kit draft submission
+        run: python -B -m unittest discover -s factory/tests -t .
+
+      - name: Reviewed requirement verification
+        run: python -B scripts/Test-IndependentVerification.py
+
       - name: Documentation links (advisory)
         run: python -B scripts/Check-DocLinks.py --warn-only
