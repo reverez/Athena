@@ -9,6 +9,7 @@ from factory.inventory import capture
 from factory.scope_audit import Scope, ScopeError, audit, manifest_digest
 from factory.spec_review import prepare_review
 from factory.spec_submission import check_submission
+from factory.spec_create_guard import preflight, check_prepared
 
 
 def sha(raw):
@@ -213,6 +214,86 @@ print(json.dumps({"task": task, "baseline": str(tasks.TASKS / task["id"] / "base
                          created["task"]["independent_check"]["sha256"])
         with self.assertRaises(ValueError):
             self.review(self.root)
+
+    def guard_inputs(self):
+        return {"requirements_bytes": (self.root / "REQUIREMENTS.md").read_bytes(),
+                "documents": {name: (self.root / self.prefix / name).read_bytes()
+                              for name in self.documents},
+                "registration": self.registration, "coverage": self.coverage,
+                "proposed_draft": self.packet["draft"],
+                "verifier_bytes": self.verifier.read_bytes(),
+                "expected": self.expected, "source_capture": capture(self.root)}
+
+    def prepared_inputs(self, created):
+        import json
+        # Read the actual persisted task payload rather than only the return value.
+        task = created["task"]
+        path = Path(task["workspace"]).parent / "task.json"
+        persisted = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(persisted, task)
+        return {**self.guard_inputs(),
+                "workspace_capture": capture(task["workspace"]),
+                "baseline_capture": capture(created["baseline"]),
+                "prepared_task": persisted,
+                "pinned_verifier_bytes": Path(created["verifier"]).read_bytes()}
+
+    def test_real_prepared_guard_accepts_exact_fixture_for_review_only(self):
+        result = preflight(**self.guard_inputs())
+        self.assertFalse(result["submission_authorized"])
+        created = self.runtime_create()
+        checked = check_prepared(**self.prepared_inputs(created))
+        self.assertEqual(checked["prepared_consistency"], "matched")
+        self.assertFalse(checked["publication_authorized"])
+
+    def test_real_preflight_refuses_copy_excluded_source_even_if_reviewed(self):
+        self.write(self.root, ".git/fixture.txt", b"excluded by runtime")
+        self.expected["inventory_sha256"] = capture(self.root)["inventory_sha256"]
+        self.review(self.root)  # Earlier guard alone cannot detect policy mismatch.
+        with self.assertRaisesRegex(ValueError, "excluded directory"):
+            preflight(**self.guard_inputs())
+
+    def test_real_prepared_guard_rejects_checker_changed_during_creation(self):
+        self.review(self.root)
+        self.verifier.write_bytes(b"# changed between review and creation\n")
+        created = self.runtime_create()
+        self.assertNotEqual(created["task"]["independent_check"]["sha256"],
+                            self.expected["verifier_sha256"])
+        # Restore approved original source verifier: the staged copy is still wrong.
+        self.verifier.write_bytes(b"# public test fixture, not a hidden checker\n")
+        self.review(self.root)
+        with self.assertRaisesRegex(ValueError, "prepared verifier differs"):
+            check_prepared(**self.prepared_inputs(created))
+
+    def test_real_prepared_guard_rejects_workspace_and_baseline_drift(self):
+        created = self.runtime_create()
+        for location in (created["task"]["workspace"], created["baseline"]):
+            target = Path(location) / "README.md"
+            previous = target.read_bytes()
+            target.write_bytes(previous + b"changed")
+            with self.subTest(location=location), self.assertRaises(ValueError):
+                check_prepared(**self.prepared_inputs(created))
+            target.write_bytes(previous)
+        self.assertEqual(check_prepared(**self.prepared_inputs(created))["prepared_consistency"],
+                         "matched")
+
+    def test_real_prepared_guard_rejects_persisted_gate_and_permission_drift(self):
+        import json
+        created = self.runtime_create()
+        task_path = Path(created["task"]["workspace"]).parent / "task.json"
+        for change in ("preapproved", "network", "missing_independent_gate"):
+            args = self.prepared_inputs(created)
+            payload = args["prepared_task"]
+            if change == "preapproved":
+                payload["approved_gates"] = ["decomposition"]
+            elif change == "network":
+                payload["permissions"]["network"] = True
+            else:
+                payload["steps"] = self.packet["draft"]["steps"]
+            task_path.write_text(json.dumps(payload), encoding="utf-8")
+            args["prepared_task"] = json.loads(task_path.read_text(encoding="utf-8"))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_prepared(**args)
+            task_path.write_text(json.dumps(created["task"]), encoding="utf-8")
 
 
 if __name__ == "__main__":
