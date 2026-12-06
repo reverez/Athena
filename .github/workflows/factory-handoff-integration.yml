@@ -18,12 +18,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 8f8a72175bfdbfeaab2be44635356418bf7e8189
+          ref: 37cef249b4f39d8e1272c5072a332aa20aa57955
           path: pinned-g2
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 42c66414bbb8535f749f6ac927f3916da13a01c0
+          ref: 8db9b73f5c8273ab4c660cae9aebdfc2894c823b
           path: pinned-g1
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -32,10 +32,10 @@ jobs:
       - name: Verify and overlay pinned implementation files in disposable checkout
         shell: pwsh
         run: |
-          if ((git -C pinned-g2 rev-parse HEAD) -ne '8f8a72175bfdbfeaab2be44635356418bf7e8189') { throw 'G2 pin mismatch' }
-          if ((git -C pinned-g1 rev-parse HEAD) -ne '42c66414bbb8535f749f6ac927f3916da13a01c0') { throw 'G1 pin mismatch' }
-          Copy-Item pinned-g2/factory/inventory.py,pinned-g2/factory/scope_audit.py -Destination factory
-          Copy-Item pinned-g1/factory/spec_review.py,pinned-g1/factory/spec_submission.py,pinned-g1/factory/spec_create_guard.py -Destination factory
+          if ((git -C pinned-g2 rev-parse HEAD) -ne '37cef249b4f39d8e1272c5072a332aa20aa57955') { throw 'G2 pin mismatch' }
+          if ((git -C pinned-g1 rev-parse HEAD) -ne '8db9b73f5c8273ab4c660cae9aebdfc2894c823b') { throw 'G1 pin mismatch' }
+          Copy-Item pinned-g2/factory/inventory.py,pinned-g2/factory/scope_audit.py,pinned-g2/factory/scope_receipts.py,pinned-g2/factory/scope_history.py,pinned-g2/factory/scope_task.py,pinned-g2/factory/scope_plan.py -Destination factory
+          Copy-Item pinned-g1/factory/spec_review.py,pinned-g1/factory/spec_submission.py,pinned-g1/factory/spec_create_guard.py,pinned-g1/factory/spec_plan_guard.py -Destination factory
       - name: Install existing runtime test dependency
         run: python -m pip install --disable-pip-version-check psutil
       - run: python -B -m unittest discover -s benchmarks/factory_handoff_integration -p "test_*.py" -v
