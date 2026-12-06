@@ -1,0 +1,174 @@
+{
+  "policy": {
+    "min_available_warn_gib": 3.0,
+    "min_available_abort_gib": 2.0,
+    "low_memory_grace_s": 6.0,
+    "commit_warn_ratio": 0.9,
+    "commit_abort_ratio": 0.97,
+    "session_write_warn_gib": 4.0,
+    "session_write_abort_gib": 12.0,
+    "page_write_warn_mib_s": 64.0,
+    "gpu_temp_warn_c": 83.0,
+    "gpu_temp_abort_c": 90.0,
+    "free_disk_reserve_gib": 20.0,
+    "stale_after_s": 15.0,
+    "max_runtime_s": 1800.0
+  },
+  "admission": null,
+  "note": "policy limits are lab investigation limits, not manufacturer-certified thresholds",
+  "seconds": 305.9,
+  "samples": 125,
+  "sampler_errors": 0,
+  "abort": null,
+  "warnings": [],
+  "system_write_gib": 0.169,
+  "system_write_mib_per_min": 33.8,
+  "idle_write_mib_per_min_reference": 264.03,
+  "system_read_gib": 666.258,
+  "minimum_available_gib": 9.01,
+  "max_gpu_temp_c": 72.12,
+  "max_page_write_mib_s": 3.05,
+  "max_commit_ratio": 0.6442,
+  "engine": {
+    "max_engine_wset_gib": 7.073,
+    "max_engine_peak_wset_gib": 7.092,
+    "max_engine_private_gib": 15.952,
+    "launch": {
+      "engine_read_gib": 23.37,
+      "engine_write_gib": 0.0
+    },
+    "engine_read_gib": 665.75,
+    "engine_write_gib": 0.0,
+    "max_engine_gpu_dedicated_gib": 6.531,
+    "max_engine_gpu_shared_gib": 5.109,
+    "hermes-multifile": {
+      "engine_read_gib": 665.75,
+      "engine_write_gib": 0.0
+    }
+  },
+  "memory_accounting": {
+    "available_at_admission_gib": 17.44,
+    "min_available_gib": 9.01,
+    "system_drop_gib": 8.43,
+    "predicted_peak_use_gib": null,
+    "engine_peak_wset_gib": 7.092,
+    "budget_gib": 4,
+    "engine_nonbudget_peak_gib": 3.092,
+    "other_processes_and_cache_gib": 1.338
+  },
+  "owned_pids": [
+    2860,
+    7120,
+    7424,
+    8868,
+    9556,
+    9832,
+    12108,
+    13812,
+    13820,
+    14356,
+    17184,
+    17192,
+    17956,
+    20196,
+    20816,
+    21788,
+    21792,
+    21876,
+    22152,
+    23008,
+    23952,
+    24848,
+    24992,
+    25676,
+    26132,
+    27196,
+    27760,
+    28132,
+    28344,
+    30032,
+    30152,
+    32052,
+    34708,
+    35168,
+    35440,
+    35612,
+    35616,
+    36448,
+    37760,
+    38148,
+    39084,
+    40248,
+    41032,
+    41124,
+    41784
+  ],
+  "cleanup": {
+    "terminated": [
+      25676,
+      30032,
+      13820,
+      20816,
+      35616
+    ],
+    "refused": [],
+    "rule": "terminate only processes whose pid, create time and name match the record taken while they were our descendants"
+  },
+  "strata_processes_after_cleanup": [],
+  "port_free_after_cleanup": true,
+  "unavailable_sensors": {
+    "ssd_temp_c": "raw NVMe queries disabled after a crash; Get-StorageReliabilityCounter needs admin",
+    "cpu_temp_c": "no supported non-admin CPU temperature interface"
+  },
+  "top_logical_writers": [
+    {
+      "process": "4:System",
+      "logical_write_mib": 5.1
+    },
+    {
+      "process": "3312:NVDisplay.Container.exe",
+      "logical_write_mib": 4.5
+    },
+    {
+      "process": "20760:ChatGPT.exe",
+      "logical_write_mib": 2.9
+    },
+    {
+      "process": "13376:explorer.exe",
+      "logical_write_mib": 2.4
+    },
+    {
+      "process": "14060:claude.exe",
+      "logical_write_mib": 2.4
+    },
+    {
+      "process": "21548:ChatGPT.exe",
+      "logical_write_mib": 1.5
+    },
+    {
+      "process": "25604:python.exe",
+      "logical_write_mib": 1.2
+    },
+    {
+      "process": "12728:ChatGPT.exe",
+      "logical_write_mib": 1.1
+    },
+    {
+      "process": "11116:codex.exe",
+      "logical_write_mib": 1.0
+    },
+    {
+      "process": "12968:claude.exe",
+      "logical_write_mib": 0.6
+    },
+    {
+      "process": "280:Registry",
+      "logical_write_mib": 0.5
+    },
+    {
+      "process": "16308:claude.exe",
+      "logical_write_mib": 0.4
+    }
+  ],
+  "writer_scope": "per-process logical write bytes (includes cached/coalesced writes, not physical)"
+}

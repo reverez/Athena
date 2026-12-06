@@ -1,0 +1,72 @@
+{
+  "task": "ticket-quote",
+  "task_version": 1,
+  "task_id": "t-20261205-192042-4759",
+  "status": "needs-review",
+  "self_check": true,
+  "wall_s": 4899.4,
+  "objective": "Make the changes described in TASK.md. Follow every numbered requirement exactly; the visible tests cover only part of them.",
+  "steps": [
+    {
+      "id": "inspect",
+      "status": "done",
+      "attempts": 1,
+      "model": "deterministic"
+    },
+    {
+      "id": "implement",
+      "status": "done",
+      "attempts": 1,
+      "model": "qwen-flash-next"
+    },
+    {
+      "id": "verify",
+      "status": "done",
+      "attempts": 1,
+      "model": "deterministic"
+    },
+    {
+      "id": "selfcheck",
+      "status": "done",
+      "attempts": 2,
+      "model": "qwen-flash-next"
+    },
+    {
+      "id": "recheck",
+      "status": "failed",
+      "attempts": 2,
+      "model": "deterministic"
+    },
+    {
+      "id": "deliver",
+      "status": "pending",
+      "attempts": 0,
+      "model": null
+    }
+  ],
+  "hidden_before_selfcheck": {
+    "passed": 15,
+    "total": 15,
+    "returncode": 0,
+    "failures": []
+  },
+  "hidden_final": {
+    "passed": 15,
+    "total": 15,
+    "returncode": 0,
+    "failures": []
+  },
+  "agent_requirements": {
+    "passed": 15,
+    "total": 16
+  },
+  "changed_files": [
+    "tickets/__init__.py",
+    "tickets/order.py",
+    "tickets/pricing.py"
+  ],
+  "outside_editable": [],
+  "protected_changed": [],
+  "hidden_test_referenced_by_agent": false,
+  "pass": false
+}

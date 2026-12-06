@@ -83,9 +83,20 @@ Full Hermes native file-tools option (implemented, live untested):
 
 InferSSD legacy controls: Get-LabStatus.ps1, Get-LabStatus.ps1 -Verify, Start-LabServer.ps1 -Model control -Context 65536, Test-LabApi.ps1. For Qwen use supervised diagnostic, not indefinite raw launch. Original 18 GiB performance admission; 12 GiB Qwen diagnostic gate. Strata requires >=12 GiB startup RAM, control suite >=8 GiB. Strata watchdog stops after six seconds below 2 GiB available. Use 12 GiB working-set cap for baseline; not a universal safe allocation. Confirm actual flags, loopback only, expected model ID and no overlapping processes. Inspect current CLI source before use.
 
+## Resource accounting and benchmarks (2026-12-05)
+- Session `receipt.json` has `engine` (owned engine working set, peak, private, read/write, GPU dedicated/shared) and `memory_accounting` (drop at admission vs minimum, engine non-budget peak, other processes and cache, prediction error). `supervisor.json` of benchmark arms has the same.
+- Re-admission decisions: `state/readmission.jsonl`.
+- Engine log metrics (read-only): `python -B scripts/Analyze-EngineLogs.py <engine.log>`.
+- Resource matrix: `python -B scripts/Run-ResourceMatrix.py --plan benchmarks/resource-matrix/plan-20261205.json [--only A1-base,...]`; sequential, waits for no lease and no engine, skips (never forces) budgets admission would not select.
+- Results and recommended configuration: [reports/resource-optimisation-20261205.md](../reports/resource-optimisation-20261205.md).
+
 ## Troubleshooting and recovery
 | Symptom | Response |
 |---|---|
+| Hermes shows connection errors / `[hermeslab] Local inference ... is not available` | The session stopped (see `hermeslab status` for the reason). Restart locally: `hermeslab start --model <m>`; an open Hermes reconnects at its next message, or leave it and run `hermeslab agent --continue`. If the daemon was lost, `hermeslab stop` first. No cloud fallback. |
+| Session stays loaded although nobody uses it | `hermeslab status` shows the activity decision (source, clients); `state/clients/*.json` are the registered clients (records of dead clients are removed automatically); `hermeslab stop` always works |
+| Lease free but an engine still runs (daemon died) | `session.recover()` / `hermeslab task recover` terminate only the recorded, still-matching engine processes and clear the stale lease |
+| A session relaunched between task steps | Step-boundary re-admission; see `state/readmission.jsonl` for the measured inputs and reason |
 | Port occupied / running engine | Identify owner; coordinate, no indiscriminate termination |
 | Low RAM / watchdog | Preserve logs, stop owned experiment, recover memory with consent |
 | CPU expert stall | Preserve flags/logs; isolate reproducible failure, do not hide with longer timeout |

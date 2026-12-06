@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "candidate_sha256": "752b795e34cb26ef2302af01a6dcf562ae60da373a3824ae65f7de56ff308841",
+  "run": "strata-dflash2-65536-20261205-222748-repair-q4_0-ram4-ram4",
+  "scope": "independent review of intermediate snapshot, not final agent completion",
+  "seed": 182936,
+  "cases": 558,
+  "checks": 1116,
+  "passed_checks": 1096,
+  "elapsed_seconds": 0.004538099998171674,
+  "failures": [
+    {
+      "case": 2,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 11,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 21,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 24,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 129,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 136,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 139,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 163,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 181,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 230,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 277,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 294,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 328,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 335,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 344,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 367,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 410,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 426,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 440,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    },
+    {
+      "case": 456,
+      "mode": "iterator",
+      "expected": 0,
+      "actual": "IndexError",
+      "pairs": [],
+      "unchanged": true
+    }
+  ]
+}

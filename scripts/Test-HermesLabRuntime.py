@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 TMP = tempfile.mkdtemp(prefix="hermeslab-test-")
 os.environ["HERMESLAB_STATE"] = str(Path(TMP) / "state")
@@ -23,6 +24,7 @@ from hermeslab import (context, lease, ownership, paths, router, runner, sandbox
                        tasks, workflows)
 from hermeslab import hermes as hermes_mod  # noqa: E402
 from hermeslab import __main__ as cli  # noqa: E402
+REAL_RUN_AGENT = hermes_mod.run_agent
 
 assert str(paths.STATE).startswith(TMP), "tests must use temporary state"
 failures = []
@@ -55,7 +57,13 @@ check("release by non-owner does nothing", lease.release(path=lp) is False and l
 rep = ownership.terminate_owned([child_rec])
 check("terminate_owned stops a verified child", child.pid in rep["terminated"] + rep["killed"])
 child.wait()
-check("stale lease is replaced", lease.acquire("me", path=lp)["purpose"] == "me")
+try:
+    lease.acquire("me", path=lp)
+    check("stale lease requires verified recovery", False)
+except lease.RecoveryRequired:
+    check("stale lease requires verified recovery", True)
+lease.clear_stale(path=lp, engines_fn=lambda: [], port_free_fn=lambda p: True)
+check("owner can acquire after explicit clearing", lease.acquire("me", path=lp)["purpose"] == "me")
 check("owner releases", lease.release(path=lp) and not lp.exists())
 fake = {"pid": os.getpid(), "create_time": 1.0, "name": "python.exe"}
 check("terminate_owned skips a mismatched record", ownership.terminate_owned([fake])["skipped_not_ours"] == [os.getpid()])
@@ -69,7 +77,8 @@ r = sandbox.run([sys.executable, "-c", "raise SystemExit(3)"], ws)
 check("sandbox reports exit code", r["returncode"] == 3, r)
 r = sandbox.run([sys.executable, "-c", "import time; time.sleep(30)"], ws, timeout=1)
 check("sandbox timeout kills", r["timed_out"] and r["seconds"] < 10, r)
-r = sandbox.run([sys.executable, "-c", "b = bytearray(700 * 2**20); print('allocated')"], ws, memory_mib=256,
+# The marker is assembled at run time: Python 3.13+ echoes the -c source line in tracebacks, so a literal would match.
+r = sandbox.run([sys.executable, "-c", "b = bytearray(700 * 2**20); print('alloc' + 'ated')"], ws, memory_mib=256,
                 log_path=ws / "m.log")
 check("sandbox memory cap enforced", r["returncode"] != 0 and "allocated" not in r["output_tail"], r)
 os.environ["FAKE_API_KEY"] = "secret"
@@ -149,9 +158,25 @@ FAKE = {"status": "ready", "model": "qwen-flash-next", "model_id": "stub-model",
         "context": 65536, "ram_budget_gib": 4}
 ensured = []
 session.ready = lambda: dict(FAKE)
+session.current = lambda strict=False: dict(FAKE)
 session.ensure = lambda model, context=None, echo=None, **kw: (ensured.append(model), FAKE.update(model=model), dict(FAKE))[-1]
 router.admissible = lambda model, context, free_gib=None, loaded=None: (True, "test")
 quiet = lambda *a, **k: None  # noqa: E731
+
+owner = ownership.me()
+session_receipt = Path(TMP) / "owned-session"
+session_receipt.mkdir()
+paths.write_json(session_receipt / "receipt.json", {"cleanup_ok": True, "lease_released": True})
+owned = {**FAKE, "daemon": owner, "receipt_dir": str(session_receipt)}
+with patch.object(session, "current", return_value=owned), patch.object(
+        session, "stop_if_unattached", return_value={**owned, "status": "stopped"}) as stop:
+    cleanup = runner._finish_owned_session([], quiet)
+    check("evaluation leaves a borrowed session running", not stop.called and "ok" not in cleanup)
+    cleanup = runner._finish_owned_session([{**owner, "create_time": owner["create_time"] - 1}], quiet)
+    check("evaluation records unverified cleanup when its daemon state is replaced",
+          not stop.called and cleanup["ok"] is False)
+    cleanup = runner._finish_owned_session([owner], quiet)
+    check("evaluation verifies the receipt of the daemon it started", stop.called and cleanup["ok"] is True)
 
 # doc workflow end to end
 src = Path(TMP) / "proj"
@@ -312,7 +337,7 @@ def sc_task(**plan):
     sc_calls.clear()
     sc_plan.clear()
     sc_plan.update(plan)
-    steps = workflows.build("multi-file", "Make double correct for all ints", accept, True)
+    steps = workflows.build("multi-file", "Make double correct for all ints", accept, True, self_check=True)
     t = tasks.create("Make double correct for all ints", "multi-file", steps, mode="autonomous", source=str(src),
                      acceptance=accept)
     return runner.run(t["id"], echo=quiet)
@@ -323,9 +348,10 @@ t = sc_task()
 ids = [s["id"] for s in t["steps"]]
 check("self-check steps follow verify in code workflows", ids == ["inspect", "implement", "verify", "selfcheck", "recheck",
                                                                   "deliver"], ids)
-check("self-check is off when disabled and for report workflows",
-      "selfcheck" not in [s["id"] for s in workflows.build("multi-file", "x", accept, True, self_check=False)]
-      and "selfcheck" not in [s["id"] for s in workflows.build("doc", "x", [], True)])
+check("self-check is opt-in and never added to report workflows",
+      "selfcheck" not in [s["id"] for s in workflows.build("multi-file", "x", accept, True)]
+      and "selfcheck" not in [s["id"] for s in workflows.build("doc", "x", [], True, self_check=True)]
+)
 d = paths.TASKS / t["id"]
 summary = (d / "deliverables" / "summary.md").read_text(encoding="utf-8")
 check("self-check catches a spec gap the visible test missed", t["status"] == "done" and "x * 2\n" in
@@ -342,28 +368,59 @@ check("self-check prompt asks for quoted requirements and executable checks",
       "requirements.md" in sc_calls[0] and "spec_check.py" in sc_calls[0] and "never weaken" in sc_calls[0])
 check("final patch excludes the check files", ".hermeslab" not in (d / "deliverables" / "changes.patch").read_text(encoding="utf-8"))
 
-t = sc_task(fix_on=2)
-scs = next(s for s in t["steps"] if s["id"] == "selfcheck")
-check("failing requirement checks feed back into a second self-check attempt",
-      t["status"] == "done" and len(sc_calls) == 2 and scs["attempts"] == 2 and "REQ 2 FAIL" in sc_calls[1], (t["status"], len(sc_calls)))
+def kept_pre(t):
+    return "x >= 0" in (Path(t["workspace"]) / "pkg" / "calc.py").read_text(encoding="utf-8")
+
 
 t = sc_task(fix_on=9)
-check("requirement failures that persist end in needs-review", t["status"] == "needs-review" and len(sc_calls) == 2, t["status"])
+summary = (paths.TASKS / t["id"] / "deliverables" / "summary.md").read_text(encoding="utf-8")
+check("failing requirement checks: one attempt, pre-check code kept, warning reported, task done",
+      t["status"] == "done" and len(sc_calls) == 1 and kept_pre(t) and t["result"]["warnings"]
+      and "REQ 2 FAIL" in summary and "WARNING" in summary, (t["status"], len(sc_calls), t.get("warnings")))
+check("pre-check fallback keeps the self-check evidence files",
+      (Path(t["workspace"]) / ".hermeslab" / "spec_check.py").exists())
 
 t = sc_task(count=False)
-rc = next(s for s in t["steps"] if s["id"] == "recheck")
-check("a check script that reports no count does not pass", t["status"] == "needs-review"
-      and "did not report" in (rc["result"] or {}).get("reason", ""), rc["result"])
+check("a check script that reports no count does not pass (warning, pre-check code kept)",
+      t["status"] == "done" and kept_pre(t) and "did not report" in " ".join(t["result"]["warnings"]), t.get("warnings"))
 
 t = sc_task(write=False)
-check("self-check without its files needs review", t["status"] == "needs-review", t["status"])
+check("self-check without its files: warning, pre-check code kept", t["status"] == "done" and kept_pre(t)
+      and t["result"]["warnings"], t.get("warnings"))
+
+
+def breaking_agent(prompt, sess, workspace, step_dir, **kw):
+    out = sc_agent(prompt, sess, workspace, step_dir, **kw)
+    if "Independent requirements check" in prompt:
+        (Path(workspace) / "pkg" / "calc.py").write_text("def double(x):\n    return 0\n", encoding="utf-8")
+    return out
+
+
+hermes_mod.run_agent = breaking_agent
+t = sc_task()
+check("a self-check that breaks the acceptance tests is discarded", t["status"] == "done" and kept_pre(t)
+      and t["result"]["warnings"], t.get("warnings"))
+hermes_mod.run_agent = sc_agent
 
 t = sc_task(rc=1)
-check("self-check that used its whole turn budget is still judged by the re-run", t["status"] == "done", t.get("error"))
+check("self-check that used its whole turn budget is still judged by the re-run", t["status"] == "done"
+      and not t["result"]["warnings"] and not kept_pre(t), t.get("warnings"))
 
 # retrieval
 hits =context.retrieve(src, "interval coverage demo")
 check("retrieval finds the README passage", hits and hits[0]["path"] == "README.md", hits[:1])
+
+# leftover Hermes gateway: a grandchild that outlives the one-shot chat is ended at the step's end
+GRANDCHILD = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(90)'], "
+              "creationflags=subprocess.DETACHED_PROCESS); time.sleep(2)")
+real_env = hermes_mod.profile_env
+hermes_mod.profile_env = lambda profile, *a, **k: (profile.mkdir(parents=True, exist_ok=True),
+                                                  ([sys.executable, "-c", GRANDCHILD, "x"], dict(os.environ)))[1]
+out = REAL_RUN_AGENT("p", {"port": 1}, Path(TMP), Path(TMP) / "gw-step", timeout=60)
+hermes_mod.profile_env = real_env
+lc = out.get("leftover_cleanup") or {}
+check("a leftover gateway-like grandchild is terminated after a normal exit",
+      out["returncode"] == 0 and len(lc.get("terminated", [])) == 1 and not lc.get("refused"), out)
 
 server.shutdown()
 print("\nALL PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")

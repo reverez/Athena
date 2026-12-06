@@ -46,8 +46,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Exit codes. 1 is "ran correctly, but the model failed at least one expected behaviour": a result, not a crash.
 EXIT_OK, EXIT_MODEL_NEGATIVE, EXIT_REFUSED, EXIT_FAILED, EXIT_ABORTED = 0, 1, 2, 3, 4
+EXIT_CANCELLED = 130
 STATUS_EXIT = {"completed": EXIT_OK, "completed_model_negative": EXIT_MODEL_NEGATIVE, "refused": EXIT_REFUSED,
-               "failed": EXIT_FAILED, "partial": EXIT_FAILED, "aborted": EXIT_ABORTED}
+               "failed": EXIT_FAILED, "partial": EXIT_FAILED, "aborted": EXIT_ABORTED, "cancelled": EXIT_CANCELLED}
 
 # Contains harness and Hermes process trees. Generous limits: the job exists for containment, not for throttling.
 TREE_JOB_MEMORY_MIB = 8192
@@ -85,7 +86,7 @@ def run_status(outcomes, aborted=False, fatal_error=None, refused=None):
 
 def exit_code(status, cleanup_ok=True):
     """Status code; an unclean cleanup is an operational failure (an abort stays an abort)."""
-    if not cleanup_ok and status != "aborted":
+    if not cleanup_ok and status not in ("aborted", "cancelled"):
         return EXIT_FAILED
     return STATUS_EXIT[status]
 
@@ -318,7 +319,7 @@ class Supervision:
         return result
 
     def owned_alive(self):
-        return [r for r in self.owned.values() if ownership.still_ours(r) is not None]
+        return [r for r in self.owned.values() if ownership.live_or_unknown(r)]
 
     def close(self):
         """Cancel workers, join them, terminate every owned process still alive and report. Idempotent."""
@@ -405,7 +406,7 @@ def stop_and_verify_engine(engine, port, engines_fn=None, port_free_fn=None, ali
         return {"ok": True, "launched": False, "problems": []}
     engines_fn = engines_fn or engines_running
     port_free_fn = port_free_fn or port_free
-    alive_fn = alive_fn or ownership.alive
+    alive_fn = alive_fn or ownership.live_or_unknown
     rep = {"launched": True, "port": port, "stop": None, "stop_error": None}
     try:
         stop = engine.stop()
@@ -421,7 +422,11 @@ def stop_and_verify_engine(engine, port, engines_fn=None, port_free_fn=None, ali
             engines = engines_fn()
         except Exception as e:  # noqa: BLE001
             engines = [{"error": repr(e)[:200]}]
-        free = port is not None and port_free_fn(port)
+        try:
+            free = port is not None and port_free_fn(port)
+        except Exception as e:  # port state could not be proven
+            free = False
+            rep["port_check_error"] = repr(e)[:200]
         if (not alive and not engines and free) or time.monotonic() >= deadline:
             break
         time.sleep(poll_s)
@@ -430,6 +435,8 @@ def stop_and_verify_engine(engine, port, engines_fn=None, port_free_fn=None, ali
         problems.append(f"engine.stop() raised {rep['stop_error']}")
     elif not isinstance(stop, dict):
         problems.append("engine.stop() returned no report")
+    elif stop.get("stop_command") not in (None, 0):
+        problems.append(f"engine stop command failed: {stop['stop_command']}")
     if alive:
         problems.append(f"owned engine processes alive: {[r.get('pid') for r in alive]}")
     if engines:
@@ -459,23 +466,64 @@ def cleanup_verdict(sup, engine_cleanups):
     return {"ok": not problems, "problems": problems}
 
 
-def settle_lease(verdict, owner, rec, run_dir, sup=None, engines=(), path=lease.LEASE):
+def settle_lease(verdict, owner, rec, run_dir, sup=None, engines=(), path=None):
     """Release the lease on a clean verdict; otherwise keep it and write the durable recovery barrier."""
-    rec["cleanup"] = verdict
-    rec["cleanup_ok"] = verdict["ok"]
     if verdict["ok"]:
-        rec["lease_released"] = lease.release(owner, path=path)
-        return True
+        try:
+            released = lease.release(owner, path=path)
+            release_error = None if released else "lease owner could not be confirmed"
+        except (OSError, lease.LeaseBusy) as e:
+            release_error = repr(e)[:300]
+        if release_error is None:
+            rec.update(cleanup=verdict, cleanup_ok=True, lease_released=True)
+            return True
+        rec["lease_release_error"] = release_error
+        verdict = {"ok": False, "problems": [f"lease release failed: {release_error}"]}
+    rec.update(cleanup=verdict, cleanup_ok=False, lease_released=False)
     procs = [r for r in (sup.owned.values() if sup is not None else [])]
     for e in engines:
         procs += list((getattr(e, "owned", None) or {}).values())
-    rec["lease_released"] = False
     try:
-        lease.require_recovery("cleanup not proven: " + "; ".join(verdict["problems"])[:500], run=run_dir,
-                               processes=procs, path=path)
-        rec["recovery_barrier"] = str(lease.recovery_path(path))
+        marker = lease.require_recovery("cleanup not proven: " + "; ".join(verdict["problems"])[:500], run=run_dir,
+                                        processes=procs, path=path)
+        rec["recovery_barrier"] = marker["path"]
     except Exception as e:  # noqa: BLE001 - the lease is still kept; report loudly
         rec["recovery_barrier_error"] = repr(e)[:300]
         print(f"WARNING: could not write the recovery barrier: {e!r}; the lease is kept", file=sys.stderr)
     return False
+
+
+def finish_run(verdict, owner, rec, run_dir, save, sup=None, engines=(), enrich=None, path=None):
+    """Persist cleanup evidence before release, and settle a failed verdict before collecting telemetry."""
+    clean = verdict["ok"]
+    if clean:
+        rec.update(cleanup=verdict, cleanup_ok=True, lease_released=None)
+    else:
+        settle_lease(verdict, owner, rec, run_dir, sup, engines, path)
+    if enrich is not None:
+        try:
+            enrich()
+        except (Exception, KeyboardInterrupt) as e:  # evidence collection can fail independently of cleanup
+            rec["telemetry_error"] = repr(e)[:300]
+
+    rec["exit_code"] = exit_code(rec["status"], clean)
+    try:
+        save()
+    except (Exception, KeyboardInterrupt) as e:  # a missing receipt does not authorize lease release
+        rec["receipt_error"] = repr(e)[:300]
+        print(f"WARNING: could not write the run receipt: {rec['receipt_error']}", file=sys.stderr)
+        if clean:
+            verdict = {"ok": False, "problems": [f"receipt not written: {rec['receipt_error']}"]}
+            settle_lease(verdict, owner, rec, run_dir, sup, engines, path)
+        rec["exit_code"] = exit_code(rec["status"], False)
+        return rec["exit_code"]
+
+    if clean:
+        settled = settle_lease(verdict, owner, rec, run_dir, sup, engines, path)
+        rec["exit_code"] = exit_code(rec["status"], settled)
+        try:
+            save()
+        except (Exception, KeyboardInterrupt) as e:  # the pre-release receipt remains as evidence
+            print(f"WARNING: could not update the run receipt with lease settlement: {e!r}", file=sys.stderr)
+    return rec["exit_code"]
 

@@ -77,14 +77,15 @@ def _job(memory_mib, max_processes):
 
 
 def run(command, cwd, timeout=120, memory_mib=2048, max_processes=16, network=False, log_path=None,
-        cancelled=lambda: False):
-    """Run command (list) bounded. Returns dict(returncode, seconds, timed_out, cancelled, output_tail)."""
+        cancelled=lambda: False, *, env=None):
+    """Run a bounded command, optionally with an explicitly prepared environment."""
     job = _job(memory_mib, max_processes)
     out = open(log_path, "w", encoding="utf-8") if log_path else subprocess.DEVNULL
     t = time.monotonic()
     result = {"command": command, "timed_out": False, "cancelled": False}
     try:
-        proc = subprocess.Popen(command, cwd=cwd, env=clean_env(network=network), stdout=out, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen(command, cwd=cwd, env=env if env is not None else clean_env(network=network),
+                                stdout=out, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, creationflags=CREATE_SUSPENDED
                                 | subprocess.CREATE_NO_WINDOW)
         handle = _k32.OpenProcess(0x1F0FFF, False, proc.pid)
@@ -110,8 +111,9 @@ def run(command, cwd, timeout=120, memory_mib=2048, max_processes=16, network=Fa
             out.close()
     result["seconds"] = round(time.monotonic() - t, 2)
     if log_path:
-        text = open(log_path, encoding="utf-8", errors="replace").read()
-        result["output_tail"] = text[-3000:]
+        with open(log_path, "rb") as stream:
+            stream.seek(max(0, os.fstat(stream.fileno()).st_size - 12000))
+            result["output_tail"] = stream.read().decode("utf-8", errors="replace")[-3000:]
     return result
 
 

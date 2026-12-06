@@ -8,8 +8,8 @@ from pathlib import Path
 
 import psutil
 
-from . import context, hermes, router, sandbox, session, tasks
-from .paths import TASKS, utc
+from . import context, hermes, ownership, router, sandbox, session, tasks
+from .paths import TASKS, read_json, utc
 
 PY_ALIASES = {"python", "python3", "py", "python.exe"}
 
@@ -307,7 +307,14 @@ def do_deliver(task, step, echo):
     pre = TASKS / task["id"] / "pre-selfcheck"
     if sc:
         req = (sc.get("result") or {}).get("requirements")
-        lines += ["", "## Requirement self-check",
+        warn = (sc.get("result") or {}).get("warning")
+        lines += ["", "## Requirement self-check"]
+        if warn:
+            lines += [f"- WARNING: {warn['reason']}. The self-check's changes were discarded and the code verified "
+                      f"before it is delivered" + ("" if warn["restored_pre_selfcheck"] else " (no saved state found)") + ".",
+                      "- Unresolved model-written checks (may be wrong checks or real gaps; review against the spec):"]
+            lines += [f"  - {u}" for u in warn["unresolved"]] or ["  - (none reported)"]
+        lines += [
                   f"- {req['passed']}/{req['total']} written requirements passed the agent's own checks "
                   f"(see requirements.md and spec_check.py; the checks are model-written, review them)"
                   if req else f"- {sc['status']}: no requirement count recorded"]
@@ -328,8 +335,46 @@ KINDS = {"inspect": do_inspect, "verify": do_verify, "generate": do_generate, "d
 
 
 # ---------------------------------------------------------------------------- correction
+def restore_pre_selfcheck(task):
+    """Put the workspace back to the verified state saved before the self-check (keeps .hermeslab evidence)."""
+    pre, ws = TASKS / task["id"] / "pre-selfcheck", workspace(task)
+    if not pre.exists():
+        return False
+    for child in ws.iterdir():
+        if child.name == context.HIDDEN:
+            continue
+        shutil.rmtree(child) if child.is_dir() else child.unlink()
+    shutil.copytree(pre, ws, dirs_exist_ok=True)
+    return True
+
+
+def selfcheck_fallback(task, step, echo):
+    """The self-check could not reach a consistent state: keep the verified pre-check code, report warnings."""
+    res = step.get("result") or {}
+    fails = [ln for c in res.get("commands", []) for ln in (c.get("output_tail") or "").splitlines()
+             if ln.startswith("REQ ") and " FAIL" in ln]
+    reason = res.get("reason") or ("requirement checks failed" if fails else "self-check did not complete")
+    restored = restore_pre_selfcheck(task)
+    warning = {"reason": reason, "unresolved": fails[:20], "restored_pre_selfcheck": restored}
+    for s in task["steps"]:
+        if s.get("self_check") or s.get("spec_check"):
+            s["status"] = "done"
+            s["result"] = {**(s.get("result") or {}), "warning": warning}
+    task.setdefault("warnings", []).append(f"self-check: {reason}; changes discarded, verified pre-check code kept"
+                                           + (f"; unresolved: {'; '.join(fails[:5])}" if fails else ""))
+    tasks.event(task, step["id"], "selfcheck-warning", warning)
+    echo(f"  self-check unresolved ({reason}); kept the verified pre-check code, reported as a warning")
+    return True
+
+
 def on_failure(task, step, echo):
     """Bounded correction, then escalation, then explicit review. Returns True to keep running."""
+    if step.get("self_check"):  # agent step itself failed (no files, timeout): nothing to keep
+        return selfcheck_fallback(task, step, echo)
+    if step.get("spec_check"):
+        sc = next((s for s in task["steps"] if s.get("self_check")), None)
+        if sc is None or sc["attempts"] >= sc["max_attempts"]:
+            return selfcheck_fallback(task, step, echo)
     if step["kind"] == "verify" and step.get("fixes"):
         target = next((s for s in task["steps"] if s["id"] == step["fixes"]), None)
         if target and target["attempts"] < target["max_attempts"]:
@@ -360,6 +405,28 @@ def on_failure(task, step, echo):
 
 
 # ---------------------------------------------------------------------------- main loop
+def _finish_owned_session(launched, echo):
+    if not launched:
+        return {"status": "no owned session to stop"}
+    active = session.current()
+    if not active or active.get("daemon") not in launched:
+        return {"status": "owned session state unavailable", "ok": False}
+    try:
+        if active["status"] == "ready":
+            final = session.stop_if_unattached(active, echo=echo)
+        else:
+            final = session.stop(expected=active, echo=echo)
+        if not final:
+            return {"status": "stop deferred", "ok": False}
+        receipt_path = Path(final["receipt_dir"]) / "receipt.json"
+        receipt = read_json(receipt_path, {})
+        return {"status": final["status"], "receipt": str(receipt_path), "reason": final.get("reason"),
+                "ok": receipt.get("cleanup_ok") is True and receipt.get("lease_released") is True,
+                "abort": receipt.get("abort")}
+    except (OSError, RuntimeError, KeyError, KeyboardInterrupt) as e:
+        return {"status": "cleanup unverified", "ok": False, "error": repr(e)}
+
+
 def run(task_id, echo=print, stop_session_after=False):
     task = tasks.load(task_id)
     if task["status"] in tasks.TERMINAL:
@@ -369,6 +436,16 @@ def run(task_id, echo=print, stop_session_after=False):
     task["status"] = "running"
     tasks.save(task)
     tasks.event(task, None, "running", None)
+    launched = []
+
+    def remember_launch(pid):
+        try:
+            launched.append(ownership.identity(psutil.Process(pid)))
+        except psutil.NoSuchProcess:
+            pass  # daemon failed before it could be used
+
+    session_options = (dict(on_spawn=remember_launch, can_replace=lambda s: s.get("daemon") in launched)
+                       if stop_session_after else {})
     try:
         while True:
             if tasks.cancel_requested(task_id):
@@ -384,7 +461,8 @@ def run(task_id, echo=print, stop_session_after=False):
                 else:
                     task["status"] = "done"
                     task["result"] = {"deliverables": str(deliverables(task)),
-                                      "verified": all(s["status"] == "done" for s in task["steps"] if s["kind"] == "verify")}
+                                      "verified": all(s["status"] == "done" for s in task["steps"] if s["kind"] == "verify"),
+                                      "warnings": task.get("warnings", [])}
                 tasks.event(task, None, task["status"], task.get("error"))
                 break
             g = gate(task, step)
@@ -408,7 +486,7 @@ def run(task_id, echo=print, stop_session_after=False):
                 tasks.event(task, step["id"], "blocked", why)
                 break
             if model != "deterministic":
-                session.ensure(model, context=65536, echo=lambda m: echo("  " + m))
+                session.ensure(model, context=65536, echo=lambda m: echo("  " + m), adapt=True, **session_options)
             step.update(status="running", started=utc(), attempts=step["attempts"] + 1)
             tasks.save(task)
             tasks.event(task, step["id"], "start", {"model": model, "why": why, "attempt": step["attempts"]})
@@ -439,9 +517,10 @@ def run(task_id, echo=print, stop_session_after=False):
         for s in task["steps"]:
             if s["status"] == "running":
                 s["status"] = "pending"
+        if stop_session_after:
+            task["session_cleanup"] = _finish_owned_session(launched, echo)
+            tasks.event(task, None, "session-cleanup", task["session_cleanup"])
         task["runner"] = None
         tasks.save(task)
-        if stop_session_after:
-            session.stop(echo=echo)
     echo(f"task {task_id}: {task['status']}" + (f" - {task['error']}" if task.get("error") else ""))
     return task

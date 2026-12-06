@@ -49,3 +49,17 @@ Source: [strategy workstream](../strategy/README.md). All **proposed**; none cha
 | ADR-031 | Routing minimises expected time-to-verified (switch + uncached prefill + decode + failure × escalation) at task/phase granularity; rules stay as hard constraints ([R07](../research/architecture-optimisation/orchestration/broker-and-hermes.md#2-r07-routing-cost-model)) | Proposed | Broker telemetry available (OPP-10) |
 
 ADR-025…031: endorsed in principle by the PR #1 review (2026-12-05); all remain **Proposed** until their acceptance experiments pass. Phase 0 of the [optimisation roadmap](../research/architecture-optimisation/implementation/roadmap.md) (correctness, resource safety, cancellation) gates further inference optimisation.
+
+## Resource directive decisions (2026-12-05)
+
+Numbered ADR-032..035 (first written as ADR-025..028 on 2026-12-05, renumbered 2026-12-06 because PR #1 defines ADR-025..031).
+
+Evidence: [executive report](../../reports/resource-optimisation-20261205.md).
+
+| ID | Choice | Status | Review trigger / rationale |
+|---|---|---|---|
+| ADR-032 | RAM budget re-admitted at task-step boundaries by controlled relaunch (engine cannot resize live); 1 GiB hysteresis, 600 s minimum age, downgrade only when available < reserve + margin | Trial | A live multi-step task with an actual relaunch; revert with `adapt=False` |
+| ADR-033 | `--kv-grow` not used | Rejected (engine disables it for one GPU with a profile) | New engine version or multi-GPU/elastic VRAM |
+| ADR-034 | Keep DFlash2 although its draft model halves GPU expert slots (325 vs 680) | Accepted baseline | Net +5 % decode in one run; revisit with a smaller draft or more VRAM |
+| ADR-035 | Context by workload: 64K for agents; 16K candidate for single-request repair/ask | Proposed | Repeated matched runs (n >= 3) |
+| ADR-036 | Session idleness from every activity source: engine-busy reads, registered clients (interactive Hermes with a progress probe, in-flight requests) with session-bound heartbeats, and session.activity; supervisor, explicit stop and maximum lifetime always win ([incident](../../reports/incident-20261206-interactive-idle-timeout.md)) | Accepted (P0 fix) | First live interactive Hermes use; revisit when an inference broker (ADR-019) can see requests directly |
