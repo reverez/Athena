@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="330" viewBox="0 0 1100 330" role="img" aria-labelledby="title desc">
+  <title id="title">Short repair-prompt prefill: 44.8 seconds to 8.4–11.5 seconds</title>
+  <desc id="desc">Historical measured prefill timings on 3 December 2026. Baseline 44.8 seconds; resident RAM expert tier 8.4 to 11.5 seconds. Short repair prompt of approximately 455 tokens. Not a general throughput or quality comparison.</desc>
+  <rect width="1100" height="330" rx="16" fill="#101d2e"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="38" y="44" font-size="24" font-weight="700" fill="#f4f7fa">Short repair-prompt prefill latency</text>
+    <text x="38" y="72" font-size="15" fill="#aebed0">Measured · Qwen IQ3_XXS / Strata · ~455 input tokens · 2026-12-03</text>
+    <g stroke="#668098" stroke-opacity=".32">
+      <path d="M260 100V255M400 100V255M540 100V255M680 100V255M820 100V255M960 100V255"/>
+    </g>
+    <g fill="#dbe5ed" font-size="16"><text x="38" y="140">Original baseline</text><text x="38" y="208">Resident RAM tier</text></g>
+    <rect x="260" y="116" width="627.2" height="35" rx="5" fill="#6b849e"/>
+    <rect x="260" y="184" width="117.6" height="35" rx="5" fill="#57c2b5"/>
+    <path d="M377.6 201.5h43.4m0-10v20" stroke="#e5c68a" stroke-width="3" fill="none"/>
+    <text x="901" y="140" fill="#f4f7fa" font-size="17" font-weight="700">44.8 s</text>
+    <text x="435" y="208" fill="#f4f7fa" font-size="17" font-weight="700">8.4–11.5 s</text>
+    <g fill="#aebed0" font-size="13" text-anchor="middle"><text x="260" y="278">0</text><text x="400" y="278">10</text><text x="540" y="278">20</text><text x="680" y="278">30</text><text x="820" y="278">40</text><text x="960" y="278">50 s</text></g>
+    <text x="38" y="309" font-size="13" fill="#aebed0">Range is observed timing spread, not a confidence interval. Lower is better. Source: docs/status.md.</text>
+  </g>
+</svg>
