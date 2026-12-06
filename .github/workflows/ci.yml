@@ -51,6 +51,9 @@ jobs:
       - name: Session activity and idle shutdown
         run: python -B scripts/Test-SessionActivity.py
 
+      - name: Daemon shutdown, verified cleanup and recovery barrier
+        run: python -B scripts/Test-DaemonCleanup.py
+
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
 

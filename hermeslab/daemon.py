@@ -20,6 +20,50 @@ from .paths import (SESSION, SESSION_ACTIVITY, SESSION_STOP, SESSIONS, ensure_st
                     write_json)
 
 import resource_supervisor as rs  # noqa: E402  (scripts/ is on sys.path via paths)
+# The shared cleanup contract of the supervised experiment scripts (PR #1), reused as is, not reimplemented.
+from supervised_run import cleanup_verdict, settle_lease, stop_and_verify_engine  # noqa: E402
+
+EXIT_CLEANUP_NOT_PROVEN = 3  # same meaning as supervised_run.EXIT_FAILED: lease kept, recovery barrier written
+
+
+def shutdown(engine, port, owner, run_dir, write_receipt, cleanup_fn=None, path=None):
+    """The only exit path of a daemon that holds the lease. Never raises for an ordinary exception.
+
+    Fail-closed order:
+    1. Stop and independently verify (stop_and_verify_engine): a stop exception, a missing stop report, a surviving
+       owned process, any running inference engine or a busy port is a failure. An engine object whose launcher was
+       never started launched nothing, so it is verified as "not launched".
+    2. Cleanup not proven: keep the lease and write the durable recovery barrier now, before any receipt or
+       telemetry work that could itself fail.
+    3. Write the receipt (write_receipt(outcome)). A run without a receipt has no evidence of its cleanup, so a
+       failed write also keeps the lease and writes the barrier.
+    4. Only a proven cleanup with a written receipt releases the lease.
+    Returns the outcome: cleanup, cleanup_ok, lease_released, recovery_required and any errors."""
+    path = path or lease.LEASE
+    launched = engine is not None and getattr(engine, "launcher", None) is not None
+    try:
+        cleanup = (cleanup_fn or stop_and_verify_engine)(engine if launched else None, port)
+    except Exception as e:  # noqa: BLE001 - a failed check is a failed cleanup, never a skipped one
+        cleanup = {"ok": False, "launched": launched, "problems": [f"cleanup check raised {e!r}"[:300]]}
+    verdict = cleanup_verdict(None, [cleanup])
+    engines = [engine] if engine is not None else []
+    out = {}
+    if not verdict["ok"]:
+        settle_lease(verdict, owner, out, run_dir, engines=engines, path=path)
+    try:
+        write_receipt({"cleanup": cleanup, "cleanup_ok": verdict["ok"], "cleanup_problems": verdict["problems"],
+                       "lease_released": False if not verdict["ok"] else "after this receipt"})
+        out["receipt_written"] = True
+    except Exception as e:  # noqa: BLE001
+        out["receipt_written"] = False
+        out["receipt_error"] = repr(e)[:300]
+    if verdict["ok"]:
+        if not out["receipt_written"]:
+            verdict = {"ok": False, "problems": [f"receipt not written: {out['receipt_error']}"]}
+        settle_lease(verdict, owner, out, run_dir, engines=engines, path=path)
+    out["cleanup_detail"] = cleanup
+    out["recovery_required"] = not out["cleanup_ok"]
+    return out
 
 
 def serve(engine, tick, state, publish, idle_timeout_s, max_lifetime_s, engine_activity,
@@ -80,8 +124,7 @@ def main(argv=None):
     context = a.context or spec["default_context"]
     if context not in spec["contexts"]:
         raise SystemExit(f"context {context} not verified for {a.model}: {spec['contexts']}")
-    receipt_dir = SESSIONS / f"{stamp()}-{a.model}"
-    receipt_dir.mkdir(parents=True)
+    receipt_dir = unique_dir(SESSIONS, f"{stamp()}-{a.model}")
     me = ownership.me()
     state = {"schema": 1, "status": "starting", "model": a.model, "engine": spec["engine"], "port": a.port,
              "context": context, "daemon": me, "engine_processes": [], "started": utc(), "ready_at": None,
@@ -179,34 +222,82 @@ def main(argv=None):
         publish(status="ready", ready_at=utc(), model_id=model_id, engine_processes=list(engine.owned.values()))
         state["reason"] = serve(engine, tick, state, publish, idle_timeout_s=a.idle_minutes * 60,
                                 max_lifetime_s=a.max_hours * 3600, engine_activity=engine_activity)
-    except Exception as e:  # noqa: BLE001 - every failure path still stops the engine
-        exit_code = 1
-        state["reason"] = str(e)
-        (receipt_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
-        publish(status="failed" if state["status"] != "ready" else "stopping")
+    except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - every failure path still stops the engine
+        cancelled = isinstance(e, KeyboardInterrupt)
+        exit_code = 130 if cancelled else 1
+        state["reason"] = "cancelled (interrupted)" if cancelled else str(e)
+        best_effort(lambda: (receipt_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8"))
+        best_effort(lambda: publish(status="failed" if state["status"] != "ready" else "stopping"))
     finally:
         if state["status"] not in ("failed",):
-            publish(status="stopping")
-        stop_report = engine.stop() if engine is not None else None
-        end = sampler.sample()
-        telemetry.close()
-        rs.write_atomic(receipt_dir / "receipt.json", {
-            "model": a.model, "model_id": state.get("model_id"), "context": context, "admission": state.get("admission"),
-            "policy": dataclasses.asdict(policy), "started": state["started"], "ready_at": state["ready_at"],
-            "ended": utc(), "reason": state["reason"], "last_activity_check": state.get("activity"), "samples": summary["samples"], "warnings": summary["warnings"],
-            "abort": summary["abort"], "min_available_gib": summary["min_available_gib"],
-            "max_gpu_temp_c": summary["max_gpu_temp_c"],
-            "system_write_gib": round((end["disk_write_bytes"] - first["disk_write_bytes"]) / 2**30, 3),
-            "system_read_gib": round((end["disk_read_bytes"] - first["disk_read_bytes"]) / 2**30, 3),
-            "engine": summary["engine"], "memory_accounting": rs.memory_accounting(state.get("admission"), budget,
-                                                                                    summary),
-            "stop": stop_report, "top_logical_writers": rs.writer_deltas(writers0, rs.top_writers(), 10),
-            "unavailable_sensors": rs.Sampler.UNAVAILABLE})
+            best_effort(lambda: publish(status="stopping"))
+
+        def receipt_base():
+            # Telemetry and accounting are evidence, not gates: a failure here is recorded, never a reason to skip
+            # cleanup verification or to release the lease without it.
+            base = {"model": a.model, "model_id": state.get("model_id"), "context": context,
+                    "admission": state.get("admission"), "policy": dataclasses.asdict(policy),
+                    "started": state["started"], "ready_at": state["ready_at"], "ended": utc(),
+                    "reason": state["reason"], "last_activity_check": state.get("activity"),
+                    "samples": summary["samples"], "warnings": summary["warnings"], "abort": summary["abort"],
+                    "min_available_gib": summary["min_available_gib"], "max_gpu_temp_c": summary["max_gpu_temp_c"],
+                    "engine": summary["engine"], "unavailable_sensors": rs.Sampler.UNAVAILABLE, "telemetry_errors": []}
+            for key, fn in (("telemetry_close", telemetry.close),
+                            ("io", lambda: base.update(
+                                system_write_gib=round((end()["disk_write_bytes"] - first["disk_write_bytes"]) / 2**30, 3),
+                                system_read_gib=round((end()["disk_read_bytes"] - first["disk_read_bytes"]) / 2**30, 3))),
+                            ("memory_accounting", lambda: base.update(
+                                memory_accounting=rs.memory_accounting(state.get("admission"), budget, summary))),
+                            ("top_logical_writers", lambda: base.update(
+                                top_logical_writers=rs.writer_deltas(writers0, rs.top_writers(), 10)))):
+                try:
+                    fn()
+                except Exception as e:  # noqa: BLE001
+                    base["telemetry_errors"].append(f"{key}: {e!r}"[:300])
+            return base
+
+        end_sample = {}
+
+        def end():
+            if not end_sample:
+                end_sample.update(sampler.sample())
+            return end_sample
+
+        def write_receipt(outcome):
+            rs.write_atomic(receipt_dir / "receipt.json", {**receipt_base(), "stop": outcome.get("cleanup"), **outcome})
+
+        out = shutdown(engine, a.port, me, receipt_dir, write_receipt)
+        if not out["cleanup_ok"]:
+            exit_code = EXIT_CLEANUP_NOT_PROVEN
         final = "failed" if exit_code and state["status"] in ("starting", "failed") else "stopped"
-        publish(status=final, engine_processes=[], stopped_at=utc())
-        SESSION_STOP.unlink(missing_ok=True)
-        lease.release(me)
+        best_effort(lambda: publish(status=final, engine_processes=[], stopped_at=utc(), cleanup_ok=out["cleanup_ok"],
+                                    lease_released=out["lease_released"], recovery_required=out["recovery_required"],
+                                    cleanup_problems=out["cleanup"]["problems"],
+                                    recovery_barrier_error=out.get("recovery_barrier_error"),
+                                    receipt_error=out.get("receipt_error")))
+        best_effort(lambda: SESSION_STOP.unlink(missing_ok=True))
     return exit_code
+
+
+def unique_dir(parent, name):
+    """Create parent/name, or name-2, name-3, ... (stamps are per second; mkdir without exist_ok is atomic)."""
+    parent.mkdir(parents=True, exist_ok=True)
+    for i in range(1, 1000):
+        d = parent / (name if i == 1 else f"{name}-{i}")
+        try:
+            d.mkdir()
+            return d
+        except FileExistsError:
+            continue
+    raise RuntimeError(f"no free receipt directory for {name}")
+
+
+def best_effort(fn):
+    """Run a state/evidence write that must never prevent cleanup or lease settlement."""
+    try:
+        fn()
+    except Exception as e:  # noqa: BLE001
+        print(f"WARNING: {e!r}", file=sys.stderr)
 
 
 if __name__ == "__main__":

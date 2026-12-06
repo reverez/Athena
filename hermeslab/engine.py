@@ -70,6 +70,8 @@ class Engine:
         self.capped = set()
         self.model_id = None
         self.env = None
+        self._stop_cmd = None    # set by start(); stop() must also work when start() refused before launching
+        self._cwd = None
 
     # ------------------------------------------------------------------ commands
     def _qwen(self):

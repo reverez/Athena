@@ -25,11 +25,16 @@ Created with an exclusive create (O_EXCL). Holds `{purpose, owner: {pid, create_
 A lease is stale only when its owner record no longer matches a live process (pid, create time and name).
 Every inference user takes it: the session daemon (`session:<model>`) and the benchmark launcher
 (`bench:<label>`). Nobody deletes a live lease.
+The session daemon releases its lease only after `stop_and_verify_engine` proves the engine, its owned processes
+and the port are gone and the session receipt is written; otherwise it keeps the lease and writes the recovery
+barrier `state/recovery-required.json` first (issue #5). `acquire()` refuses while the barrier exists.
 
 ## Session (`state/session.json`)
 `{schema, status: starting|ready|stopping|stopped|failed, model, model_id, engine, port, context,
 ram_budget_gib, admission, daemon: owner-record, engine_processes: [owner-record], started, ready_at,
-idle_timeout_s, max_lifetime_s, reason, receipt_dir}`. Clients talk to `http://127.0.0.1:<port>/v1`
+idle_timeout_s, max_lifetime_s, reason, receipt_dir}`, plus after shutdown `{stopped_at, cleanup_ok,
+lease_released, recovery_required, cleanup_problems, recovery_barrier_error, receipt_error}` (additive; status
+values unchanged). `recovery_required: true` means the lease was kept and the barrier written; daemon exit code 3. Clients talk to `http://127.0.0.1:<port>/v1`
 (OpenAI-compatible) only when `status == ready`, and touch `session.activity` on use.
 
 ## Task (`state/tasks/<id>/task.json`)
