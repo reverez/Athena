@@ -28,7 +28,8 @@ Live use (owner's machine, main checkout only): `.\hermeslab.ps1 status | selfte
 ## Working rules
 - Branches, worktrees, shared files, commit and PR conventions: [Git workflow](docs/git-workflow.md).
   Live inference runs only from the main checkout; code in your own worktree.
-- Process and definition of done: [contributing](docs/contributing.md).
+- Process and definition of done: [contributing](docs/contributing.md). Record claims, checkpoints
+  and reviews using the [GitHub coordination protocol](docs/contributing.md#github-coordination-protocol).
 - Evidence: record actual flags, raw results and failures as new receipts; never overwrite old ones;
   update manifest, journal and docs when a milestone changes. Do not claim capability beyond receipts.
 - Reuse first: prefer integrating existing open-source tools over new frameworks; propose architecture

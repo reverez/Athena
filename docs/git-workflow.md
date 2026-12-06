@@ -3,6 +3,8 @@
 Repository: `github.com/reverez/Athena` (remote `origin`). Local checkout: the `Hermes-Lab` directory,
 which also holds the local-only models, runtimes and state. Several Claude and Codex sessions work in
 parallel; this page keeps them from colliding. Process rules in [contributing](contributing.md) still apply.
+Record ownership, handoffs and exact-commit review evidence using the
+[GitHub coordination protocol](contributing.md#github-coordination-protocol).
 
 ## Branches
 
