@@ -120,7 +120,7 @@ Date: 2026-12-06. Read with [capability inventory](README.md) and [literature](l
 - Gate: same CSV/Parquet fixture results cross-checked with independent Python; type/null handling, join correctness, repeatability and peak RSS. Avoid separate warehouse and redundant DataFrames.
 
 ### D04 — Document generation and plotting (SCREENING, blueprint tools; E; P2)
-- [python-docx](https://github.com/python-openxml/python-docx), [openpyxl](https://github.com/soxhub/openpyxl) (canonical upstream location must be rechecked; prefer official https://openpyxl.readthedocs.io/), [Matplotlib](https://github.com/matplotlib/matplotlib), [Pandoc](https://github.com/jgm/pandoc), [Jupyter](https://github.com/jupyter/jupyter). Use existing template/document APIs instead of generating binary formats; charts from computed data. No mandatory Jupyter server. Pin libraries and verify licences.
+- [python-docx](https://github.com/python-openxml/python-docx), [openpyxl official documentation](https://openpyxl.readthedocs.io/) (upstream repository and licence still to verify), [Matplotlib](https://github.com/matplotlib/matplotlib), [Pandoc](https://github.com/jgm/pandoc), [Jupyter](https://github.com/jupyter/jupyter). Use existing template/document APIs instead of generating binary formats; charts from computed data. No mandatory Jupyter server. Pin libraries and verify licences.
 - Gate: generated document opens, expected headings/numbers/citations, render pages/tables, no external links/macros unexpectedly; deterministic data and formula audit. Use lightweight Markdown as canonical artifact when adequate.
 
 ### D05 — Autoresearch / AIDE / OpenEvolve (METHOD first; B/C; P2)
@@ -166,6 +166,40 @@ Date: 2026-12-06. Read with [capability inventory](README.md) and [literature](l
 ### V06 — Supply-chain/static checks (SCREENING; E; P1)
 - [Ruff](https://github.com/astral-sh/ruff), [Pyright](https://github.com/microsoft/pyright), [pip-audit](https://github.com/pypa/pip-audit), [OSV-Scanner](https://github.com/google/osv-scanner), [CycloneDX Python](https://github.com/CycloneDX/cyclonedx-python). Use lockfile-based checks and SBOM when adopting dependencies; vulnerability databases may need network, metadata can reveal project dependencies. Prefer existing project tooling, explicit network policy and pinned scanner; no automatic upgrades or security weakening.
 - Gate: known vulnerable synthetic lockfile and clean fixture, no installation/remote upload; diagnostic results triaged by user/developer. A clean scanner report is not assurance of safety.
+
+## 8. Additional lightweight components: composition, typed contracts and experience
+
+### X01 — Agent Skills standard and published skills (REUSE FORMAT; C; P1)
+- [Agent Skills](https://agentskills.io/), [Anthropic examples](https://github.com/anthropics/skills) (README blob 4171c2c9eba15bf2bdefb496d941ba559368438b). Portable skill folders with instructions, supporting resources and scripts; discover brief metadata first, load only selected instructions. Hermes already has skills. Reuse the format and author Athena-specific skills, not a competing loader. Verify the licence of each specific skill: repository examples and proprietary/document skill assets need not have the same terms. Do not assume all published skills are open-source or safe.
+- Treat skill instructions and scripts as untrusted until reviewed, pin revision/hash, declare input/output, permissions and dependency limits. Default read-only. Never allow a learned skill to alter system safety rules or silently install dependencies.
+- Gate: same task with/without skill; measure context and acceptance, malicious or obsolete skill ignored, no extra privileges, scoped discovery. Keep verified skill revisions and provenance.
+
+### X02 — Pydantic and pluggy (REUSE LIBRARY only if current contracts insufficient; C; P1/P2)
+- [Pydantic](https://github.com/pydantic/pydantic) (README blob a34e7ed34249a7eb8615514ad87ebe49b9dcc9de): Python type-based validation; use strict schemas for task input, receipt, tool arguments and results where existing validators insufficient. Do not install Pydantic AI or Logfire by default. Coercion can hide malformed input; strict validation plus explicit semantic/permission checks, reject unknown fields as appropriate. Gate: invalid arguments, unknown fields, path traversal, version migration and predictable error output.
+- [pluggy](https://github.com/pytest-dev/pluggy) (README blob 50381f71a8527aad2ac4306bedeb230c3268a640): lightweight hookspec/hookimpl and plugin manager used by pytest. Potential alternative to importing Cordis into Python architecture. Direct function/interface registry is simpler; use pluggy only if multiple independently developed adapters require stable hooks. Plugin registration does not sandbox code. Gate: explicit allowlist, duplicate-owner rejection, optional plugin disabled, exception/cancellation and deterministic cleanup. No dynamic third-party package loading by agents.
+
+### X03 — OpenTelemetry Python (STUDY interoperability; C; P2)
+- [Repository](https://github.com/open-telemetry/opentelemetry-python) (README blob 18e91ee57e43787db3790bffcb43e46abae0571b). Trace/metric/log conventions for cross-process diagnosis. Athena already owns JSON receipts; borrow correlation ID and span concepts for queue → model load → prefill → decode → verification, not another mandatory collector. Keep local exporter only, redact prompt/code/credential content, sample/bound disk writes.
+- Gate: deterministic stub produces complete correlated trace from task to receipt, cancellation/error marked accurately, no network and negligible overhead. Export only if interoperability needed.
+
+### X04 — Additional directly observed data/optimization sources (C)
+- DuckDB README blob f9cd154ac7c41b49784cc66e659d60412d468fce confirms in-process operation, CLI/Python clients and remote access capability; remote access is a risk to disable, not a desired default. Polars README blob 3bec3488d1b787692dfdf365696f94b944d4dbf9 describes vectorized multi-threaded query engine and spill to disk; cap threads/memory and track spill writes under Athena's storage policy. D03 remains a candidate blueprint, not a dependency mandate.
+- SALib README.rst blob f5558869ec8ae687521d6a71652333d241e5f81b confirms Python sensitivity methods; use sample budgets and analytic fixture per D02. GEPA README blob 554b6d58a45b727feaa5d2c81b7077ee8ca73479 confirms textual-parameter optimization via reflective mutation and Pareto selection; use frozen prompts/configurations only per I02. Advertised external gains are not local predictions.
+
+## 9. Observed root licence files (not full dependency/licence audit)
+
+Read directly on upstream default branches, 2026-12-06. These are licence-file blob IDs, not commit pins. Recheck actual selected revision, notices, transitive and model/data terms before incorporation. No third-party code copied by this documentation.
+
+| Project | Observed root licence | File blob |
+|---|---|---|
+| DeepSeek Harness | MIT | c1f7a78e89e4e4dc7b86664c3b3c76eb5eee1785 |
+| PaperQA2 | Apache-2.0 | 7d89c6e2d7dea1388df7efe33222068cdd784f8b |
+| Docling | MIT | 6684a401bf0f700fd37104ab7c8da340036f7166 |
+| DSPy | MIT | be3f5c0e3fc7e6b0e7c9dddd9db313ab15bfa62b |
+| XGrammar | Apache-2.0 | 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64 |
+| GEPA | MIT-style permission grant | a2d71aed19ccc43d94b9c3afe6430da9b2277f32 |
+
+The exact root LICENSE fetch for sqlite-vec and Hypothesis was unavailable; resolve their actual licence locations at candidate pin before incorporation. Other sources have licence review pending unless recorded in prior Athena registry. Missing a licence file is not permission to copy code.
 
 ## Summary
 
