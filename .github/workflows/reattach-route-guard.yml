@@ -1,0 +1,27 @@
+name: Reattach route guard follow-up
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/reattach_route_guard/**'
+      - 'hermeslab/hermes.py'
+      - 'hermeslab/activity.py'
+      - '.github/workflows/reattach-route-guard.yml'
+  push:
+    paths:
+      - 'benchmarks/reattach_route_guard/**'
+      - 'hermeslab/hermes.py'
+      - 'hermeslab/activity.py'
+      - '.github/workflows/reattach-route-guard.yml'
+permissions:
+  contents: read
+jobs:
+  regressions:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check psutil pyyaml
+      - run: python -B -m unittest discover -s benchmarks/reattach_route_guard -p "test_*.py" -v
