@@ -29,6 +29,10 @@ This is the source-level research pass for the Athena deep-architecture directiv
 | R09/R10/R12: repo context, SWE workflows, experimentation | [orchestration/repository-understanding-and-swe-workflows.md](orchestration/repository-understanding-and-swe-workflows.md) |
 | R11: Windows sandboxing | [assurance/windows-sandboxing.md](assurance/windows-sandboxing.md) |
 
+## Follow-up research (2026-12-06)
+
+[Decode throughput research](decode-throughput-research.md) — latest resource matrix, physical-read roofline, trace attribution, exact-expert cache/speculation experiments and staged targets. Supplements R02–R06; no runtime changes or new experiment authorisation.
+
 ## Evidence levels
 
 | Level | Meaning |
