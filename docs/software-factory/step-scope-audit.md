@@ -33,3 +33,22 @@ python -B -m unittest factory.tests.test_scope_audit -v
 ```
 
 Eight synthetic methods exercise explicit file lists, modifications/additions/deletions, protected metadata, Windows aliases, stale baseline, malformed inventories and deterministic reporting. Included automatically by existing portable Factory test discovery; no new workflow or dependency. No live pilot, actual enforcement or merge is authorized.
+
+## Bounded workspace inventory helper
+
+`factory.inventory.capture(root, limits=Limits())` provides the read-only file inventory for a coordinator-approved, quiescent workspace. It performs two bounded full traversals; checks every ancestor of the root for links/reparse points; refuses nonregular files, hard links, unsupported relative names, incomplete reads, and detected drift in file identity/content or directory metadata. The default caps are 10,000 files, 20,000 entries, 5 MiB per file and 200 MiB total per pass. No files are intentionally excluded. This is deliberately conservative; unsupported repositories need a reviewed policy, not silently omitted files.
+
+```python
+from factory.inventory import capture
+from factory.scope_audit import Scope, audit
+
+before = capture(approved_workspace)
+scope = Scope.freeze(step["allowed_files"], before["inventory"])
+# Existing supervised runner executes and settles the process here.
+after = capture(approved_workspace)
+report = audit(scope, before["inventory"], after["inventory"])
+```
+
+The caller must ensure quiescence and protect the root, policy and receipt custody. Double capture is not atomic or safe against a hostile concurrent writer; there are still path race windows. Empty directories are checked for stability within capture but are not included in the file-content manifest. ACLs, alternate data streams, directory-only changes, restored transient edits and outside-tree writes are not detected. The helper does not enforce isolation or execute, repair, delete, or promote anything. Existing task/approval and independent verifier authority remains unchanged.
+
+Ten additional portable tests use temporary directories to check real file hashing, protected metadata, limits, hard links, symlink/reparse rejection, drift and incomplete reads. Symlink/hard-link creation controls may skip if the host disallows creation; the reparse-attribute control is mandatory. The existing Factory CI discovers them.
