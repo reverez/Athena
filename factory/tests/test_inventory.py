@@ -90,6 +90,24 @@ class InventoryTests(unittest.TestCase):
         fake.st_file_attributes = 0
         self.assertTrue(inventory.plain(fake))
 
+    def test_windows_path_and_handle_metadata_views(self):
+        from types import SimpleNamespace
+        import stat
+        attrs = dict(st_dev=1, st_ino=42, st_mode=stat.S_IFREG | 0o666,
+                     st_nlink=1, st_size=3, st_mtime_ns=10, st_ctime_ns=20,
+                     st_file_attributes=0)
+        path_stat = SimpleNamespace(**attrs)
+        handle_stat = SimpleNamespace(**{**attrs, "st_mtime_ns": 11,
+                                        "st_file_attributes": 32})
+        with patch.object(inventory.os, "name", "nt"):
+            self.assertTrue(inventory.same_file(path_stat, handle_stat))
+            self.assertNotEqual(inventory.identity(path_stat), inventory.identity(handle_stat))
+            for changes in ({"st_dev": 2}, {"st_ino": 43}, {"st_size": 4},
+                            {"st_nlink": 2}, {"st_file_attributes": inventory.REPARSE},
+                            {"st_mode": stat.S_IFDIR}):
+                changed = SimpleNamespace(**{**attrs, **changes})
+                self.assertFalse(inventory.same_file(path_stat, changed), changes)
+
     def test_detected_between_pass_mutation(self):
         original = inventory.capture_once
         calls = 0
