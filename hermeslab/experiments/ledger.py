@@ -10,9 +10,11 @@ Committed head (#66): the hash chain alone accepts any intact prefix, so deletin
 go unnoticed and resume would hand back their evaluation reservations. After each record is fsynced, the writer
 atomically replaces ``ledger.head`` with ``{schema, seq, hash}`` of that record. On open the ledger must still hold
 that record with that hash; it may be at most one record ahead (the writer died between the record's fsync and the
-checkpoint), in which case the head is advanced. Anything else fails closed. This detects truncation and
-substitution of committed records; a same-user process that rewrites both files consistently is not prevented
-without an external trust boundary (#11).
+checkpoint), in which case the head is advanced. Anything else fails closed, before any tail repair, leaving the
+files as found. This detects truncation and substitution of committed records after a process interruption; it
+is not a power-loss durability qualification (the rename's metadata may not be durable on Windows), and a
+same-user process that rewrites both files consistently is not prevented without an external trust boundary
+(#11).
 
 Reproducibility: ``decision_digest`` hashes the records with volatile fields removed (wall-clock times, measured
 durations, chain hashes), so two runs of the same spec with deterministic stubs produce the same digest.
@@ -122,7 +124,7 @@ def head_problems(records, head_path):
     if seq >= len(records):
         return [f"committed record {seq} missing: ledger holds {len(records)} record(s); a committed suffix was "
                 "removed"], 0
-    if records[seq].get("hash") != digest:
+    if not isinstance(records[seq], dict) or records[seq].get("hash") != digest:
         return [f"record {seq} does not match the committed head hash"], 0
     ahead = len(records) - 1 - seq
     if ahead > 1:
@@ -143,18 +145,34 @@ def write_head(run_dir, rec):
     os.replace(tmp, run_dir / HEAD_NAME)
 
 
-def verify(path):
+def verify_status(path):
+    """{"integrity", "problems"}. ``integrity`` names what was actually established:
+
+    - ``checkpoint-verified``: the hash chain is intact and matches the committed head checkpoint, so no committed
+      suffix is missing (process-interruption guarantee; see docs/experiment-engine.md);
+    - ``chain-only``: the hash chain is intact but there is no ``ledger.head`` (ledgers written before #66, or a
+      deleted checkpoint). An intact prefix with a removed suffix looks the same, so this is weaker;
+    - ``failed``: any problem, including a torn final line or a checkpoint mismatch.
+    """
     try:
         records, torn = _read(path)
     except LedgerCorrupt as e:
-        return [str(e)]
+        return {"integrity": "failed", "problems": [str(e)]}
     problems = verify_records(records) if records else [f"{path}: no complete records"]
     head_path = Path(path).with_name(HEAD_NAME)
-    if head_path.exists():  # ledgers written before #66 have no checkpoint; they stay verifiable by chain only
+    has_head = head_path.exists()
+    if has_head and not problems:  # compare the checkpoint only against a structurally valid chain
         problems += head_problems(records, head_path)[0]
     if torn:
         problems.append(f"torn final line ({len(torn)} bytes) after record {len(records) - 1}")
-    return problems
+    level = "failed" if problems else ("checkpoint-verified" if has_head else "chain-only")
+    return {"integrity": level, "problems": problems}
+
+
+def verify(path):
+    """Problems found (empty when nothing is wrong). A ledger without a checkpoint can pass here on its chain
+    alone; use ``verify_status`` to tell chain-only from checkpoint-verified integrity."""
+    return verify_status(path)["problems"]
 
 
 def decision_digest(records, exclude_kinds=("resume",)):
@@ -202,6 +220,12 @@ class Ledger:
             problems = verify_records(records)
             if problems:
                 raise LedgerCorrupt(f"{led.path}: " + "; ".join(problems))
+            # Judge the committed head against the parsed records BEFORE any repair: a refusal must leave the
+            # ledger bytes, any torn tail and any temporary checkpoint exactly as found, as evidence.
+            head_errors, ahead = head_problems(records, led.run_dir / HEAD_NAME)
+            if head_errors:
+                raise LedgerCorrupt(f"{led.path}: " + "; ".join(head_errors) + " (refusing to resume: committed "
+                                    "evaluation reservations are never refunded)")
             if torn:
                 # Preserve the evidence before truncating, even after a second interruption at the same offset.
                 with tempfile.NamedTemporaryFile(dir=led.run_dir, prefix=f"ledger.torn-{len(records)}-",
@@ -224,10 +248,6 @@ class Ledger:
                 led.completed_tail = {"record": len(records) - 1}
             # A leftover temporary checkpoint means the writer died before the rename: the previous head stands.
             (led.run_dir / (HEAD_NAME + ".tmp")).unlink(missing_ok=True)
-            head_errors, ahead = head_problems(records, led.run_dir / HEAD_NAME)
-            if head_errors:
-                raise LedgerCorrupt(f"{led.path}: " + "; ".join(head_errors) + " (refusing to resume: committed "
-                                    "evaluation reservations are never refunded)")
             if ahead:
                 write_head(led.run_dir, records[-1])
                 led.head_advanced = {"from": records[-2]["seq"], "to": records[-1]["seq"]}

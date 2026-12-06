@@ -40,8 +40,25 @@ checkpointed record with the same hash. It may be at most one record ahead, whic
 writer died between the record and its checkpoint; the head is then advanced. Missing committed
 records, a hash mismatch, a ledger further ahead, or a missing or malformed checkpoint for a non-empty
 ledger all refuse to resume. A deleted suffix therefore never refunds evaluation reservations.
-Preserve `ledger.head` with the ledger. Ledgers written before the checkpoint existed can still be
-verified through the CLI, but cannot be resumed.
+The head is checked against the parsed records before any torn-tail repair. A refusal leaves the
+ledger bytes, the torn tail and any `ledger.head.tmp` exactly as found. A resume records any repair it
+made in its `resume` record (`torn_tail`, `completed_tail`, `head_advanced`).
+
+Preserve `ledger.head` with the ledger. `python -B -m hermeslab.experiments verify` reports
+`"integrity"`, which takes one of three values:
+- `checkpoint-verified`: the chain is intact and matches the head.
+- `chain-only`: the chain is intact but there is no `ledger.head`. This is what ledgers written before
+  the checkpoint existed report. It is weaker, because a prefix whose suffix was removed looks the same.
+- `failed`.
+
+A `chain-only` ledger can still be read, but it cannot be resumed.
+
+**Interruption, not power loss.** The guarantee covers a process that is killed or crashes, at any
+point, with the files left by the operating system intact. The record and the temporary checkpoint
+are fsynced, but `os.replace` alone does not make the rename's metadata durable on Windows. After a
+power loss the checkpoint may point to an earlier record or be missing. The engine then refuses or
+advances by one record as described above; it never refunds budget. This is not a power-loss
+durability qualification.
 
 ## Limits
 

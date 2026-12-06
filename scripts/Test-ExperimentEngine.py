@@ -487,6 +487,88 @@ with ledger.Ledger.open(run_md):
     pass
 check("restored head accepted", True)
 
+# Review corrections (PR #71): head checked before repair; chain-only vs checkpoint-verified ---------------------
+r_ty, run_ty = interrupted_run()
+lines_ty = lines_of(run_ty)
+for name, junk in (("JSON list", b"[1, 2]\n"), ("JSON null", b"null\n")):
+    (run_ty / "ledger.jsonl").write_bytes(b"".join(lines_ty[:-1]) + junk)  # head points at this index
+    try:
+        st_ty = ledger.verify_status(run_ty / "ledger.jsonl")
+        check(f"verify: malformed committed record ({name}) with a head is a failure, not an exception",
+              st_ty["integrity"] == "failed" and st_ty["problems"], st_ty)
+    except Exception as exc:
+        check(f"verify: malformed committed record ({name}) with a head is a failure, not an exception", False,
+              repr(exc))
+    check(f"open: malformed committed record ({name}) refuses with LedgerCorrupt", refuses(run_ty))
+(run_ty / "ledger.jsonl").write_bytes(b"".join(lines_ty))
+check("verify_status: chain and head intact -> checkpoint-verified",
+      ledger.verify_status(run_ty / "ledger.jsonl")["integrity"] == "checkpoint-verified")
+saved_head = (run_ty / ledger.HEAD_NAME).read_bytes()
+(run_ty / ledger.HEAD_NAME).unlink()
+st_legacy = ledger.verify_status(run_ty / "ledger.jsonl")
+check("verify_status: no head -> chain-only, readable but not reported as checkpoint-verified",
+      st_legacy == {"integrity": "chain-only", "problems": []}, st_legacy)
+with redirect_stdout(io.StringIO()) as out_cli:
+    rc_cli = cli.main(["verify", str(run_ty)])
+check("CLI verify shows chain-only for a ledger without a head", rc_cli == 0
+      and json.loads(out_cli.getvalue())["integrity"] == "chain-only")
+(run_ty / ledger.HEAD_NAME).write_bytes(saved_head)
+
+
+def untouched_refusal(run_dir, label):
+    before = {p.name: p.read_bytes() for p in run_dir.iterdir() if p.is_file() and p.name != "ledger.lock"}
+    refused = refuses(run_dir)
+    after = {p.name: p.read_bytes() for p in run_dir.iterdir() if p.is_file() and p.name != "ledger.lock"}
+    check(f"{label}: refused, files left exactly as found (no truncation, sidecar or tmp cleanup)",
+          refused and before == after, sorted(set(before) ^ set(after)))
+
+
+r_pc, run_pc = interrupted_run()
+lines_pc = lines_of(run_pc)
+(run_pc / "ledger.jsonl").write_bytes(b"".join(lines_pc[:-1]) + lines_pc[-1][: len(lines_pc[-1]) // 2])
+(run_pc / (ledger.HEAD_NAME + ".tmp")).write_bytes(b'{"schema": "hermeslab.ledger-he')
+untouched_refusal(run_pc, "partially corrupted committed last record")
+r_mt, run_mt = interrupted_run()
+raw_mt = (run_mt / "ledger.jsonl").read_bytes()
+(run_mt / "ledger.jsonl").write_bytes(raw_mt + b'{"seq": 99, "kind": "cand')
+(run_mt / ledger.HEAD_NAME).unlink()
+untouched_refusal(run_mt, "missing head with a torn tail")
+r_mf, run_mf = interrupted_run()
+raw_mf = (run_mf / "ledger.jsonl").read_bytes()
+(run_mf / "ledger.jsonl").write_bytes(raw_mf + b'{"seq": 99, "kind": "cand')
+(run_mf / ledger.HEAD_NAME).write_bytes(b"{oops")
+untouched_refusal(run_mf, "malformed head with a torn tail")
+
+r_rr, base_rr = workspace()
+ck2 = {"n": 0}
+
+
+def head_dies_once(run_dir, rec):
+    ck2["n"] += 1
+    if ck2["n"] == 15:
+        raise sp.Interrupted("simulated kill after the record fsync, before the checkpoint")
+    return real_write_head(run_dir, rec)
+
+
+ledger.write_head = head_dies_once
+try:
+    run(r_rr, base_rr / "run", MAIN_SCRIPT)
+except sp.Interrupted:
+    pass
+finally:
+    ledger.write_head = real_write_head
+s_rr, _ = run(r_rr, base_rr / "run", MAIN_SCRIPT)
+res_rr = next(r for r in statuses(s_rr)[1] if r["kind"] == "resume")
+check("resume receipt records the head advance (and no torn or completed tail)",
+      res_rr["head_advanced"] is not None and res_rr["torn_tail"] is None and res_rr["completed_tail"] is None,
+      res_rr)
+r_rc, run_rc = interrupted_run()
+raw_rc = (run_rc / "ledger.jsonl").read_bytes()
+(run_rc / "ledger.jsonl").write_bytes(raw_rc[:-1])
+s_rc, _ = run(r_rc, run_rc, MAIN_SCRIPT)
+res_rc = next(r for r in statuses(s_rc)[1] if r["kind"] == "resume")
+check("resume receipt records a completed unterminated tail", res_rc["completed_tail"] is not None)
+
 # #65 tail recovery with the checkpoint ------------------------------------------------------------------------
 r_ut2, run_ut2 = interrupted_run()
 lines_ut2 = lines_of(run_ut2)
