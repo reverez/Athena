@@ -256,12 +256,17 @@ check("a meter that never reports cannot hold an idle session past the grace",
       r.startswith("idle for") and IDLE + 0.9 <= secs < IDLE + 2.5, (r, secs))
 
 def stop_soon():
-    threading.Timer(1.5, paths.SESSION_STOP.touch).start()
+    threading.Timer(1.5, lambda: activity.request_stop(SESSION_STATE, paths.SESSION_STOP)).start()
 
 
 r, secs, _ = run_serve(busy_until=30.0, before=stop_soon)
 check("explicit stop wins during active work", r == "stop requested" and secs < 3.0, (r, secs))
 paths.SESSION_STOP.unlink(missing_ok=True)
+
+r, _, _ = run_serve(busy_until=1.0, max_lifetime_s=0.4,
+                    before=lambda: activity.request_stop({**SESSION_STATE, "receipt_dir": "previous"},
+                                                          paths.SESSION_STOP))
+check("stop marker for an older session cannot stop its successor", r.startswith("maximum lifetime"), r)
 
 r, secs, _ = run_serve(busy_until=30.0, abort_after=1.5)
 check("supervisor abort wins during active work", r.startswith("raised: supervisor abort") and secs < 3.0, (r, secs))

@@ -10,7 +10,7 @@ Session and task state live under `state/` (git-ignored, inside Hermes-Lab).
 | Path | Writer | Purpose |
 |---|---|---|
 | `state/session.json` | session daemon only | live session status |
-| `state/session.stop` | anyone | request the daemon to stop |
+| `state/session.stop` | session client | stop request bound to the daemon identity and receipt directory |
 | `state/session.activity` | clients (touch) | last-use time for the idle timeout |
 | `state/sessions/<stamp>/` | session daemon | telemetry.jsonl, receipt.json, engine logs |
 | `state/tasks/<id>/task.json` | task runner (atomic replace) | durable task state |

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import psutil
 
-from . import context, hermes, router, sandbox, session, tasks
-from .paths import TASKS, utc
+from . import context, hermes, ownership, router, sandbox, session, tasks
+from .paths import TASKS, read_json, utc
 
 PY_ALIASES = {"python", "python3", "py", "python.exe"}
 
@@ -405,6 +405,26 @@ def on_failure(task, step, echo):
 
 
 # ---------------------------------------------------------------------------- main loop
+def _finish_owned_session(launched, echo):
+    active = session.current()
+    if not active or active.get("daemon") not in launched:
+        return {"status": "no owned session to stop"}
+    try:
+        if active["status"] == "ready":
+            final = session.stop_if_unattached(active, echo=echo)
+        else:
+            final = session.stop(expected=active, echo=echo)
+        if not final:
+            return {"status": "stop deferred", "ok": False}
+        receipt_path = Path(final["receipt_dir"]) / "receipt.json"
+        receipt = read_json(receipt_path, {})
+        return {"status": final["status"], "receipt": str(receipt_path), "reason": final.get("reason"),
+                "ok": receipt.get("cleanup_ok") is True and receipt.get("lease_released") is True,
+                "abort": receipt.get("abort")}
+    except (OSError, RuntimeError, KeyError, KeyboardInterrupt) as e:
+        return {"status": "cleanup unverified", "ok": False, "error": repr(e)}
+
+
 def run(task_id, echo=print, stop_session_after=False):
     task = tasks.load(task_id)
     if task["status"] in tasks.TERMINAL:
@@ -414,6 +434,16 @@ def run(task_id, echo=print, stop_session_after=False):
     task["status"] = "running"
     tasks.save(task)
     tasks.event(task, None, "running", None)
+    launched = []
+
+    def remember_launch(pid):
+        try:
+            launched.append(ownership.identity(psutil.Process(pid)))
+        except psutil.NoSuchProcess:
+            pass  # daemon failed before it could be used
+
+    session_options = (dict(on_spawn=remember_launch, can_replace=lambda s: s.get("daemon") in launched)
+                       if stop_session_after else {})
     try:
         while True:
             if tasks.cancel_requested(task_id):
@@ -454,7 +484,7 @@ def run(task_id, echo=print, stop_session_after=False):
                 tasks.event(task, step["id"], "blocked", why)
                 break
             if model != "deterministic":
-                session.ensure(model, context=65536, echo=lambda m: echo("  " + m), adapt=True)
+                session.ensure(model, context=65536, echo=lambda m: echo("  " + m), adapt=True, **session_options)
             step.update(status="running", started=utc(), attempts=step["attempts"] + 1)
             tasks.save(task)
             tasks.event(task, step["id"], "start", {"model": model, "why": why, "attempt": step["attempts"]})
@@ -485,9 +515,10 @@ def run(task_id, echo=print, stop_session_after=False):
         for s in task["steps"]:
             if s["status"] == "running":
                 s["status"] = "pending"
+        if stop_session_after:
+            task["session_cleanup"] = _finish_owned_session(launched, echo)
+            tasks.event(task, None, "session-cleanup", task["session_cleanup"])
         task["runner"] = None
         tasks.save(task)
-        if stop_session_after:
-            session.stop(echo=echo)
     echo(f"task {task_id}: {task['status']}" + (f" - {task['error']}" if task.get("error") else ""))
     return task

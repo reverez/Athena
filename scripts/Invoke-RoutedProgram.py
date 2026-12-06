@@ -8,9 +8,11 @@ import subprocess
 import sys
 import time
 import importlib.util
-import psutil
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from hermeslab import lease  # noqa: E402
+from hermeslab.engine import engines_running  # noqa: E402
 spec=importlib.util.spec_from_file_location("resume",ROOT/"scripts"/"Resume-RiefPrimary.py")
 resume=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(resume)
@@ -37,9 +39,9 @@ def receipt():
     temp.replace(out/"routing-summary.json")
 
 def idle():
-    for p in psutil.process_iter(["name"]):
-        if (p.info["name"] or "").lower() in ("strata.exe","inferssd-server.exe"):
-            raise RuntimeError("An inference engine is still active; refusing to overlap")
+    authority = lease.inspect()
+    if authority["holder"] or authority["stale"] or authority["barrier"] or engines_running():
+        raise RuntimeError("Inference is active or needs recovery; inspect with scripts/Clear-InferenceRecovery.py")
     with socket.socket() as s:
         s.bind(("127.0.0.1",a.port))
 

@@ -453,6 +453,38 @@ check("R1 barrier still blocks after the lease is gone", raises(lambda: lease.ac
                                                                 lease.RecoveryRequired))
 lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [], port_free_fn=lambda p: True)
 
+# A failed verdict is guarded before collecting telemetry. A clean verdict must have a written receipt.
+lease.acquire("run", owner=me, path=lp)
+rec = {"status": "completed"}
+observed = []
+
+
+def unavailable_summary():
+    observed.append(bool(lease.recovery_required(lp)))
+    raise OSError("telemetry unavailable")
+
+
+code = sr.finish_run({"ok": False, "problems": ["cleanup failed"]}, me, rec, rdir, lambda: None,
+                     enrich=unavailable_summary, path=lp)
+check("R1 dirty cleanup writes the barrier before failing telemetry",
+      code == 3 and observed == [True] and not rec["lease_released"] and "telemetry" in rec["telemetry_error"])
+lease.release(me, path=lp)
+lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [], port_free_fn=lambda p: True)
+lease.acquire("run", owner=me, path=lp)
+rec = {"status": "completed"}
+
+
+def receipt_unwritable():
+    raise OSError("receipt denied")
+
+
+code = sr.finish_run({"ok": True, "problems": []}, me, rec, rdir, receipt_unwritable, path=lp)
+check("R1 clean teardown with an unwritable receipt retains lease and barrier",
+      code == 3 and lp.exists() and lease.recovery_required(lp) is not None)
+lease.release(me, path=lp)
+lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [], port_free_fn=lambda p: True)
+
+
 # --------------------------------------------------------------------------- R2 cleanup exceptions and evidence
 
 

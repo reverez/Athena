@@ -84,7 +84,12 @@ def session_key(s):
 
 
 def same_session(a, b):
-    return bool(a and b and a.get("receipt_dir") == b.get("receipt_dir") and a.get("daemon") == b.get("daemon"))
+    return (isinstance(a, dict) and isinstance(b, dict) and bool(a and b)
+            and a.get("receipt_dir") == b.get("receipt_dir") and a.get("daemon") == b.get("daemon"))
+
+
+def request_stop(s, path):
+    _retry_sharing(write_json, path, session_key(s))
 
 
 class EngineActivity:

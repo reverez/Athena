@@ -19,13 +19,11 @@ import sys
 import time
 from pathlib import Path
 
-import psutil
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from hermeslab import lease  # noqa: E402
+from hermeslab.engine import engines_running  # noqa: E402
 
-ENGINES = {"strata.exe", "inferssd-server.exe"}
 CHUNK = 256 * 1024 * 1024
 HASH_BLOCK = 64 * 1024 * 1024
 HEADROOM = 30 * 1024 ** 3
@@ -44,9 +42,9 @@ def busy():
     authority = lease.inspect()
     if authority["holder"] or authority["stale"] or authority["barrier"]:
         return "inference authority busy or requires inspection"
-    for p in psutil.process_iter(["name"]):
-        if (p.info.get("name") or "").lower() in ENGINES:
-            return f"engine running ({p.info['name']} pid {p.pid})"
+    engines = engines_running()
+    if engines:
+        return f"inference engine running: {engines}"
     return None
 
 

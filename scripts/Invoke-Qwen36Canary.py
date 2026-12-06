@@ -316,12 +316,9 @@ def main(argv=None):
         status = sr.run_status(outcomes, aborted=bool(sup and sup.abort_reasons), fatal_error=fatal)
         # engine launched but no cleanup record (e.g. stop raised a BaseException) -> [None] -> unclean
         verdict = sr.cleanup_verdict(sup, [rec.get("engine_cleanup")] if engine is not None else [])
-        if sup is not None:
-            rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
         rec.update(status=status, ended=utc())
-        settled = sr.settle_lease(verdict, me, rec, out, sup, [engine] if engine is not None else [])
-        rec["exit_code"] = sr.exit_code(status, settled)
-        save()
+        enrich = (lambda: rec.update(supervisor={**sup.summary(), "policy": dataclasses.asdict(policy)})) if sup else None
+        sr.finish_run(verdict, me, rec, out, save, sup, [engine] if engine is not None else [], enrich=enrich)
     print(json.dumps({k: rec[k] for k in ("status", "exit_code", "cleanup_ok", "cleanup", "launch_s", "probes", "error", "abort")
                       if k in rec},
                      indent=1, default=str)[:6000])

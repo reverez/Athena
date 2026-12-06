@@ -30,21 +30,19 @@ ael = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ael)
 
 
-def newest_arm_dir(before):
-    dirs = {p for p in (ROOT / "experiments").iterdir() if p.is_dir() and p.name.startswith("strata-")}
-    new = sorted(dirs - before, key=lambda p: p.stat().st_mtime)
-    return new[-1] if new else None
-
-
 def wait_lease(limit_s=5400):
     """Wait until no lease is held AND no engine runs (a dead lease holder can leave an orphaned engine
     that still holds the port and memory; 2026-12-05 B-ram1 failed on exactly that)."""
     t = time.monotonic()
-    while lease.holder() is not None or engines_running():
+    while True:
+        info = lease.inspect()
+        if info["barrier"] or info["stale"]:
+            return False, "inference recovery required"
+        if not info["holder"] and not engines_running():
+            return True, None
         if time.monotonic() - t > limit_s:
-            return False
+            return False, "inference lease or engine still busy"
         time.sleep(15)
-    return True
 
 
 def arm_row(arm_dir):
@@ -66,7 +64,8 @@ def arm_row(arm_dir):
             if name == "supervisor.json":
                 row["supervisor"] = {k: data.get(k) for k in ("seconds", "abort", "warnings", "minimum_available_gib",
                                                                "system_read_gib", "system_write_gib", "max_gpu_temp_c",
-                                                               "max_page_write_mib_s", "engine", "memory_accounting")}
+                                                               "max_page_write_mib_s", "engine", "memory_accounting",
+                                                               "cleanup_ok", "lease_released", "status", "exit_code")}
             elif name == "disk-stages.json":
                 row["stages"] = data.get("stages")
             else:
@@ -76,11 +75,11 @@ def arm_row(arm_dir):
     return row
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan", required=True, type=Path)
     ap.add_argument("--only", help="comma-separated arm ids")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     plan = json.loads(a.plan.read_text(encoding="utf-8"))
     out_dir = ROOT / "experiments" / f"resource-matrix-{time.strftime('%Y%m%d-%H%M%S')}"
     out_dir.mkdir(parents=True)
@@ -88,13 +87,16 @@ def main():
     py = sys.executable
     results = []
     only = set(a.only.split(",")) if a.only else None
-    for arm in plan["arms"]:
+    exit_result = 0
+    for index, arm in enumerate(plan["arms"], 1):
         if only and arm["id"] not in only:
             continue
         rec = {"id": arm["id"], "group": arm.get("group"), "arm": arm, "started": time.strftime("%Y-%m-%d %H:%M:%S")}
-        if not wait_lease():
-            rec["status"] = "skipped: inference lease busy for 90 min"
+        ready, reason = wait_lease()
+        if not ready:
+            rec["status"] = f"refused: {reason}"
             results.append(rec)
+            exit_result = 2
             break
         time.sleep(arm.get("settle_s", plan.get("settle_s", 45)))  # let the previous engine's memory return
         avail = psutil.virtual_memory().available / 2**30
@@ -108,9 +110,11 @@ def main():
             (out_dir / "matrix.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
             print(f"[{arm['id']}] {rec['status']}", flush=True)
             continue
+        output_name = f"strata-matrix-{out_dir.name.removeprefix('resource-matrix-')}-arm-{index}"
+        arm_dir = ROOT / "experiments" / output_name
         cmd = [py, "-B", str(ROOT / "scripts" / "Invoke-StrataThroughput.py"), arm.get("mode", "dflash2"),
                "--context", str(arm["context"]), "--suite", arm["suite"],
-               "--max-runtime-s", str(arm.get("max_runtime_s", 1800))]
+               "--max-runtime-s", str(arm.get("max_runtime_s", 1800)), "--output-name", output_name]
         if arm["context"] > 4096:
             cmd += ["--kv", arm.get("kv", "q4_0")]
         if budget:
@@ -123,27 +127,40 @@ def main():
             cmd += ["--engine-set", es]
         if arm.get("tag"):
             cmd += ["--tag", arm["tag"]]
-        before = {p for p in (ROOT / "experiments").iterdir() if p.is_dir()}
         t = time.monotonic()
-        log = (out_dir / f"{arm['id']}.log").open("w", encoding="utf-8")
         print(f"[{arm['id']}] {' '.join(cmd[2:])}", flush=True)
-        r = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
-        log.close()
-        rec["returncode"] = r.returncode
+        try:
+            with (out_dir / f"{arm['id']}.log").open("w", encoding="utf-8") as log:
+                rc = subprocess.run(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
+        except (KeyboardInterrupt, OSError) as e:
+            rc = 4 if isinstance(e, KeyboardInterrupt) else 3
+            rec["error"] = repr(e)
+        rec["returncode"] = rc
         rec["wall_s"] = round(time.monotonic() - t, 1)
-        arm_dir = newest_arm_dir(before)
-        rec["arm_dir"] = str(arm_dir.relative_to(ROOT)) if arm_dir else None
+        rec["arm_dir"] = str(arm_dir.relative_to(ROOT)) if arm_dir.is_dir() else None
         rec.update(arm_row(arm_dir))
-        rec["status"] = "ok" if r.returncode == 0 else f"exit {r.returncode}"
+        supervision = rec.get("supervisor", {})
+        if rc:
+            rec["status"] = f"exit {rc}"
+            exit_result = rc
+        elif (supervision.get("abort") or supervision.get("cleanup_ok") is not True
+              or supervision.get("lease_released") is not True):
+            rec["status"] = "stopped: cleanup or lease settlement unverified"
+            exit_result = 3
+        else:
+            rec["status"] = "ok"
         results.append(rec)
         (out_dir / "matrix.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
         e = rec.get("engine", {})
         print(f"[{arm['id']}] {rec['status']} {rec['wall_s']} s decode {e.get('decode_tps')} t/s, prefill "
               f"{e.get('prefill_tps_long')}, turn {e.get('turn_overhead_s')} s, hit {e.get('decode_hit_pct')}%, "
               f"slots {e.get('gpu_cache_slots')}", flush=True)
+        if exit_result:
+            break
     (out_dir / "matrix.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     print(f"matrix: {out_dir / 'matrix.json'}")
+    return exit_result
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

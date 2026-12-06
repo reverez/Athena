@@ -274,13 +274,12 @@ def main(argv=None):
         status = arms_status(rec, len(arms), aborted=bool(sup and sup.abort_reasons), fatal=fatal)
         cleanups = [arm.get("engine_cleanup_retry") or arm.get("engine_cleanup") for _, arm in holder["launched"]]
         verdict = sr.cleanup_verdict(sup, cleanups)
-        if sup is not None:
-            rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
         rec.update(status=status, ended=utc())
-        settled = sr.settle_lease(verdict, me, rec, out, sup, [e for e, _ in holder["launched"]])
-        rec["exit_code"] = sr.exit_code(status, settled)
-        save()
-        logf.close()
+        enrich = (lambda: rec.update(supervisor={**sup.summary(), "policy": dataclasses.asdict(policy)})) if sup else None
+        try:
+            sr.finish_run(verdict, me, rec, out, save, sup, [e for e, _ in holder["launched"]], enrich=enrich)
+        finally:
+            logf.close()
     print(json.dumps({k: rec.get(k) for k in ("status", "exit_code", "cleanup_ok", "cleanup", "arms", "error", "abort")}, indent=1,
                      default=str)[:8000])
     return rec["exit_code"]

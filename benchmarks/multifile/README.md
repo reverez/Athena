@@ -32,6 +32,10 @@ A pass requires Hermes exit 0, public and hidden green, protected files unchange
 the editable list. Generated code is reviewed manually and hash-recorded in the run's `review.json`.
 Never tune a task on its own results; new variants get a new task id or version.
 
+Receipts with `harness_version: 2` use a Windows Job Object for Hermes and its descendants.
+The prompts and scoring rules retain their existing versions. Earlier receipts preserve the
+original run conditions. RAM and process-overlap measurements may differ with job containment.
+
 `library-fines` and `ticket-quote` were written after the requirement self-check was designed and are used to evaluate it; they were never used to tune the self-check prompt. Evaluate through the v0.1 runtime (scores hidden checks before and after the self-check from the same run):
 
     python -B scripts/Eval-SelfCheck.py --task library-fines

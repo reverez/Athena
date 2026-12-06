@@ -50,9 +50,12 @@ def main():
     a = ap.parse_args()
     task_dir = BENCH / a.task
     meta = json.loads((task_dir / "task.json").read_text(encoding="utf-8"))
-    held = lease.holder()
+    authority = lease.inspect()
+    held = authority["holder"]
     s = session.current()
-    if held and not (s and s.get("status") == "ready"):
+    if authority["stale"] or authority["barrier"]:
+        raise SystemExit("Inference recovery required. Inspect with python -B scripts/Clear-InferenceRecovery.py")
+    if held and not (s and s.get("status") == "ready" and s.get("daemon") == held["owner"]):
         raise SystemExit(f"inference lease held by {held.get('purpose')}; not overlapping")
     out = ROOT / "experiments" / f"selfcheck-{a.task}-{stamp()}"
     out.mkdir(parents=True)
@@ -85,14 +88,20 @@ def main():
     result["hidden_test_referenced_by_agent"] = "hidden_test" in logs
     h = result["hidden_final"]
     result["warnings"] = t.get("warnings", [])
+    result["session_cleanup"] = t.get("session_cleanup")
+    cleanup = result["session_cleanup"] or {}
     result["pass"] = (t["status"] == "done" and h["total"] == meta["hidden_checks"] and h["passed"] == h["total"]
-                      and not result["outside_editable"] and not result["protected_changed"])
+                      and not result["outside_editable"] and not result["protected_changed"]
+                      and cleanup.get("ok") is not False and not cleanup.get("abort"))
     (out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("status", "wall_s", "hidden_before_selfcheck", "hidden_final",
                                              "agent_requirements", "changed_files", "outside_editable",
-                                             "protected_changed", "hidden_test_referenced_by_agent", "warnings", "pass")
+                                             "protected_changed", "hidden_test_referenced_by_agent", "warnings",
+                                             "session_cleanup", "pass")
                       if k in result}, indent=2))
     print(f"result: {out / 'result.json'}")
+    if cleanup.get("ok") is False or cleanup.get("abort"):
+        return 3
     return 0 if result["pass"] else 1
 
 

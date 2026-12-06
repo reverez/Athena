@@ -30,6 +30,17 @@ def alive(record):
     return still_ours(record) is not None
 
 
+def live_or_unknown(record):
+    """For cleanup proof, lack of access does not prove that an owned process exited."""
+    try:
+        observed = identity(psutil.Process(record["pid"]))
+        return all(record[key] == observed[key] for key in observed)
+    except psutil.NoSuchProcess:
+        return False
+    except (psutil.Error, KeyError, TypeError, ValueError):
+        return True
+
+
 def collect_descendants(root_proc, known: dict):
     """Add owner records for all current descendants of root_proc into known (pid -> record)."""
     try:

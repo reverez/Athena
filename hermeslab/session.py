@@ -49,7 +49,7 @@ def touch():
 
 
 def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minutes=20, max_hours=4,
-          wait=True, timeout=540, echo=print, policy=None):
+          wait=True, timeout=540, echo=print, policy=None, on_spawn=None):
     ensure_state()
     info = recovery.inspect(port=port)
     if info["present"]:  # checked before anything else; never cleared or worked around here
@@ -85,6 +85,8 @@ def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minute
     old = read_json(SESSION) or {}
     proc = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             creationflags=flags, close_fds=True)
+    if on_spawn is not None:
+        on_spawn(proc.pid)
     if not wait:
         return {"status": "starting", "daemon_pid": proc.pid}
     deadline = time.monotonic() + timeout
@@ -107,15 +109,17 @@ def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minute
     raise TimeoutError("session did not become ready in time; it will stop itself, see state/daemon.log")
 
 
-def stop(timeout=90, echo=print):
+def stop(timeout=90, echo=print, expected=None):
     s = current()
     if not s:
         return s
+    if expected is not None and not activity.same_session(expected, s):
+        return None
     final = ("stopped", "failed")
     if s["status"] == "lost":
         return recover(echo=echo)
     if s["status"] not in final:
-        SESSION_STOP.touch()
+        activity.request_stop(s, SESSION_STOP)
     original = s
     deadline = time.monotonic() + timeout
     while True:
@@ -176,7 +180,7 @@ def readmission(s):
                       s["context"], age)
 
 
-def _stop_if_unattached(s, echo):
+def stop_if_unattached(s, echo=print):
     with activity.client_gate() as acquired:
         if not acquired:
             return False
@@ -189,11 +193,10 @@ def _stop_if_unattached(s, echo):
                 return False
         except (OSError, AttributeError, TypeError, ValueError):
             return False
-        stop(echo=echo)
-        return True
+        return stop(echo=echo, expected=s)
 
 
-def ensure(model, context=None, echo=print, adapt=False, **kw):
+def ensure(model, context=None, echo=print, adapt=False, can_replace=None, **kw):
     """Make sure `model` is the ready session, switching (stop then start) if another model is loaded.
     adapt=True (only at a boundary where no request is in flight, e.g. between task steps): relaunch the
     engine with a re-admitted RAM budget when resource_supervisor.readmit says so. Decisions are logged
@@ -201,13 +204,13 @@ def ensure(model, context=None, echo=print, adapt=False, **kw):
     model = registry.resolve(model)
     s = ready()
     if s and s["model"] == model and (context is None or s["context"] == context):
-        if adapt:
+        if adapt and (can_replace is None or can_replace(s)):
             d = readmission(s)
             if d:
                 with (STATE / "readmission.jsonl").open("a", encoding="utf-8") as f:
                     f.write(json.dumps({"utc": utc(), "session": s.get("receipt_dir"), **d}) + "\n")
                 if d["action"] in ("upgrade", "downgrade"):
-                    if _stop_if_unattached(s, echo):
+                    if stop_if_unattached(s, echo):
                         echo(f"re-admission: {d['action']} RAM budget {d['current_gib']} -> {d['target_gib']} GiB "
                              f"({d['reason']}); relaunching at this step boundary")
                         options = {**kw, "ram_budget": d["target_gib"]}
@@ -225,7 +228,7 @@ def ensure(model, context=None, echo=print, adapt=False, **kw):
         return s
     if s:
         echo(f"switching session {s['model']} -> {model}")
-        if not _stop_if_unattached(s, echo):
+        if (can_replace is not None and not can_replace(s)) or not stop_if_unattached(s, echo):
             raise RuntimeError("Cannot switch while the session is attached, changing, or its state is unavailable.")
     return start(model, context=context, echo=echo, **kw)
 

@@ -88,7 +88,7 @@ def serve(engine, tick, state, publish, idle_timeout_s, max_lifetime_s, engine_a
         time.sleep(poll_s)
         engine._track()
         tick("serve")
-        if SESSION_STOP.exists():
+        if activity.same_session(read_json(SESSION_STOP), state):
             return "stop requested"
         if time.monotonic() - started > max_lifetime_s:
             return f"maximum lifetime {max_lifetime_s / 3600:g} h reached"
