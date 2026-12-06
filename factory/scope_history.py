@@ -25,7 +25,9 @@ def observed_names(directory, max_entries):
     names = set()
     with os.scandir(directory) as entries:
         for entry in entries:
-            s = entry.stat(follow_symlinks=False)
+            # Windows DirEntry.stat may report st_nlink=0 even for regular files.
+            # Direct lstat obtains the file identity without following reparse points.
+            s = (directory / entry.name).lstat()
             require(plain(s) and stat.S_ISREG(s.st_mode) and s.st_nlink == 1,
                     "unsupported receipt object")
             names.add(entry.name)
