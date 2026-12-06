@@ -159,9 +159,23 @@ def parse_trace(lines):
     return Trace(header, rows)
 
 
+def load_trace_bound(path):
+    """Parse and hash the same raw JSONL bytes, without retaining a second full trace."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        def lines():
+            for raw in f:
+                h.update(raw)
+                try:
+                    yield raw.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise TraceError("trace is not valid UTF-8") from exc
+        trace = parse_trace(lines())
+    return trace, h.hexdigest()
+
+
 def load_trace(path):
-    with open(path, encoding="utf-8") as f:
-        return parse_trace(f)
+    return load_trace_bound(path)[0]
 
 
 def dump_trace(trace):
@@ -679,14 +693,15 @@ LIVE_RECEIPT_KIND = "strata-decode-measurement"
 LIVE_RECEIPT_KEYS = ("kind", "trace_sha256", "engine_policy", "budget_gib", "decode_hit_rate", "decode_ms_per_token")
 
 
-def load_live_receipt(receipt_path, trace_path):
-    """Read an EXP-04 live decode measurement and bind it to the evaluated trace file by SHA-256.
+def load_live_receipt(receipt_path, trace_sha):
+    """Read an EXP-04 measurement and bind it to the digest of the bytes actually parsed.
 
     Returns {"metrics": {...}, "binding": {...} or None, "problems": [...]}. The binding is only set when the
     receipt names this exact trace file, so live metrics can never be paired with a different (or relabelled)
     trace. Malformed files raise TraceError."""
     try:
-        data = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
+        raw = Path(receipt_path).read_bytes()
+        data = json.loads(raw.decode("utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
         raise TraceError(f"live receipt unreadable: {e}") from None
     if not isinstance(data, dict) or any(k not in data for k in LIVE_RECEIPT_KEYS):
@@ -694,10 +709,9 @@ def load_live_receipt(receipt_path, trace_path):
     problems = []
     if data["kind"] != LIVE_RECEIPT_KIND:
         problems.append(f"live receipt kind must be {LIVE_RECEIPT_KIND!r}")
-    trace_sha = sha256_file(trace_path)
     if not isinstance(data["trace_sha256"], str) or data["trace_sha256"].lower() != trace_sha:
         problems.append("live receipt does not name this trace's SHA-256")
-    binding = None if problems else {"receipt_sha256": sha256_file(receipt_path), "trace_sha256": trace_sha}
+    binding = None if problems else {"receipt_sha256": hashlib.sha256(raw).hexdigest(), "trace_sha256": trace_sha}
     metrics = {k: data[k] for k in ("engine_policy", "budget_gib", "decode_hit_rate", "decode_ms_per_token")}
     return {"metrics": metrics, "binding": binding, "problems": problems}
 
@@ -831,8 +845,8 @@ def _cmd_import(a):
 
 
 def _cmd_run(a):
-    trace = load_trace(a.trace)
-    profile_trace = load_trace(a.profile_trace) if a.profile_trace else None
+    trace, trace_sha = load_trace_bound(a.trace)
+    profile_trace, profile_sha = load_trace_bound(a.profile_trace) if a.profile_trace else (None, None)
     profile = counts_of(profile_trace) if profile_trace else None
     try:
         budgets = [float(x) for x in a.budgets_gib.split(",")]
@@ -864,9 +878,9 @@ def _cmd_run(a):
         warnings.append("static+lru profiled on the evaluated trace itself (optimistic); pass --profile-trace")
     warnings.append("predicted_io_ms_per_token is the demand-I/O term only and is uncalibrated (EXP-04 gate)")
     receipt = {"tool": "scripts/expert_cache_sim.py", "tool_version": TOOL_VERSION,
-               "trace": {"path": Path(a.trace).name, "sha256": sha256_file(a.trace), "header": trace.header,
+               "trace": {"path": Path(a.trace).name, "sha256": trace_sha, "header": trace.header,
                          "rows": len(trace.rows), "tokens": len(trace.tokens()), "union": union_stats(trace)},
-               "profile_trace": ({"path": Path(a.profile_trace).name, "sha256": sha256_file(a.profile_trace)}
+               "profile_trace": ({"path": Path(a.profile_trace).name, "sha256": profile_sha}
                                  if a.profile_trace else None),
                "args": _portable_args(a),
                "warnings": warnings, "results": sweep}
@@ -875,7 +889,7 @@ def _cmd_run(a):
         top_n = int(min(float(x) for x in a.budgets_gib.split(",")) * GIB // max(trace.size(0), 1))
         receipt["profile_hot_set_jaccard"] = {"top_n": top_n, "jaccard": hot_set_jaccard(profile_trace, trace, top_n)}
     if a.live_receipt:
-        receipt["calibration"] = _calibrate_run(a, trace, profile_trace, profile, budgets, policies)
+        receipt["calibration"] = _calibrate_run(a, trace, profile_trace, profile, budgets, policies, trace_sha)
     out = json.dumps(receipt, indent=2, sort_keys=True, default=str, allow_nan=False)
     if a.out:
         Path(a.out).write_text(out + "\n", encoding="utf-8")
@@ -888,8 +902,8 @@ def _cmd_run(a):
     return 0
 
 
-def _calibrate_run(a, trace, profile_trace, profile, budgets, policies):
-    live = load_live_receipt(a.live_receipt, a.trace)
+def _calibrate_run(a, trace, profile_trace, profile, budgets, policies, trace_sha):
+    live = load_live_receipt(a.live_receipt, trace_sha)
     engine_policy, budget_gib = live["metrics"]["engine_policy"], live["metrics"]["budget_gib"]
     if (not isinstance(budget_gib, (int, float)) or isinstance(budget_gib, bool) or budget_gib not in budgets
             or engine_policy not in policies):
