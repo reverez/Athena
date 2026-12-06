@@ -467,7 +467,8 @@ class Experiment:
                 return self.summary()
             self.wall_offset = self.st["wall"]
             pending = self.st["pending"]
-            self._append("resume", torn_tail=self.led.torn_tail,
+            self._append("resume", torn_tail=self.led.torn_tail, completed_tail=self.led.completed_tail,
+                         head_advanced=self.led.head_advanced,
                          interrupted_attempt=pending["candidate"] if pending else None)
             if pending:
                 shutil.rmtree(self.run_dir / "work" / pending["candidate"], ignore_errors=True)
