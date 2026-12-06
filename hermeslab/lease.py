@@ -1,5 +1,6 @@
 """Machine-wide inference ownership and durable operator recovery on Windows."""
 from contextlib import contextmanager
+import hashlib
 import json
 import math
 import msvcrt
@@ -200,6 +201,12 @@ def _barriers(paths):
     return markers
 
 
+def _recovery_token(barriers, stale, unknown):
+    evidence = [*barriers, *stale, *unknown]
+    payload = json.dumps(evidence, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest() if evidence else None
+
+
 def inspect(path=None):
     """Read-only snapshot. Only acquire() can grant permission to start."""
     paths = _lease_paths(path)
@@ -208,6 +215,9 @@ def inspect(path=None):
     return {"path": paths[0], "holder": holders[0][1] if holders else None, "stale": bool(stale or unknown),
             "barrier": barriers[0][1] if barriers else None,
             "barrier_corrupt": any(corrupt for _, _, corrupt in barriers),
+            "owner_unknown": bool(unknown),
+            "barriers": barriers, "stale_records": [record for _, record in stale],
+            "recovery_token": _recovery_token(barriers, stale, unknown),
             "locations": tuple([*paths, *_marker_paths(paths)])}
 
 
@@ -314,11 +324,11 @@ def require_recovery(reason, run=None, processes=(), details=None, path=None):
     raise RecoveryWriteFailed(attempted)
 
 
-def _verify_quiet(records, owners, alive_fn, engines_fn, port_free_fn):
+def _verify_quiet(records, owners, alive_fn, engines_fn, port_free_fn, port):
     from .engine import engines_running, port_free
     running = (engines_fn or engines_running)()
     surviving = [r["pid"] for r in owners if alive_fn(r)]
-    ports = {DEFAULT_PORT}
+    ports = {DEFAULT_PORT, port} if port is not None else {DEFAULT_PORT}
     for record in records:
         ports.update(_record_ports(record))
     busy = [p for p in sorted(ports) if not (port_free_fn or port_free)(p)]
@@ -327,7 +337,25 @@ def _verify_quiet(records, owners, alive_fn, engines_fn, port_free_fn):
                            f"busy ports {busy}")
 
 
-def clear_recovery(path=None, alive_fn=None, engines_fn=None, port_free_fn=None):
+def _read_session_owners(session_path):
+    if session_path is None:
+        return [], []
+    state, corrupt = _read(session_path)
+    if corrupt:
+        raise RuntimeError("recovery kept: session state is unreadable")
+    if not state:
+        return [], []
+    if state.get("status") in ("stopped", "failed") and state.get("cleanup_ok") is True:
+        # The daemon may still be flushing its private receipt after handing off.
+        return [], [{"ports": [state["port"]]}] if state.get("port") else []
+    owners = [owner for owner in [state.get("daemon"), *(state.get("engine_processes") or [])] if owner]
+    if any(not _valid_owner(owner) for owner in owners):
+        raise RuntimeError("recovery kept: session process identity is unreadable")
+    return owners, [{"ports": [state["port"]]}] if state.get("port") else []
+
+
+def clear_recovery(path=None, alive_fn=None, engines_fn=None, port_free_fn=None, *,
+                   inspected=None, session_path=None, port=None):
     """Archive and clear recognized barriers only after checking live processes and ports."""
     with _locked(path):
         paths = _lease_paths(path)
@@ -335,13 +363,16 @@ def clear_recovery(path=None, alive_fn=None, engines_fn=None, port_free_fn=None)
         if not barriers:
             return None
         holders, stale, unknown = _records(paths)
+        if inspected is not None and inspected != _recovery_token(barriers, stale, unknown):
+            raise RuntimeError("inspection token changed; inspect the current recovery state again")
         if holders or unknown or any(corrupt for _, _, corrupt in barriers):
             raise RuntimeError("recovery kept: active owner or unreadable authority requires operator inspection")
         records = [marker for _, marker, _ in barriers]
-        _verify_quiet([*records, *(record for _, record in stale)],
-                      [owner for marker in records for owner in marker.get("processes", [])],
+        session_owners, session_record = _read_session_owners(session_path)
+        _verify_quiet([*records, *session_record, *(record for _, record in stale)],
+                      [*session_owners, *(owner for marker in records for owner in marker.get("processes", []))],
                       alive_fn or (lambda owner: _owner_state({"owner": owner}) != "stale"),
-                      engines_fn, port_free_fn)
+                      engines_fn, port_free_fn, port)
         for lease_file, _ in stale:
             _retry_sharing(lease_file.unlink)
         cleared = utc()
@@ -352,14 +383,20 @@ def clear_recovery(path=None, alive_fn=None, engines_fn=None, port_free_fn=None)
         return {**records[0], "cleared": cleared}
 
 
-def clear_stale(path=None, engines_fn=None, port_free_fn=None):
+def clear_stale(path=None, engines_fn=None, port_free_fn=None, *, inspected=None, session_path=None,
+                alive_fn=None, port=None):
     """Explicitly clear verified stale owners; active or unreadable ownership is preserved."""
     with _locked(path):
         paths = _lease_paths(path)
         holders, stale, unknown = _records(paths)
+        if inspected is not None and inspected != _recovery_token(_barriers(paths), stale, unknown):
+            raise RuntimeError("inspection token changed; inspect the current recovery state again")
         if not stale or holders or unknown:
             return None
-        _verify_quiet([record for _, record in stale], [], ownership.alive, engines_fn, port_free_fn)
+        owners, session_record = _read_session_owners(session_path)
+        _verify_quiet([*session_record, *(record for _, record in stale)], owners,
+                      alive_fn or (lambda owner: _owner_state({"owner": owner}) != "stale"),
+                      engines_fn, port_free_fn, port)
         for lease_file, _ in stale:
             _retry_sharing(lease_file.unlink)
         return stale[0][1]

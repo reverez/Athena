@@ -57,6 +57,9 @@ jobs:
       - name: Machine-wide inference lease and recovery
         run: python -B scripts/Test-InferenceLease.py
 
+      - name: Recovery barrier visibility and guarded clear
+        run: python -B scripts/Test-RecoveryVisibility.py
+
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
 

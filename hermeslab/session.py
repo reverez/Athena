@@ -6,10 +6,19 @@ import time
 import urllib.error
 import urllib.request
 
-from . import activity, lease, ownership, registry
+from . import activity, lease, ownership, recovery, registry
 from .engine import engines_running, port_free
 from .paths import (DEFAULT_PORT, ROOT, SESSION, SESSION_ACTIVITY, SESSION_STOP, STATE, ensure_state, read_json,
                     write_json, utc)
+
+
+class RecoveryBlocked(lease.RecoveryRequired):
+    """start() refusal while the recovery barrier exists; the message carries the explicit recovery steps."""
+
+    def __init__(self, info):
+        RuntimeError.__init__(self, recovery.instructions(info))
+        self.holder = self.marker = info
+        self.info = info
 
 
 def current(strict=False):
@@ -42,6 +51,9 @@ def touch():
 def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minutes=20, max_hours=4,
           wait=True, timeout=540, echo=print, policy=None):
     ensure_state()
+    info = recovery.inspect(port=port)
+    if info["present"]:  # checked before anything else; never cleared or worked around here
+        raise RecoveryBlocked(info)
     model = registry.resolve(model)
     registry.launchable(model)
     s = current()
@@ -131,12 +143,18 @@ def recover(echo=print):
         raise RuntimeError("session daemon is alive; use stop")
     records = s.get("engine_processes") or []
     report["cleanup"] = ownership.terminate_owned(records) if records else None
-    report["stale_lease"] = lease.clear_stale()
+    if (report["cleanup"] or {}).get("refused") or any(ownership.alive(owner) for owner in records):
+        lease.require_recovery("session recovery found surviving owned processes",
+                               run=s.get("receipt_dir"), processes=records)
+        raise RecoveryBlocked(recovery.inspect())
     SESSION_STOP.unlink(missing_ok=True)
     s.update(status="stopped", reason=(s.get("reason") or "") + " | recovered after daemon loss", recovery=report,
              engine_processes=[])
     write_json(SESSION, s)
     echo(f"recovered lost session: {json.dumps(report)}")
+    info = recovery.inspect()
+    if info["present"]:
+        echo(recovery.instructions(info))
     return s
 
 

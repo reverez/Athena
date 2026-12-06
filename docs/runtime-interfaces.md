@@ -40,7 +40,8 @@ separate `recovery-fallback` directory if the primary marker cannot be written. 
 fail, the durable lease still blocks acquisition after its owner exits.
 
 Run `python -B scripts/Clear-InferenceRecovery.py` from the canonical checkout to inspect recovery.
-After inspecting the listed records and processes, run the same command with `--clear`.
+After inspecting the listed records and processes, run the same command with
+`--clear --inspected <token>`. The lease API verifies the token under its lock.
 Clearing requires no active holder, recorded survivor, running inference engine or occupied
 recorded port. An unreadable record requires manual inspection. Successful barrier clears archive
 the record beside its original location.
