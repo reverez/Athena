@@ -79,3 +79,24 @@ Start records bind exact task, step and attempt identity, the reviewed scope, an
 This helper does not implement the runner state transaction, exclusive writer ownership, durable external pin persistence, discovery of historical attempts, or process-settlement verification. The coordinator must serialize attempts and reject any unfinished prior attempt before opening a new one. File fsync is not a Windows power-loss durability qualification; same-user modification of receipts and external pins remains outside this trust boundary. No runtime launch, task submission, cleanup, rollback or source apply is performed. The receipt directory, receipt files and inventories may disclose source paths and must remain local under approved retention/permissions.
 
 Ten additional tests use temporary actual receipt files for exclusive creation, round trip, incomplete attempts, cancellation, stale state, corruption and scope violations. Existing Factory CI discovers them.
+
+## Ordered attempt history and restart review
+
+`factory.scope_history.check_history` adds a read-only recovery check over a dedicated task receipt directory. The coordinator supplies an independently retained ordered list of expected attempt identities and start/finish digests, the approved original inventory digest, and a fresh trusted current inventory. The directory must contain exactly those receipt files, not arbitrary agent outputs.
+
+```python
+from factory.scope_history import check_history
+
+result = check_history(
+    receipt_directory, task_id=task["id"],
+    expected=trusted_attempt_history,
+    initial_sha256=approved_initial_inventory_sha256,
+    current=capture(approved_workspace)["inventory"],
+)
+```
+
+The check refuses missing or extra files, unsupported receipt objects, incomplete or invalid pins, sequence gaps, noncontiguous step histories, any prior failed/cancelled/interrupted or out-of-scope attempt, baseline discontinuities, tampered bytes and drift from the latest settled inventory. Each prior audit is recomputed using the pinned receipts. An empty history is consistent only when the directory is empty and the current inventory matches the approved original digest.
+
+A consistent history is not permission to resume, retry, deliver or execute. The coordinator must retain the authoritative step ordering and attempt list durably, check the task lock and settlement, bind the actual approved task scope, and make a separate operator-controlled recovery decision. This conservative initial policy does not handle legitimate coordinator writes between audited attempts or recovery from a failed historical attempt; those require separately reviewed transition records or a fresh explicitly authorized task. It cannot detect coordinated alteration of both the directory and the external trusted state, and directory inspection is not atomic against a hostile writer.
+
+Ten additional actual-file synthetic test methods cover multi-step continuity, empty history, missing and unfinished attempts, cancelled and violating outcomes, reordering, stale inventories and tampered or foreign objects. Existing Factory CI discovers them.
