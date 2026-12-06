@@ -120,11 +120,24 @@ with tempfile.TemporaryDirectory() as temp:
             target.write_bytes(original)
             self.assertTrue(tasks.reviewed_candidate_matches(result))
 
+        def test_verifier_is_held_out_of_the_task_tree(self):
+            project, checker = self.fixture("parcel-ledger")
+            submitted = self.task(project, checker)
+            secret = Path(checker).read_bytes()
+            task_tree = paths.TASKS / submitted["id"]
+            pinned = tasks.verifier_path(submitted["id"])
+            self.assertEqual(pinned.read_bytes(), secret)
+            self.assertFalse(pinned.is_relative_to(task_tree))
+            self.assertFalse(pinned.is_relative_to(Path(submitted["workspace"]).parent))
+            for f in task_tree.rglob("*"):
+                if f.is_file():
+                    self.assertNotEqual(f.read_bytes(), secret, f"verifier copy reachable at {f}")
+
         def test_modified_pin_refuses_before_execution(self):
             project, checker = self.fixture("parcel-ledger")
             submitted = self.task(project, checker)
             folder = paths.TASKS / submitted["id"]
-            (folder / "verifier" / "checks.py").write_text("raise AssertionError('changed')", encoding="utf-8")
+            tasks.verifier_path(submitted["id"]).write_text("raise AssertionError('changed')", encoding="utf-8")
             result = runner.run(submitted["id"], echo=lambda message: None)
             self.assertEqual(result["status"], "needs-review")
             proof = result["steps"][1]["result"]

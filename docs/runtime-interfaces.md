@@ -97,7 +97,8 @@ instructions, model: null|qwen-flash-next|gemma-e4b|deterministic, route_reason,
 pending|running|done|failed|skipped, attempts, max_attempts, started, finished, result}`
 
 Optional reviewed verification: task field `independent_check: {sha256}` pins
-`state/tasks/<id>/verifier/checks.py`. The corresponding independent-verify step records
+the held-out copy `%LOCALAPPDATA%\Athena\held-out\<id>\checks.py` (outside the task tree, so an agent in the
+workspace cannot reach it by a relative path; tasks created earlier keep `state/tasks/<id>/verifier/checks.py`). The corresponding independent-verify step records
 `candidate_sha256` and `all_passed` in its result. The digest covers candidate file paths and bytes
 excluding workspace metadata and bytecode. Delivery and apply require a matching candidate and verifier
 digest; failures stop for operator review rather than entering the correction loop.

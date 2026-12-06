@@ -96,7 +96,7 @@ def spec_counts(text):
 
 
 def independent_verify(task, step, echo):
-    pinned = TASKS / task["id"] / "verifier" / "checks.py"
+    pinned = tasks.verifier_path(task["id"])
     expected = (task.get("independent_check") or {}).get("sha256")
     evidence = {"sha256": expected, "all_passed": False}
     try:
