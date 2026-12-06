@@ -26,15 +26,21 @@ def hermes_python():
     return found[0]
 
 
-def profile_env(profile: Path, session, workspace: Path, max_turns: int, toolsets=("terminal",)):
+def profile_env(profile: Path, session, workspace: Path, max_turns: int, toolsets=("terminal",), interactive=False):
     endpoint = f"http://127.0.0.1:{session['port']}/v1"
     python = hermes_python()
     profile.mkdir(parents=True, exist_ok=True)
+    agent = {"max_turns": max_turns, "reasoning_effort": "none"}
+    if interactive:
+        # A dead loopback endpoint is not a transient provider outage: Hermes's defaults (3 Hermes retries
+        # around 2 SDK retries, then 5 auto-recovery cycles of 15-60 s) would hide it for minutes. Fail the
+        # turn within seconds; the hermeslab client prints local recovery steps (no fallback provider exists).
+        agent.update(api_max_retries=1, auto_recovery_cycles=0)
     config = {
         "model": {"default": session["model_id"], "provider": "custom", "base_url": endpoint,
                   "context_length": session["context"], "api_mode": "chat_completions"},
         "fallback_providers": [], "providers": {},
-        "agent": {"max_turns": max_turns, "reasoning_effort": "none"},
+        "agent": agent,
         "terminal": {"backend": "local", "cwd": str(workspace)},
         "auxiliary": {"title_generation": {"enabled": False}},
     }
@@ -121,7 +127,86 @@ def run_agent(prompt, session, workspace: Path, step_dir: Path, max_turns=14, to
     return outcome
 
 
-def interactive(session, workspace: Path, profile: Path, max_turns=30):
-    """Hand the terminal to Hermes's own interactive chat, wired to the local session."""
-    base, env = profile_env(profile, session, workspace, max_turns, toolsets=("terminal", "file"))
-    return subprocess.call(base, cwd=workspace, env=env)
+HERMES_OWN = ("hermes_cli", "conhost.exe")
+
+
+class HermesProgress:
+    """Activity probe for an interactive Hermes: True when it made progress since the last call.
+
+    Progress = Hermes wrote its session store (each user message, model reply and tool result lands in
+    state.db), or a tool process is running under it (a long build or test run between model calls). Idle
+    typing or reading produces neither, so a genuinely idle Hermes window still lets the session unload.
+    Also records every descendant (ownership records) so leftovers can be ended when Hermes exits."""
+
+    def __init__(self, profile: Path, root, owned: dict):
+        self.files = [profile / "state.db", profile / "state.db-wal"]
+        self.root, self.owned = root, owned
+        self.last = self._stamp()
+
+    def _stamp(self):
+        return max((f.stat().st_mtime for f in self.files if f.exists()), default=0.0)
+
+    def tool_running(self):
+        try:
+            children = self.root.children(recursive=True)
+        except psutil.Error:
+            return False
+        busy = False
+        for c in children:
+            try:
+                self.owned[c.pid] = ownership.identity(c)
+                text = (c.name() + " " + " ".join(c.cmdline())).lower()
+            except psutil.Error:
+                continue
+            if not any(k in text for k in HERMES_OWN):
+                busy = True
+        return busy
+
+    def __call__(self):
+        stamp = self._stamp()
+        wrote, self.last = stamp > self.last, max(stamp, self.last)
+        return self.tool_running() or wrote
+
+
+def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=False, echo=print):
+    """Hand the terminal to Hermes's own interactive chat, wired to the local session.
+
+    Registered as an interactive client of that session (activity.Client): while Hermes makes progress the
+    session's idle timer is fed; when Hermes exits the heartbeat stops and the record is removed. If the
+    session becomes unavailable, local recovery steps are printed at once and again after Hermes exits; the
+    Hermes conversation stays in this profile (resume=True passes --continue). Ctrl+C belongs to Hermes:
+    it no longer kills Hermes through this wrapper. Leftover processes of this Hermes are ended on exit."""
+    from . import activity
+    from .session import recovery_text
+    base, env = profile_env(profile, session, workspace, max_turns, toolsets=("terminal", "file"), interactive=True)
+    cmd = base + (["--continue"] if resume else [])
+    proc = subprocess.Popen(cmd, cwd=workspace, env=env)
+    owned = {}
+    try:
+        root = psutil.Process(proc.pid)
+        child = ownership.identity(root)
+        owned[proc.pid] = child
+    except psutil.Error:
+        root, child = None, None
+    lost = []
+
+    def on_lost(state):
+        lost.append(state)
+        echo("\n[hermeslab] " + recovery_text(state).replace("\n", "\n[hermeslab] "))
+
+    probe = HermesProgress(profile, root, owned) if root else None
+    with activity.Client(session, "interactive", probe=probe, child=child, on_lost=on_lost):
+        while True:
+            try:
+                rc = proc.wait()
+                break
+            except KeyboardInterrupt:  # the console's Ctrl+C reaches Hermes too; Hermes decides
+                continue
+    if probe:
+        probe.tool_running()  # final collection of descendants
+    left = [r for r in owned.values() if ownership.alive(r)]
+    if left:
+        ownership.terminate_owned(left)
+    if lost:
+        echo("\n" + recovery_text(lost[-1]))
+    return rc

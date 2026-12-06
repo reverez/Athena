@@ -73,6 +73,11 @@ def cmd_status(a):
         if s.get("ram_budget_gib"):
             sess_txt += f", RAM budget {s['ram_budget_gib']} GiB"
         sess_txt += f", ready since {s.get('ready_at')}"
+        act = s.get("activity") or {}
+        if act:
+            sess_txt += f"; {act.get('reason')}, clients {act.get('clients')}"
+    elif s and s.get("status") in ("stopped", "failed", "lost") and s.get("reason"):
+        sess_txt += f" ({s['reason']})"
     check("session", True if not s or s["status"] in ("ready", "stopped", "failed") else s["status"] != "lost", sess_txt)
     check("inference lease", True, f"held by {h['purpose']} pid {h['owner']['pid']}" if h else "free")
     check("engines", True, ", ".join(f"{e['name']}:{e['pid']}" for e in others) or "none running")
@@ -152,8 +157,9 @@ def cmd_agent(a):
     s = session.ensure("qwen", context=65536, echo=echo)
     ws = Path(a.workspace).resolve() if a.workspace else STATE / "agent-workspace"
     ws.mkdir(parents=True, exist_ok=True)
-    echo(f"Hermes agent on {s['model']} in {ws}. Hermes's own approvals apply.")
-    return hermes.interactive(s, ws, STATE / "agent-home")
+    echo(f"Hermes agent on {s['model']} in {ws}. Hermes's own approvals apply."
+         + (" Continuing the most recent conversation." if a.resume else ""))
+    return hermes.interactive(s, ws, STATE / "agent-home", resume=a.resume, echo=echo)
 
 
 # ---------------------------------------------------------------------------- tasks
@@ -335,7 +341,7 @@ def cmd_workflows(a):
 
 
 def cmd_selftest(a):
-    tests = ["Test-HermesLabRuntime.py", "Test-ResourceSupervisor.py", "Test-LauncherOwnership.py",
+    tests = ["Test-HermesLabRuntime.py", "Test-SessionActivity.py", "Test-ResourceSupervisor.py", "Test-LauncherOwnership.py",
              "Test-MultiFileTask.py", "Test-RepairRoutingState.py", "Test-RestrictedStatements.py",
              "Test-RoutedReplay.py", "Test-RiefPrimaryBatch.py"]
     bad = 0
@@ -374,6 +380,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_chat)
     p = sub.add_parser("agent")
     p.add_argument("--workspace")
+    p.add_argument("--continue", dest="resume", action="store_true",
+                   help="resume the most recent Hermes conversation in the agent profile")
     p.set_defaults(fn=cmd_agent)
     sub.add_parser("models").set_defaults(fn=cmd_models)
     sub.add_parser("workflows").set_defaults(fn=cmd_workflows)

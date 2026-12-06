@@ -14,12 +14,55 @@ import traceback
 
 import psutil
 
-from . import lease, ownership, registry
+from . import activity, lease, ownership, registry
 from .engine import Engine
 from .paths import (SESSION, SESSION_ACTIVITY, SESSION_STOP, SESSIONS, ensure_state, read_json, stamp, utc,
                     write_json)
 
 import resource_supervisor as rs  # noqa: E402  (scripts/ is on sys.path via paths)
+
+
+def serve(engine, tick, state, publish, idle_timeout_s, max_lifetime_s, engine_activity,
+          poll_s=0.5, health_every_s=15, publish_every_s=30, stale_s=None, clients_folder=None, meter_grace_s=30):
+    """Serve until a stop reason; returns it. Order: supervisor (tick raises on abort), explicit stop request,
+    maximum lifetime, then idle. Idle uses every activity source (activity.idle_decision): it can never hold
+    the session past a stop request, a supervisor abort or the maximum lifetime."""
+    started = time.monotonic()
+    last_health = last_publish = time.monotonic()
+    pending = None  # wall time when the idle decision first said stop (cleared by any activity)
+    while True:
+        time.sleep(poll_s)
+        engine._track()
+        tick("serve")
+        if SESSION_STOP.exists():
+            return "stop requested"
+        if time.monotonic() - started > max_lifetime_s:
+            return f"maximum lifetime {max_lifetime_s / 3600:g} h reached"
+        try:
+            mtime = SESSION_ACTIVITY.stat().st_mtime
+        except OSError:
+            mtime = None
+        now = time.time()
+        clients = activity.live_clients(state, now=now, stale_s=stale_s, folder=clients_folder)
+        d = activity.idle_decision(now, idle_timeout_s, mtime, engine_activity.last_busy, clients)
+        # Stop only once the engine meter has shown a quiet interval that ended after idle first said stop,
+        # so a request that started in the last ~2 s (between meter samples) is never cut off. Bounded: a
+        # meter that stops reporting cannot hold the session more than meter_grace_s past that point.
+        if not d["stop"]:
+            pending = None
+        else:
+            pending = pending or now
+            quiet_seen = engine_activity.last_quiet is not None and engine_activity.last_quiet > pending
+            if quiet_seen or now >= pending + meter_grace_s:
+                return d["reason"]
+        if time.monotonic() - last_publish >= publish_every_s:
+            last_publish = time.monotonic()
+            publish(activity={**{k: d[k] for k in ("idle_s", "source", "holds", "clients", "reason")},
+                              "engine_read_mib_s": engine_activity.rate_mib_s, "checked": utc()})
+        if time.monotonic() - last_health > health_every_s:
+            last_health = time.monotonic()
+            if not engine.engine_alive() or not engine.healthy():
+                raise RuntimeError("engine stopped responding")
 
 
 def main(argv=None):
@@ -66,6 +109,7 @@ def main(argv=None):
                "max_gpu_temp_c": first.get("gpu_temp_c"), "last": 0.0, "engine": {}}
     writers0 = rs.top_writers()
     meter = rs.EngineMeter()
+    engine_activity = activity.EngineActivity()
 
     def engine_metrics():
         if engine is None:
@@ -92,6 +136,7 @@ def main(argv=None):
             sample = {"time": now, "available_gib": psutil.virtual_memory().available / 2**30, "sampler_error": repr(e)}
         try:
             sample.update(engine_metrics())
+            sample["engine_read_mib_s"] = engine_activity.observe(sample.get("engine_read_gib"), time.time())
         except Exception as e:  # noqa: BLE001 - accounting must never disable supervision
             sample["engine_meter_error"] = repr(e)
         decision = rs.evaluate(sample, sup_state, policy)
@@ -132,29 +177,8 @@ def main(argv=None):
         model_id = engine.start(tick=tick)
         SESSION_ACTIVITY.touch()
         publish(status="ready", ready_at=utc(), model_id=model_id, engine_processes=list(engine.owned.values()))
-        started = time.monotonic()
-        last_health = time.monotonic()
-        while True:
-            time.sleep(0.5)
-            engine._track()
-            tick("serve")
-            if SESSION_STOP.exists():
-                state["reason"] = "stop requested"
-                break
-            try:
-                idle = time.time() - SESSION_ACTIVITY.stat().st_mtime
-            except OSError:
-                idle = 0
-            if idle > a.idle_minutes * 60:
-                state["reason"] = f"idle for {idle / 60:.1f} min"
-                break
-            if time.monotonic() - started > a.max_hours * 3600:
-                state["reason"] = f"maximum lifetime {a.max_hours} h reached"
-                break
-            if time.monotonic() - last_health > 15:
-                last_health = time.monotonic()
-                if not engine.engine_alive() or not engine.healthy():
-                    raise RuntimeError("engine stopped responding")
+        state["reason"] = serve(engine, tick, state, publish, idle_timeout_s=a.idle_minutes * 60,
+                                max_lifetime_s=a.max_hours * 3600, engine_activity=engine_activity)
     except Exception as e:  # noqa: BLE001 - every failure path still stops the engine
         exit_code = 1
         state["reason"] = str(e)
@@ -169,7 +193,7 @@ def main(argv=None):
         rs.write_atomic(receipt_dir / "receipt.json", {
             "model": a.model, "model_id": state.get("model_id"), "context": context, "admission": state.get("admission"),
             "policy": dataclasses.asdict(policy), "started": state["started"], "ready_at": state["ready_at"],
-            "ended": utc(), "reason": state["reason"], "samples": summary["samples"], "warnings": summary["warnings"],
+            "ended": utc(), "reason": state["reason"], "last_activity_check": state.get("activity"), "samples": summary["samples"], "warnings": summary["warnings"],
             "abort": summary["abort"], "min_available_gib": summary["min_available_gib"],
             "max_gpu_temp_c": summary["max_gpu_temp_c"],
             "system_write_gib": round((end["disk_write_bytes"] - first["disk_write_bytes"]) / 2**30, 3),

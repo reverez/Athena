@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 from . import lease, ownership, registry
@@ -164,11 +165,32 @@ def ensure(model, context=None, echo=print, adapt=False, **kw):
     return start(model, context=context, echo=echo, **kw)
 
 
+def recovery_text(s=None, model=None):
+    """Actionable, local-only recovery advice for a session that is not available. Never suggests cloud."""
+    s = s if s is not None else current()
+    model = model or (s or {}).get("model") or "qwen"
+    why = f"{s.get('status')}: {s.get('reason')}" if s else "no session"
+    ctx = f" --context {s['context']}" if s and s.get("context") else ""
+    lines = [f"Local inference for {model} is not available ({why}).",
+             "Your project files and the Hermes conversation are kept; nothing was sent anywhere else.",
+             f"Restart it locally:  hermeslab start --model {model}{ctx}",
+             "An open Hermes reconnects on the same port at its next message; after leaving Hermes, "
+             "resume the conversation with:  hermeslab agent --continue",
+             "Check memory and engine state first with:  hermeslab status"]
+    if s and s.get("status") == "lost":
+        lines.insert(2, "The session daemon died: run  hermeslab stop  (recovers its recorded engine processes) "
+                        "before starting again.")
+    return "\n".join(lines)
+
+
 def chat(messages, max_tokens=1024, temperature=0.2, timeout=900, session=None):
-    """One chat completion against the ready session. Returns (text, usage, seconds)."""
+    """One chat completion against the ready session. Returns (text, usage, seconds).
+    The request is registered as an in-flight client (activity.Client), so a request longer than the idle
+    timeout cannot let the daemon stop its own session; the hold ends with the request (or its deadline)."""
+    from . import activity
     s = session or ready()
     if not s:
-        raise RuntimeError("no ready session (hermeslab start)")
+        raise RuntimeError("no ready session\n" + recovery_text())
     touch()
     body = json.dumps({"model": s["model_id"], "messages": messages, "max_tokens": max_tokens,
                        "temperature": temperature, "stream": False}).encode()
@@ -176,8 +198,15 @@ def chat(messages, max_tokens=1024, temperature=0.2, timeout=900, session=None):
                                  headers={"Content-Type": "application/json"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     t = time.monotonic()
-    with opener.open(req, timeout=timeout) as r:
-        data = json.load(r)
+    try:
+        with activity.Client(s, "request", in_request=True, deadline_s=timeout + 60):
+            with opener.open(req, timeout=timeout) as r:
+                data = json.load(r)
+    except (urllib.error.URLError, ConnectionError) as e:
+        if not ready():
+            raise RuntimeError(f"local inference became unavailable during the request ({e})\n"
+                               + recovery_text()) from e
+        raise
     touch()
     choice = data["choices"][0]
     text = choice["message"].get("content") or ""
