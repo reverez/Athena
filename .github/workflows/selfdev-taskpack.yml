@@ -20,4 +20,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install existing runtime test dependency
+        run: python -m pip install --disable-pip-version-check psutil
       - run: python -B -m unittest discover -s benchmarks/selfdev_taskpack -p "test_*.py" -v
