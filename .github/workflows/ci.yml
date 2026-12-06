@@ -99,6 +99,9 @@ jobs:
       - name: Multi-file runner prompt selection
         run: python -B scripts/Test-MultiFileTaskPrompt.py
 
+      - name: Multi-file task content pins (paired RIEF manifest)
+        run: python -B scripts/Test-MultiFileTaskPins.py
+
       - name: Software Factory and Spec Kit draft submission
         run: python -B -m unittest discover -s factory/tests -t .
 
