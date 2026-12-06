@@ -13,6 +13,7 @@ from factory.spec_create_guard import preflight, check_prepared
 from factory.spec_plan_guard import check_plan
 from factory.scope_plan import freeze_plan, review_pinned_task
 from factory.scope_receipts import begin, finish
+from factory.scope_inspect import record_inspect, review_inspected_task
 
 
 def sha(raw):
@@ -393,6 +394,99 @@ print(json.dumps(result))
             review_pinned_task(task, directory, expected_plan_sha256=pin,
                                initial_sha256=initial, verifier_bytes=verifier,
                                expected=[], current=current)
+
+        # Now use the actual narrowly scoped coordinator receipt. This is an
+        # independently retained snapshot in the fixture, not a rebaseline.
+        transition_dir = Path(self.temp) / "inspect-receipts"
+        transition_dir.mkdir()
+        context_bytes = (Path(task["workspace"]) / ".hermeslab/context.md").read_bytes()
+        inspect_pin = record_inspect(task, transition_dir,
+                                     expected_plan_sha256=pin, initial_sha256=initial,
+                                     verifier_bytes=verifier, before=self.before["inventory"],
+                                     after=current, context_bytes=context_bytes)
+        def review_inspect(history, inventory):
+            return review_inspected_task(task, transition_dir, directory,
+                                         expected_plan_sha256=pin, initial_sha256=initial,
+                                         verifier_bytes=verifier, inspect_sha256=inspect_pin,
+                                         context_bytes=context_bytes, expected=history,
+                                         current=inventory)
+        report = review_inspect([], current)
+        self.assertEqual(report["inspect_status"], "initial_transition_matched")
+        self.assertFalse(report["execution_authorized"])
+        task["approved_gates"] = ["decomposition"]
+        step = next(s for s in task["steps"] if s["kind"] == "agent")
+        key = {"task_id": task["id"], "step_id": step["id"], "attempt": 1}
+        start = begin(directory, **key, allowed_files=step["allowed_files"], before=current)
+        self.write(Path(task["workspace"]), "src/count.py", b"def count(text): return len(text.split())\n")
+        after = capture(task["workspace"])["inventory"]
+        end = finish(directory, **key, start_sha256=start, after=after, outcome="completed")
+        step.update(status="done", attempts=1, result={})
+        history = [{"step_id": step["id"], "attempt": 1, "start_sha256": start, "finish_sha256": end}]
+        self.assertEqual(review_inspect(history, after)["settled_scoped_steps"], [step["id"]])
+        self.write(Path(task["workspace"]), ".hermeslab/context.md", b"modified protected context")
+        with self.assertRaises(ScopeError):
+            review_inspect(history, capture(task["workspace"])["inventory"])
+
+    def create_failure_observation(self, failure):
+        # Characterization only: call actual create with a deterministic fault
+        # in a fresh temporary state. Never launch or recover the fixture task.
+        import json
+        import os
+        import subprocess
+        import sys
+        state = Path(self.temp) / "test-state"
+        script = """
+import json
+import os
+from pathlib import Path
+from unittest.mock import patch
+from hermeslab import paths, tasks
+assert paths.STATE == Path(os.environ["HERMESLAB_STATE"])
+assert tasks.TASKS.is_relative_to(paths.STATE)
+assert tasks.HELD_OUT == paths.STATE.parent / (paths.STATE.name + "-held-out")
+data = json.loads(input())
+d = data["draft"]
+try:
+    with patch.object(tasks, data["failure"], side_effect=OSError("fixture injected fault")):
+        tasks.create(d["objective"], d["workflow"], d["steps"], mode=d["mode"],
+                     source=data["source"], acceptance=d["acceptance"],
+                     criteria=d["criteria"], permissions=d["permissions"],
+                     verifier_script=data["verifier"])
+except OSError as exc:
+    assert str(exc) == "fixture injected fault"
+else:
+    raise AssertionError("expected create failure")
+visible = tasks.all_tasks()
+assert len(visible) == 1
+t = tasks.load(visible[0]["id"])
+directory = tasks.TASKS / t["id"]
+print(json.dumps({"task": t, "baseline_exists": (directory / "baseline").is_dir(),
+                  "event_exists": (directory / "events.jsonl").exists(),
+                  "verifier_exists": tasks.verifier_path(t["id"]).is_file()}))
+"""
+        payload = {"draft": self.packet["draft"], "source": str(self.root),
+                   "verifier": str(self.verifier), "failure": failure}
+        run = subprocess.run([sys.executable, "-B", "-c", script],
+                             input=json.dumps(payload), text=True, capture_output=True,
+                             env={**os.environ, "HERMESLAB_STATE": str(state),
+                                  "PYTHONDONTWRITEBYTECODE": "1"}, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def test_current_create_snapshot_failure_leaves_visible_queued_task(self):
+        observation = self.create_failure_observation("snapshot")
+        self.assertEqual(observation["task"]["status"], "queued")
+        self.assertIsNone(observation["task"]["runner"])
+        self.assertFalse(observation["baseline_exists"])
+        self.assertFalse(observation["event_exists"])
+        self.assertTrue(observation["verifier_exists"])
+
+    def test_current_create_event_failure_leaves_visible_queued_task(self):
+        observation = self.create_failure_observation("event")
+        self.assertEqual(observation["task"]["status"], "queued")
+        self.assertTrue(observation["baseline_exists"])
+        self.assertFalse(observation["event_exists"])
+        self.assertTrue(observation["verifier_exists"])
 
 
 if __name__ == "__main__":
