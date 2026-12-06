@@ -48,6 +48,9 @@ jobs:
       - name: Resource supervisor policy
         run: python -B scripts/Test-ResourceSupervisor.py
 
+      - name: Atomic state writes (sharing-violation retry)
+        run: python -B scripts/Test-StateWrite.py
+
       - name: Session activity and idle shutdown
         run: python -B scripts/Test-SessionActivity.py
 
