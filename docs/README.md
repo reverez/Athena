@@ -20,6 +20,7 @@ Baseline: 3 December 2026. Architecture is an evolving prototype, not a frozen m
 | [Decisions](decisions/README.md) | Decisions and supersession |
 | [Ideas](ideas/README.md) | Research hypothesis backlog |
 | [Contributing](contributing.md) | Collaboration and maintenance |
+| [Development operating model](development-operating-model.md) | Provider-neutral roles, workload allocation, review and release gates |
 | [Templates](templates/README.md) | Decision, idea, experiment and handoff templates |
 
 Authoritative recorded state: [manifest](../manifest.json), [development journal](../reports/development-journal.md), [experiments](../experiments/), [benchmark reports](../benchmarks/), [scripts](../scripts/) and [config](../config/). Raw receipts determine measurements, executable code determines current behavior, latest explicit user directives determine requirements. Preserve corrections instead of erasing old evidence.
