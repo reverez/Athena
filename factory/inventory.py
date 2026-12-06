@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import stat
 
-from .scope_audit import ScopeError, inventory_paths, manifest_digest
+from .scope_audit import ScopeError, inventory_paths, manifest_digest, path_parts
 
 REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
@@ -35,6 +35,20 @@ def identity(st):
     # Do not use atime, which can change solely because of our reads.
     return (st.st_dev, st.st_ino, st.st_mode, st.st_nlink, st.st_size,
             st.st_mtime_ns, st.st_ctime_ns, getattr(st, "st_file_attributes", 0))
+
+
+def same_file(path_stat, handle_stat):
+    # Windows path and descriptor stat calls can expose different timestamps
+    # or attributes immediately after a write. Compare object identity and
+    # length across views, and check all metadata within each view separately.
+    if not plain(path_stat) or not plain(handle_stat):
+        return False
+    if not all(stat.S_ISREG(s.st_mode) and s.st_nlink == 1 for s in (path_stat, handle_stat)):
+        return False
+    if os.name != "nt":
+        return identity(path_stat) == identity(handle_stat)
+    return (path_stat.st_dev, path_stat.st_ino, path_stat.st_size) == (
+        handle_stat.st_dev, handle_stat.st_ino, handle_stat.st_size)
 
 
 def directory_identity(st):
@@ -67,7 +81,7 @@ def read_file(path, st, max_bytes):
     fd = os.open(path, flags)
     try:
         before = os.fstat(fd)
-        if not plain(before) or identity(before) != identity(st):
+        if not same_file(st, before):
             raise ScopeError("file changed before capture")
         while True:
             block = os.read(fd, min(1 << 20, max_bytes - count + 1))
@@ -77,13 +91,14 @@ def read_file(path, st, max_bytes):
             if count > max_bytes:
                 raise ScopeError("inventory byte budget exceeded")
             h.update(block)
-        if count != st.st_size or identity(os.fstat(fd)) != identity(st):
+        if count != before.st_size or identity(os.fstat(fd)) != identity(before):
             raise ScopeError("file changed during capture")
     finally:
         os.close(fd)
-    if identity(path.lstat()) != identity(st):
+    after = path.lstat()
+    if identity(after) != identity(st) or not same_file(after, before):
         raise ScopeError("file changed after capture")
-    return h.hexdigest(), count
+    return h.hexdigest(), count, (identity(st), identity(before))
 
 
 def capture_once(root, limits):
@@ -102,7 +117,6 @@ def capture_once(root, limits):
                 rel = path.relative_to(root).as_posix()
                 # Validate directories too, including empty ones, and avoid
                 # accumulating an unbounded scandir listing.
-                from .scope_audit import path_parts
                 path_parts(rel)
                 key = rel.lower()
                 if key in all_paths:
@@ -118,11 +132,11 @@ def capture_once(root, limits):
                 else:
                     if len(files) >= limits.max_files:
                         raise ScopeError("inventory file-count budget exceeded")
-                    digest, size = read_file(path, st, min(limits.max_file_bytes,
+                    digest, size, file_identity = read_file(path, st, min(limits.max_file_bytes,
                                                           limits.max_total_bytes - total))
                     total += size
                     files[rel] = digest
-                    metadata[rel] = identity(st)
+                    metadata[rel] = file_identity
         if directory_identity(assert_dir(folder)) != directories[rel_dir]:
             raise ScopeError("directory changed during capture")
     # Check previously traversed directories again; this also includes the root.
