@@ -6,6 +6,7 @@ Status: research register (2026-12-05). Nothing here is installed or adopted unl
 |---|---|
 | [Hermes capability audit](hermes.md) | What the installed Hermes already provides; integration boundary; single-engine hazards |
 | [Ecosystem atlas and feasibility matrix](ecosystem-atlas.md) | Every candidate project with sources, evidence, Windows/local-model feasibility, overlap and disposition |
+| [Capability and open-source reuse atlas](capability-atlas/README.md) | Expanded utilization inventory, assessed implementations, literature and gated adoption plan (2026-12-06; no model training) |
 
 Split a project into its own file only when its assessment outgrows a table row (Hermes already has its own).
 
