@@ -6,6 +6,7 @@ credentials and proxies stripped, Hermes's own tool approvals untouched, termina
 import ast
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import time
@@ -35,6 +36,7 @@ CONSENT_SOURCE = Path("hermes_cli") / "observability" / "shared_metrics_consent.
 # The only provider hermeslab configures. Anything else in a profile's config means Hermes was told to use
 # another (possibly cloud) provider during the session, e.g. after its error text suggested `hermes fallback add`.
 LOCAL_PROVIDER = "custom:athena-local"
+MAX_CONFIG_BYTES = 1024 * 1024
 NO_FALLBACK_NOTE = ("Athena keeps inference local: do not add a backup provider (`hermes fallback add`) or switch "
                     "models with /model, even when Hermes suggests it.")
 
@@ -134,7 +136,11 @@ def config_drift(profile: Path, expected=None):
     Never echo arbitrary configuration values or parser exception contents.
     """
     try:
-        text = (profile / "config.yaml").read_text(encoding="utf-8")
+        with (profile / "config.yaml").open("rb") as stream:
+            raw = stream.read(MAX_CONFIG_BYTES + 1)
+        if len(raw) > MAX_CONFIG_BYTES:
+            return ["config.yaml exceeds advisory review size limit"]
+        text = raw.decode("utf-8")
     except FileNotFoundError:
         return ["config.yaml is missing"]
     except (OSError, UnicodeError):
@@ -154,7 +160,6 @@ def config_drift(profile: Path, expected=None):
     endpoint, model_id, ctx = expected if expected is not None else (
         model.get("base_url"), model.get("default"), model.get("context_length"))
     # Match the managed broker's exact loopback URL shape; no DNS resolution.
-    import re
     match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/v1", endpoint) if isinstance(endpoint, str) else None
     if not match or int(match[1]) > 65535 or not isinstance(model_id, str) or not model_id or type(ctx) is not int or ctx <= 0:
         return ["expected local route is invalid"]
@@ -282,22 +287,17 @@ class HermesProgress:
         self.root, self.owned = root, owned
         self.last = self._stamp()
         self.config = profile / "config.yaml"
-        self.config_stamp = self._config_stamp()
         self.on_drift, self.drift = on_drift, None
         self.expected_route = expected_route
 
-    def _config_stamp(self):
-        try:
-            return self.config.stat().st_mtime_ns
-        except OSError:
-            return None
-
     def check_config(self):
-        """Report (once) a provider or fallback change Hermes made to its configuration during the session."""
-        stamp = self._config_stamp()
-        if stamp == self.config_stamp or self.drift:
+        """Inspect bounded config bytes on each check until a warning is retained.
+
+        A matching file timestamp cannot prove unchanged bytes. Inspect on the
+        first poll and on exit as well as normal heartbeats.
+        """
+        if self.drift:
             return self.drift
-        self.config_stamp = stamp
         problems = config_drift(self.config.parent, self.expected_route)
         if problems:
             self.drift = problems
