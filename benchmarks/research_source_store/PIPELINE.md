@@ -26,11 +26,12 @@ with SourceStore(approved_local_database) as store:
                   "limitations": "Synthetic example only."}],
     )
     assert packet["summary"]["bundle_sha256"] == packet_digest(packet["bundle"])
+    assert packet["packet_sha256"] == packet_digest({k: packet[k] for k in ("bundle", "summary")})
 ```
 
-The adapter obtains the source/excerpt collections from a single SQLite read transaction, rechecks exact retained bytes, deep-copies caller-provided claims/reports/observations, validates references and returns a canonical bundle digest and metadata-only summary. Invalid references refuse packet preparation. It has no independent source authenticity or scientific acceptance authority. By default no source excerpt text is included; explicit quote export still requires a quotable policy. Caller-provided claim text and source metadata may themselves be sensitive: no automatic publication or external transfer.
+The adapter obtains the source/excerpt collections from a single SQLite read transaction, rechecks exact retained bytes, deep-copies caller-provided claims/reports/observations, validates references and returns a canonical bundle digest, metadata-only summary and a separate packet digest covering both bundle and complete summary. Invalid references refuse packet preparation. It has no independent source authenticity or scientific acceptance authority. By default no source excerpt text is included; explicit quote export still requires a quotable policy. Caller-provided claim text and source metadata may themselves be sensitive: no automatic publication or external transfer.
 
-The summary retains the validator's unresolved provenance and semantic checks. The separate local-store verification section records only the matching retained source/excerpt bytes, not original artifact authenticity, retrieval rights, or whether an excerpt actually entails a claim. Experimental observations remain externally unverified until the E01 adapter is separately implemented. Returned objects are mutable; consumers must recalculate and independently verify the digest before relying on a packet. A digest is not a signature or a trusted timestamp.
+The summary retains the validator's unresolved provenance and semantic checks. The separate local-store verification section records only the matching retained source/excerpt bytes, not original artifact authenticity, retrieval rights, or whether an excerpt actually entails a claim. Experimental observations remain externally unverified until the E01 adapter is separately implemented. Returned objects are mutable. Consumers must recompute the bundle and full packet digests, compare them against independently retained expected digests, and verify the store evidence under trusted custody before relying on the packet. A caller that can replace both content and hashes is not authenticated; neither digest is a signature or a trusted timestamp.
 
 ## Validation and integration
 

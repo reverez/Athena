@@ -63,4 +63,5 @@ def prepare_review(store, selections, *, claims, reports, observations=None,
         ],
         "limitations": "Matches retained local bytes only; authenticity, entitlement and semantic support require independent review.",
     }
-    return {"bundle": bundle, "summary": summary}
+    packet = {"bundle": bundle, "summary": summary}
+    return {**packet, "packet_sha256": packet_digest(packet)}

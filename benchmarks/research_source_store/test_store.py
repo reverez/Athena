@@ -16,8 +16,8 @@ class StoreTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "sources.sqlite3"
-        self.content = "Start: café — evidence.\n".encode("utf-8")
-        self.excerpt = "café — evidence".encode("utf-8")
+        self.content = "Start: caf\u00e9 \u2014 evidence.\n".encode("utf-8")
+        self.excerpt = "caf\u00e9 \u2014 evidence".encode("utf-8")
         self.start = self.content.index(self.excerpt)
         self.end = self.start + len(self.excerpt)
 
@@ -92,7 +92,7 @@ class StoreTests(unittest.TestCase):
         with SourceStore(self.path) as db:
             rev = self.put(db)
             for start, end in ((-1, 3), (4, 4), (0, 999), (True, 3),
-                               (self.content.index("é".encode()) + 1, self.end)):
+                               (self.content.index("\u00e9".encode("utf-8")) + 1, self.end)):
                 with self.subTest(start=start, end=end), self.assertRaises(StoreError):
                     self.excerpt_row(db, rev, start_byte=start, end_byte=end)
             with self.assertRaisesRegex(StoreError, "unknown source"):

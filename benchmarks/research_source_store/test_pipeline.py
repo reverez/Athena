@@ -50,6 +50,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(validate(bundle)["errors"], [])
         self.assertTrue(all(x["text"] is None for x in bundle["excerpts"]))
         self.assertEqual(summary["bundle_sha256"], packet_digest(bundle))
+        self.assertEqual(result["packet_sha256"], packet_digest({"bundle": bundle, "summary": summary}))
         self.assertEqual(summary["status"], "review_required")
         self.assertEqual(summary["local_store_verification"]["status"], "local_bytes_verified")
         self.assertEqual(len(summary["local_store_verification"]["excerpts"]), 2)
@@ -80,6 +81,18 @@ class PipelineTests(unittest.TestCase):
         self.assertNotEqual(original_hash, self.prepare()["summary"]["bundle_sha256"])
         result["bundle"]["claims"][0]["text"] = "Tampered"
         self.assertNotEqual(original_hash, packet_digest(result["bundle"]))
+
+    def test_verification_summary_bound_to_packet_digest(self):
+        result = self.prepare()
+        payload = {k: result[k] for k in ("bundle", "summary")}
+        expected = result["packet_sha256"]
+        self.assertEqual(expected, packet_digest(payload))
+        result["summary"]["local_store_verification"]["status"] = "tampered"
+        self.assertNotEqual(expected, packet_digest(payload))
+        self.assertEqual(result["summary"]["bundle_sha256"], packet_digest(result["bundle"]))
+        result = self.prepare()
+        result["summary"]["local_store_verification"]["excerpts"].clear()
+        self.assertNotEqual(result["packet_sha256"], packet_digest({k: result[k] for k in ("bundle", "summary")}))
 
     def test_local_corruption_blocks_packet(self):
         with closing(sqlite3.connect(self.path)) as c, c:
