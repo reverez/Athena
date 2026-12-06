@@ -1,0 +1,22 @@
+name: PB-11 synthetic window cost
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/window_cost_foundation/**'
+      - '.github/workflows/pb11-window-cost.yml'
+  push:
+    paths:
+      - 'benchmarks/window_cost_foundation/**'
+      - '.github/workflows/pb11-window-cost.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-window-cost:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/window_cost_foundation -p "test_*.py" -v
