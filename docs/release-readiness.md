@@ -1,5 +1,23 @@
 # Release readiness: v0.1 supervised autonomous release
 
+## Operational alpha release gate
+
+The 5 December assessment below records the earlier supervised-use baseline. Release A still
+requires the [Phase 0 exit gate](research/architecture-optimisation/implementation/phase-0-work-package.md)
+and the [operational alpha review](https://github.com/reverez/Athena/issues/12).
+
+- Verify the reviewed cleanup and lease stack in portable CI, then integrate with owner approval.
+- With an attended slot in the canonical checkout, verify an active interactive Hermes session
+  beyond the configured idle timeout, a genuine idle shutdown, explicit stop and retained CPU
+  scheduler progress. Link the outcomes and session receipts to [issue #4](https://github.com/reverez/Athena/issues/4).
+- Run the separate supervised Qwen safety canary. Verify that the engine, owned processes and port
+  are gone and capture the released-lease receipt. Track evidence in [issue #10](https://github.com/reverez/Athena/issues/10).
+- Record the native Windows execution boundary before authorizing an operational alpha.
+  Portable job containment bounds resources and process lifetime. The remaining isolation work is
+  tracked in [issue #11](https://github.com/reverez/Athena/issues/11).
+
+## 5 December baseline
+
 Assessed 2026-12-05 17:00 against the acceptance gates of the accelerated deployment directive. Evidence
 is in `state/sessions/`, `state/tasks/`, `experiments/` and the journal. Verdict: **v0.1 ready for
 supervised use**, with the limits below.

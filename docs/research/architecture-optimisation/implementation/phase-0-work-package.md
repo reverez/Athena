@@ -44,7 +44,21 @@ Shared-file edits follow the git-workflow rules.
 1. P0-1, P0-2 and P0-4 first: runtime-owned, offline.
 2. Then P0-3, P0-5 and P0-7.
 3. P0-8 and the P0-1 live check run after that, one at a time, attended.
-4. P0-6 needs a decision from the owner.
+4. Verify P0-6 by comparing the process and RAM evidence from an attended run with the versioned harness.
+
+## Offline launcher and ownership follow-up
+
+The [runtime coordination issue](https://github.com/reverez/Athena/issues/29) tracks the review
+and integration queue. The [machine-wide lease](../../../runtime-interfaces.md#inference-lease)
+retains authority across worktrees and failed recovery writes. The recovery command revalidates
+the operator's inspected record before clearing it.
+
+[Issue #6](https://github.com/reverez/Athena/issues/6) covers Strata, InferSSD, the control suite,
+the resource matrix, routed programs and the Hermes benchmark harnesses. The launchers verify
+cleanup and write a receipt before releasing ownership. The matrix stops after an abort,
+cancellation or unproven settlement. The contained Hermes harness uses a new receipt version.
+Legacy raw diagnostic launchers refuse and point to supported supervised commands. Portable
+coverage is recorded in the PR. Physical validation remains part of the attended exit gate.
 
 ## Exit gate (unchanged from the roadmap, with the live items added)
 

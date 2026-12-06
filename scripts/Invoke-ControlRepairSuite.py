@@ -17,7 +17,7 @@ import supervised_run as sr  # noqa: E402
 MODEL = "gemma-e4b"
 START_TIMEOUT = 120
 SUITE_TIMEOUT = 360
-EXIT_CANCELLED = 130
+EXIT_CANCELLED = sr.EXIT_CANCELLED
 
 
 def suite_command(args, out):
@@ -31,7 +31,7 @@ def suite_command(args, out):
             "--tasks", *args.tasks, "--timeout", "90"]
 
 
-def finish_run(args, out, rec, owner, engine, sup, code):
+def finish_run(args, out, rec, owner, engine, sup):
     problems = []
     if sup is not None:
         try:
@@ -52,30 +52,11 @@ def finish_run(args, out, rec, owner, engine, sup, code):
     verdict["ok"] = not verdict["problems"]
     engines = [engine] if engine is not None else []
     receipt = out / "supervisor.json"
-    rec.update(ended=utc(), cleanup=verdict, cleanup_ok=verdict["ok"], lease_released=None)
-    if not verdict["ok"]:
-        sr.settle_lease(verdict, owner, rec, out, sup, engines)
-    else:
-        try:
-            write_json(receipt, rec)
-        except (Exception, KeyboardInterrupt) as exc:
-            rec["receipt_error"] = repr(exc)
-            verdict = {"ok": False, "problems": [f"cleanup receipt not written: {exc!r}"]}
-        sr.settle_lease(verdict, owner, rec, out, sup, engines)
-
+    rec.update(ended=utc())
+    code = sr.finish_run(verdict, owner, rec, out, lambda: write_json(receipt, rec), sup, engines)
     if not rec["cleanup_ok"]:
         print(f"Control suite cleanup failed: {rec['cleanup']['problems']}", file=sys.stderr, flush=True)
-        if code not in (sr.EXIT_ABORTED, EXIT_CANCELLED):
-            code = sr.EXIT_FAILED
-        if rec["status"] == "completed":
-            rec["status"] = "failed"
-    rec["exit_code"] = code
-    try:
-        write_json(receipt, rec)
-    except (Exception, KeyboardInterrupt) as exc:
-        # A clean lease was released only if the cleanup proof was already on disk.
-        print(f"Could not update {receipt}: {exc!r}", file=sys.stderr, flush=True)
-    else:
+    if receipt.is_file():
         print(f"Control suite receipt: {receipt}", flush=True)
     return code
 
@@ -94,7 +75,6 @@ def run_suite(args, out):
         return sr.EXIT_REFUSED
 
     engine = sup = None
-    code = sr.EXIT_FAILED
     try:
         spec = registry.launchable(MODEL)
         # Keep the original immediate cutoff below 2 GiB and both stage deadlines.
@@ -104,7 +84,6 @@ def run_suite(args, out):
         floor = max(8, spec["min_free_gib"])
         if sr.available_gib() < floor:
             rec["status"] = "refused"
-            code = sr.EXIT_REFUSED
             raise RuntimeError(f"Require {floor:g} GiB available RAM before control launch")
         engine = Engine(MODEL, spec, args.context, args.port, log_dir=out)
         rec["model_id"] = engine.start(tick=sup.tick, timeout=START_TIMEOUT)
@@ -120,20 +99,17 @@ def run_suite(args, out):
         if outcome["returncode"] != 0:
             raise RuntimeError(f"Control suite exited {outcome['returncode']}; see {out / 'suite.log'}")
         rec["status"] = "completed"
-        code = sr.EXIT_OK
     except sr.SupervisorAbort as exc:
         rec.update(status="aborted", error=str(exc))
-        code = sr.EXIT_ABORTED
         print(str(exc), file=sys.stderr, flush=True)
     except KeyboardInterrupt:
         rec.update(status="cancelled", error="cancelled (interrupted)")
-        code = EXIT_CANCELLED
         print(rec["error"], file=sys.stderr, flush=True)
     except (Exception, SystemExit) as exc:
         rec["error"] = str(exc)
         print(f"Control suite {rec['status']}: {exc}", file=sys.stderr, flush=True)
     finally:
-        code = finish_run(args, out, rec, owner, engine, sup, code)
+        code = finish_run(args, out, rec, owner, engine, sup)
     return code
 
 

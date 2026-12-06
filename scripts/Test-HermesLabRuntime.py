@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 TMP = tempfile.mkdtemp(prefix="hermeslab-test-")
 os.environ["HERMESLAB_STATE"] = str(Path(TMP) / "state")
@@ -161,6 +162,18 @@ session.current = lambda strict=False: dict(FAKE)
 session.ensure = lambda model, context=None, echo=None, **kw: (ensured.append(model), FAKE.update(model=model), dict(FAKE))[-1]
 router.admissible = lambda model, context, free_gib=None, loaded=None: (True, "test")
 quiet = lambda *a, **k: None  # noqa: E731
+
+owner = ownership.me()
+session_receipt = Path(TMP) / "owned-session"
+session_receipt.mkdir()
+paths.write_json(session_receipt / "receipt.json", {"cleanup_ok": True, "lease_released": True})
+owned = {**FAKE, "daemon": owner, "receipt_dir": str(session_receipt)}
+with patch.object(session, "current", return_value=owned), patch.object(
+        session, "stop_if_unattached", return_value={**owned, "status": "stopped"}) as stop:
+    cleanup = runner._finish_owned_session([], quiet)
+    check("evaluation leaves a borrowed session running", not stop.called and "ok" not in cleanup)
+    cleanup = runner._finish_owned_session([owner], quiet)
+    check("evaluation verifies the receipt of the daemon it started", stop.called and cleanup["ok"] is True)
 
 # doc workflow end to end
 src = Path(TMP) / "proj"

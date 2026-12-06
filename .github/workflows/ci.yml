@@ -63,6 +63,12 @@ jobs:
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
 
+      - name: Control launcher supervision
+        run: python -B scripts/Test-ControlSupervision.py
+
+      - name: Resource matrix cleanup gates
+        run: python -B scripts/Test-ResourceMatrixSafety.py
+
       - name: Repair routing state machine
         run: python -B scripts/Test-RepairRoutingState.py
 
