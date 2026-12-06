@@ -13,8 +13,12 @@ Safety (scripts/supervised_run.py, PR #1 review):
 - RAM admission is re-checked after taking the lease and immediately before the launch. An explicit
   --host-budget-mib must fit under the same cap.
 - A supervisor abort is fatal: it cannot be caught by probe handlers, and no probe starts after it.
-- Harness and Hermes process trees run in kill-on-close Job Objects. Every owned process must be gone before the
-  lease is released; if one survives, the lease is kept and the run fails.
+- Harness and Hermes process trees run in kill-on-close Job Objects. Their exit codes are judged together with
+  their result files (sr.tree_outcome): a crashed harness is an error even when an output file exists.
+- Cleanup is proven, not assumed (sr.stop_and_verify_engine, sr.cleanup_verdict): an exception from engine.stop(),
+  a missing stop report, a surviving owned process or engine, a busy port or a live process-owning worker all make
+  it unclean. Then the lease is kept AND the durable recovery barrier is written (state/recovery-required.json),
+  which blocks every later lease.acquire() until scripts/Clear-InferenceRecovery.py clears it after inspection.
 
 Status and exit code: completed 0, completed_model_negative 1, refused 2, failed/partial 3, aborted 4.
 Receipt: experiments/qwen36-canary-<stamp>/canary.json (+ telemetry.jsonl, launch.log, hermes step dirs).
@@ -154,13 +158,16 @@ def hermes_probe(sup, out, port, model_id, context, timeout_s=900):
         base, env = hermes.profile_env(step / "hermes-home", session, ws, 6, ("terminal",))
         cmd = base[:4] + ["--oneshot", "-q", prompt] + base[4:]
         with (step / "agent-transcript.log").open("w", encoding="utf-8") as lg:
-            run = sup.run("P4", lambda cancel: sup.run_tree(cmd, lg, timeout_s, cwd=ws, env=env))
+            run = sup.run("P4", lambda cancel: sup.run_tree(cmd, lg, timeout_s, cwd=ws, env=env),
+                          owns_processes=True)
         state = hermes.read_state(step / "hermes-home")
         got = (ws / "result.txt").read_text(encoding="utf-8").strip() if (ws / "result.txt").exists() else None
         r.update(run=run, tool_call_count=len(state["tool_calls"]), tool_results=state["tool_results"],
                  final=(state["final"] or "")[:300], result_txt=got)
-        r["pass"] = got == str(sum(nums))
-        r["outcome"] = "error" if run["timed_out"] or run["cancelled"] else sr.outcome(r["pass"])
+        r["pass"] = got == str(sum(nums)) and run.get("returncode") == 0
+        # Hermes must exit 0: a wrong or missing result.txt after a clean exit is the model's failure; any other
+        # exit code, a timeout or a cancellation is an operational error even if result.txt is correct.
+        r["outcome"] = sr.tree_outcome(run, got == str(sum(nums)), model_negative_codes=(0,))
     except Exception as e:  # noqa: BLE001
         r.update({"error": repr(e)[:300], "outcome": "error", "pass": False})
     return r
@@ -175,16 +182,15 @@ def task_probe(sup, out, task, port, context, timeout_s):
     r = {}
     try:
         with (tdir / "harness.log").open("w", encoding="utf-8") as lg:
-            run = sup.run(f"task:{task}", lambda cancel: sup.run_tree(cmd, lg, timeout_s))
+            run = sup.run(f"task:{task}", lambda cancel: sup.run_tree(cmd, lg, timeout_s), owns_processes=True)
         res = json.loads((tdir / "result.json").read_text(encoding="utf-8")) if (tdir / "result.json").exists() else None
         r = {"run": run, "wall_s": round(time.monotonic() - t1, 1)}
         if res is not None:
             r.update({k: res.get(k) for k in ("passed", "hidden_checks_passed", "hidden_checks_total", "agent_seconds",
                                                "hermes_exit", "public_after_exit", "changed_files", "prompt_version")})
-        if run["timed_out"] or run["cancelled"] or res is None:
-            r["outcome"] = "error"   # throughput/operational failure, not a quality result
-        else:
-            r["outcome"] = sr.outcome(bool(res.get("passed")))
+        # Test-HermesMultiFileTask.py exits 0 when the task passed and 1 when it ran and failed; anything else, or
+        # an exit code that contradicts result.json, is an operational error, not a quality result.
+        r["outcome"] = sr.tree_outcome(run, None if res is None else bool(res.get("passed")), model_negative_codes=(1,))
     except Exception as e:  # noqa: BLE001
         r.update({"error": repr(e)[:300], "outcome": "error"})
     return r
@@ -196,6 +202,9 @@ def preflight(a, rec, avail_fn=sr.available_gib):
     rec["model_identity"] = ident
     if not ident["ok"]:
         return f"model identity: {ident['reason']}"
+    barrier = lease.recovery_required()
+    if barrier is not None:
+        return f"recovery required (previous cleanup not proven): {barrier.get('reason')}"
     if LEASE.exists():
         return f"inference lease held: {lease.holder()}"
     if engines_running():
@@ -295,7 +304,8 @@ def main(argv=None):
             (out / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
         finally:
             try:
-                rec["stop"] = engine.stop() if engine is not None else None
+                if engine is not None:
+                    rec["engine_cleanup"] = sr.stop_and_verify_engine(engine, a.port)
             finally:
                 if sup is not None:
                     sup.close()
@@ -303,22 +313,24 @@ def main(argv=None):
         outcomes = [p.get("outcome", "error") for p in rec["probes"].values()]
         outcomes += [t.get("outcome", "error") for t in rec.get("tasks", {}).values()]
         status = sr.run_status(outcomes, aborted=bool(sup and sup.abort_reasons), fatal_error=fatal)
-        cleanup_ok = (sup is None or sup.cleanup_ok) and not (rec.get("stop") or {}).get("engines_after")
+        # engine launched but no cleanup record (e.g. stop raised a BaseException) -> [None] -> unclean
+        verdict = sr.cleanup_verdict(sup, [rec.get("engine_cleanup")] if engine is not None else [])
         if sup is not None:
             rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
-        rec.update(status=status, cleanup_ok=cleanup_ok, ended=utc())
-        if cleanup_ok:
-            lease.release(me)
-            rec["lease_released"] = True
-        else:
-            rec["lease_released"] = False
-            rec["lease_note"] = "kept: an owned process or engine survived cleanup; inspect before clearing"
-        rec["exit_code"] = sr.exit_code(status, cleanup_ok)
+        rec.update(status=status, ended=utc())
+        sr.settle_lease(verdict, me, rec, out, sup, [engine] if engine is not None else [])
+        rec["exit_code"] = sr.exit_code(status, verdict["ok"])
         save()
-    print(json.dumps({k: rec[k] for k in ("status", "exit_code", "launch_s", "probes", "error", "abort") if k in rec},
+    print(json.dumps({k: rec[k] for k in ("status", "exit_code", "cleanup_ok", "cleanup", "launch_s", "probes", "error", "abort")
+                      if k in rec},
                      indent=1, default=str)[:6000])
     return rec["exit_code"]
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    except BaseException:  # noqa: BLE001 - an escaped exception must never exit 1 (= model-negative)
+        traceback.print_exc()
+        code = sr.EXIT_FAILED
+    sys.exit(code)

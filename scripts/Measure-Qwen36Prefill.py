@@ -16,7 +16,10 @@ Safety (scripts/supervised_run.py, PR #1 review):
 - Verifies model identity against the pinned record and receipt.
 - Admission runs again after taking the lease and before every arm. An explicit --small-budget-mib must fit too.
 - A supervisor abort or an operational failure stops the run; no further arm launches.
-- The lease is released only after every owned process is gone.
+- Every launched engine's cleanup is proven (sr.stop_and_verify_engine): a stop() exception, a missing stop report,
+  a surviving owned process or engine or a busy port fails the arm and stops the run. The lease is released only on
+  a clean verdict; otherwise it is kept and the durable recovery barrier is written (see hermeslab.lease), which
+  blocks every later lease.acquire() until scripts/Clear-InferenceRecovery.py clears it after inspection.
 
 Status/exit: completed 0, refused 2, failed/partial 3, aborted 4.
 Receipt: experiments/qwen36-prefill-<stamp>/prefill.json.
@@ -86,9 +89,13 @@ def plan_arms(order, large_mib, small_mib):
     return [(c, *labels[c]) for c in order]
 
 
-def run_arms(arms, rec, sup, make_engine, request_fn, reads_fn, avail_fn, save=lambda: None, log=lambda m: None):
+def run_arms(arms, rec, sup, make_engine, request_fn, reads_fn, avail_fn, save=lambda: None, log=lambda m: None,
+             cleanup_fn=None):
     """Run the arms in order. Stops at the first arm that is refused or fails; a SupervisorAbort propagates.
-    Each arm gets status done (every request succeeded), failed or refused. Returns the arms' statuses."""
+    Each arm gets status done (every request succeeded and its engine cleanup was proven), failed or refused.
+    cleanup_fn(engine) -> {"ok": ...}; default sr.stop_and_verify_engine on the engine's port.
+    Returns the arms' statuses."""
+    cleanup_fn = cleanup_fn or (lambda e: sr.stop_and_verify_engine(e, getattr(e, "port", None)))
     for i, (code, label, budget) in enumerate(arms):
         sup.check()
         arm = {"index": i, "code": code, "label": label, "host_budget_mib": budget, "requests": []}
@@ -132,7 +139,10 @@ def run_arms(arms, rec, sup, make_engine, request_fn, reads_fn, avail_fn, save=l
             arm["status"] = "failed"
             arm["error"] = repr(e)[:300]
         finally:
-            arm["stop"] = engine.stop()
+            arm["engine_cleanup"] = cleanup_fn(engine)
+            if not arm["engine_cleanup"].get("ok"):
+                arm["status"] = "failed"
+                arm.setdefault("error", "engine cleanup not proven: " + "; ".join(arm["engine_cleanup"]["problems"]))
             save()
         if arm["status"] != "done":
             break
@@ -201,6 +211,9 @@ def main(argv=None):
         return refuse(f"no {a.min_free_gib} GiB free window within {a.wait_max_s} s")
     rec.update(waited_s=waited, available_gib_at_start=round(free, 2), started=utc())
     me = ownership.me()
+    barrier = lease.recovery_required()
+    if barrier is not None:
+        return refuse(f"recovery required (previous cleanup not proven): {barrier.get('reason')}")
     try:
         lease.acquire("bench:qwen36-prefill", owner=me)
     except lease.LeaseBusy as e:
@@ -208,7 +221,7 @@ def main(argv=None):
 
     policy = rs.Policy.load(None)
     policy.max_runtime_s = 3 * 3600
-    holder = {"engine": None}
+    holder = {"engine": None, "launched": []}
     sup = None
     fatal = None
     arms = []
@@ -232,6 +245,7 @@ def main(argv=None):
                 holder["engine"] = canary.InferSSDEngine("qwen3.6-35b-a3b", {"engine": "inferssd", "path": canary.MODEL},
                                                          a.context, a.port, None, arm_dir,
                                                          extra_sets=[f"host.budget_mib={budget}"])
+                holder["launched"].append((holder["engine"], arm))
                 return holder["engine"]
 
             run_arms(arms, rec, sup, make_engine,
@@ -245,31 +259,34 @@ def main(argv=None):
             (out / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
         finally:
             try:
-                if holder["engine"] is not None and not any("stop" in x for x in rec["arms"][-1:]):
-                    rec["stop_on_error"] = holder["engine"].stop()
+                # Any launched engine without proven cleanup (stop raised past run_arms, or verification failed)
+                # gets one more stop-and-verify; its evidence is recorded separately.
+                for eng, arm in holder["launched"]:
+                    if not (arm.get("engine_cleanup") or {}).get("ok"):
+                        arm["engine_cleanup_retry"] = sr.stop_and_verify_engine(eng, a.port)
             finally:
                 if sup is not None:
                     sup.close()
     finally:
         status = arms_status(rec, len(arms), aborted=bool(sup and sup.abort_reasons), fatal=fatal)
-        stops = [x.get("stop") or {} for x in rec["arms"]] + [rec.get("stop_on_error") or {}]
-        cleanup_ok = (sup is None or sup.cleanup_ok) and not any(s.get("engines_after") for s in stops)
+        cleanups = [arm.get("engine_cleanup_retry") or arm.get("engine_cleanup") for _, arm in holder["launched"]]
+        verdict = sr.cleanup_verdict(sup, cleanups)
         if sup is not None:
             rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
-        rec.update(status=status, cleanup_ok=cleanup_ok, ended=utc())
-        if cleanup_ok:
-            lease.release(me)
-            rec["lease_released"] = True
-        else:
-            rec["lease_released"] = False
-            rec["lease_note"] = "kept: an owned process or engine survived cleanup; inspect before clearing"
-        rec["exit_code"] = sr.exit_code(status, cleanup_ok)
+        rec.update(status=status, ended=utc())
+        sr.settle_lease(verdict, me, rec, out, sup, [e for e, _ in holder["launched"]])
+        rec["exit_code"] = sr.exit_code(status, verdict["ok"])
         save()
         logf.close()
-    print(json.dumps({k: rec.get(k) for k in ("status", "exit_code", "arms", "error", "abort")}, indent=1,
+    print(json.dumps({k: rec.get(k) for k in ("status", "exit_code", "cleanup_ok", "cleanup", "arms", "error", "abort")}, indent=1,
                      default=str)[:8000])
     return rec["exit_code"]
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    except BaseException:  # noqa: BLE001 - an escaped exception must never exit 1
+        traceback.print_exc()
+        code = sr.EXIT_FAILED
+    sys.exit(code)

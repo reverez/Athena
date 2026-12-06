@@ -7,6 +7,12 @@ Offline and portable: no engine, no model file, no inference, temporary state. C
   F4 status and exit codes separate success, model-negative, refused, failed/partial and aborted
   F5 receipts carry prompt hashes and arm order
   F6 model identity is checked against the pinned record and receipt
+Second review (R1-R5):
+  R1 durable recovery barrier: survives its writer's exit, blocks lease.acquire(), cleared only after inspection
+  R2 cleanup exceptions / missing stop evidence are failures, never clean
+  R3 harness and Hermes exit codes are judged together with their result files
+  R4 process-owning workers vs HTTP-only workers; no launch after close
+  R5 a surviving (real) engine process makes cleanup unclean; end-to-end both scripts write the barrier
 """
 import hashlib
 import importlib.util
@@ -290,6 +296,11 @@ class FakeEngine:
         return {"engines_after": []}
 
 
+def fake_cleanup(engine):
+    """stop_and_verify_engine with a quiet machine: no engines running, port free."""
+    return sr.stop_and_verify_engine(engine, 1, engines_fn=lambda: [], port_free_fn=lambda p: True, wait_s=0)
+
+
 def ok_request(body):
     return {"timings": {"prompt_n": 5000, "prompt_ms": 1000.0}, "choices": [{"message": {"content": "ok"}}]}, 0.01
 
@@ -300,7 +311,8 @@ check("F5 invalid order is rejected", raises(lambda: prefill.plan_arms("AXB", 1,
 
 FakeEngine.made = []
 rec = {"arms": []}
-st = prefill.run_arms(arms, rec, supervision(), lambda arm, b: FakeEngine(), ok_request, lambda: 0, lambda: 30.0)
+st = prefill.run_arms(arms, rec, supervision(), lambda arm, b: FakeEngine(), ok_request, lambda: 0, lambda: 30.0,
+                      cleanup_fn=fake_cleanup)
 check("F4 prefill all arms done -> completed", st == ["done"] * 3 and prefill.arms_status(rec, 3) == "completed", str(st))
 check("F5 prefill requests record prompt hashes",
       all(len(q["prompt_sha256"]) == 64 for x in rec["arms"] for q in x["requests"]))
@@ -315,7 +327,8 @@ def failing_request(body):
     raise TimeoutError("read timed out")
 
 
-st = prefill.run_arms(arms, rec, supervision(), lambda arm, b: FakeEngine(), failing_request, lambda: 0, lambda: 30.0)
+st = prefill.run_arms(arms, rec, supervision(), lambda arm, b: FakeEngine(), failing_request, lambda: 0, lambda: 30.0,
+                      cleanup_fn=fake_cleanup)
 check("F4 prefill request error -> arm failed (not done)", st == ["failed"], str(st))
 check("F4 prefill stops after a failed arm (no further launches)", len(FakeEngine.made) == 1)
 check("F4 prefill failed run status/exit", prefill.arms_status(rec, 3) == "failed" and sr.exit_code("failed") == 3)
@@ -324,7 +337,7 @@ check("F2 prefill failed arm's engine was stopped", FakeEngine.made[0].stopped)
 FakeEngine.made = []
 rec = {"arms": []}
 st = prefill.run_arms(arms, rec, supervision(), lambda arm, b: FakeEngine(), ok_request, lambda: 0,
-                       lambda: 30.0 if len(FakeEngine.made) < 1 else 6.0)
+                       lambda: 30.0 if len(FakeEngine.made) < 1 else 6.0, cleanup_fn=fake_cleanup)
 check("F3 prefill re-admits each arm: arm refused when RAM dropped", st[-1].startswith("refused"), str(st))
 check("F4 prefill partial when a later arm is refused", prefill.arms_status(rec, 3) == "partial")
 
@@ -340,7 +353,7 @@ def slow_request(body):
 sup = supervision(abort_after_s=0.5)
 check("F1 prefill abort propagates out of the arm loop",
       raises(lambda: prefill.run_arms(arms, rec, sup, lambda arm, b: FakeEngine(), slow_request, lambda: 0,
-                                      lambda: 30.0), sr.SupervisorAbort))
+                                      lambda: 30.0, cleanup_fn=fake_cleanup), sr.SupervisorAbort))
 check("F1 prefill launches no arm after the abort", len(FakeEngine.made) == 1, f"made={len(FakeEngine.made)}")
 check("F2 prefill aborted arm's engine was stopped", FakeEngine.made[0].stopped)
 check("F4 prefill aborted status", prefill.arms_status(rec, 3, aborted=True) == "aborted")
@@ -382,6 +395,274 @@ check("F6 same size, different content -> full hash refuses", not sr.verify_mode
 f.write_bytes(b"x" * 4095)
 check("F6 size mismatch -> refused", not sr.verify_model(f, meta)["ok"])
 check("F6 missing receipt -> refused", not sr.verify_model(f, meta, mdir / "none.json")["ok"])
+
+# =========================================================================== second review (R1-R5)
+from hermeslab import lease, ownership  # noqa: E402
+
+# --------------------------------------------------------------------------- R1 durable recovery barrier
+rdir = TMP / "r1-state"
+rdir.mkdir()
+lp = rdir / "lease.json"
+dead = {"pid": 999999, "create_time": 1.0, "name": "gone.exe"}   # an owner that no longer exists
+lp.write_text(json.dumps({"purpose": "crashed run", "owner": dead, "acquired": "x"}))
+lease.require_recovery("cleanup not proven: test", run="exp-x", processes=[dead], path=lp)
+check("R1 barrier file written next to the lease", lease.recovery_path(lp).exists())
+try:
+    lease.acquire("next", path=lp)
+    got = None
+except lease.RecoveryRequired as e:
+    got = e
+check("R1 acquire refuses after the writer exited (stale lease does not unlock)", got is not None)
+check("R1 RecoveryRequired is a LeaseBusy (existing callers such as the daemon refuse)",
+      isinstance(got, lease.LeaseBusy))
+check("R1 clear_stale removes the stale lease but never the barrier",
+      lease.clear_stale(path=lp) is not None and lease.recovery_required(lp) is not None)
+check("R1 acquire still refuses with no lease file at all", raises(lambda: lease.acquire("next", path=lp),
+                                                                     lease.RecoveryRequired))
+lease.recovery_path(lp).write_text("{not json")
+check("R1 an unreadable barrier still blocks (fail closed)", raises(lambda: lease.acquire("next", path=lp),
+                                                                      lease.RecoveryRequired))
+lease.recovery_path(lp).unlink()
+lease.require_recovery("cleanup not proven: test", run="exp-x", processes=[dead], path=lp)
+check("R1 clear refuses while a recorded process is alive",
+      raises(lambda: lease.clear_recovery(lp, alive_fn=lambda r: True, engines_fn=lambda: []), RuntimeError)
+      and lease.recovery_required(lp) is not None)
+check("R1 clear refuses while any engine runs",
+      raises(lambda: lease.clear_recovery(lp, alive_fn=lambda r: False,
+                                          engines_fn=lambda: [{"pid": 1, "name": "inferssd-server.exe"}]),
+             RuntimeError) and lease.recovery_required(lp) is not None)
+cleared = lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [])
+check("R1 clear after inspection removes the barrier and keeps a record",
+      cleared and lease.recovery_required(lp) is None and list(rdir.glob("recovery-cleared-*.json")))
+check("R1 acquire works again after clearing", lease.acquire("next", path=lp)["purpose"] == "next")
+lease.release(path=lp)
+
+rec = {}
+me = ownership.me()
+lease.acquire("run", owner=me, path=lp)
+ok = sr.settle_lease({"ok": True, "problems": []}, me, rec, "exp-ok", path=lp)
+check("R1 clean verdict releases the lease, no barrier", ok and not lp.exists() and lease.recovery_required(lp) is None)
+lease.acquire("run", owner=me, path=lp)
+rec = {}
+ok = sr.settle_lease({"ok": False, "problems": ["engine 0: engine.stop() raised"]}, me, rec, "exp-bad", path=lp)
+check("R1 unclean verdict keeps the lease and writes the barrier",
+      not ok and lp.exists() and rec["lease_released"] is False and lease.recovery_required(lp) is not None)
+lease.release(me, path=lp)
+check("R1 barrier still blocks after the lease is gone", raises(lambda: lease.acquire("x", path=lp),
+                                                                lease.RecoveryRequired))
+lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [])
+
+# --------------------------------------------------------------------------- R2 cleanup exceptions and evidence
+
+
+class StopEngine:
+    def __init__(self, stop=lambda: {"engines_after": []}, owned=None, port=1):
+        self._stop, self.owned, self.port = stop, owned or {}, port
+
+    def start(self, tick=None, timeout=0):
+        return "m"
+
+    def stop(self):
+        return self._stop()
+
+
+def boom():
+    raise OSError("stop command failed")
+
+
+quiet = dict(engines_fn=lambda: [], port_free_fn=lambda p: True, wait_s=0)
+c = sr.stop_and_verify_engine(StopEngine(boom), 1, **quiet)
+check("R2 engine.stop() exception -> cleanup not ok (even on a quiet machine)",
+      c["ok"] is False and "raised" in "; ".join(c["problems"]), str(c))
+c = sr.stop_and_verify_engine(StopEngine(lambda: None), 1, **quiet)
+check("R2 missing stop report -> not ok", c["ok"] is False)
+c = sr.stop_and_verify_engine(StopEngine(), 1, engines_fn=lambda: [{"pid": 7, "name": "inferssd-server.exe"}],
+                              port_free_fn=lambda p: True, wait_s=0)
+check("R2 engine still running after stop -> not ok", c["ok"] is False)
+c = sr.stop_and_verify_engine(StopEngine(), 1, engines_fn=lambda: [], port_free_fn=lambda p: False, wait_s=0)
+check("R2 port not released -> not ok", c["ok"] is False)
+c = sr.stop_and_verify_engine(StopEngine(), 1, **quiet)
+check("R2 clean stop with evidence -> ok", c["ok"] is True, str(c))
+check("R2 verdict: launched engine without a cleanup record -> unclean", not sr.cleanup_verdict(None, [None])["ok"])
+s_unclosed = supervision()
+check("R2 verdict: supervision never closed -> unclean", not sr.cleanup_verdict(s_unclosed, [])["ok"])
+s_unclosed.close()
+
+
+def raising_cleanup(engine):
+    return sr.stop_and_verify_engine(StopEngine(boom), 1, **quiet)
+
+
+FakeEngine.made = []
+rec = {"arms": []}
+st = prefill.run_arms(arms, rec, supervision(), lambda arm, b: FakeEngine(), ok_request, lambda: 0, lambda: 30.0,
+                      cleanup_fn=raising_cleanup)
+check("R2 prefill: arm whose engine cleanup is not proven -> failed, run stops",
+      st == ["failed"] and len(FakeEngine.made) == 1 and not rec["arms"][0]["engine_cleanup"]["ok"], str(st))
+
+# --------------------------------------------------------------------------- R3 exit codes with results
+cases = [({"returncode": 0}, True, (1,), "pass"), ({"returncode": 3}, True, (1,), "error"),
+         ({"returncode": 1}, True, (1,), "error"), ({"returncode": 1}, False, (1,), "model_negative"),
+         ({"returncode": 3}, False, (1,), "error"), ({"returncode": 0}, None, (1,), "error"),
+         ({"returncode": 0, "timed_out": True}, True, (1,), "error"), ({"returncode": None}, True, (1,), "error"),
+         ({"returncode": 0}, False, (0,), "model_negative"), ({"returncode": 2}, False, (0,), "error")]
+for run, passed, codes, want in cases:
+    check(f"R3 tree_outcome rc={run.get('returncode')} passed={passed} codes={codes} -> {want}",
+          sr.tree_outcome(run, passed, codes) == want)
+
+# end to end: a real harness process that writes a passing result.json and then crashes (exit 3)
+fake_root = TMP / "fake-root"
+(fake_root / "scripts").mkdir(parents=True)
+(fake_root / "scripts" / "Test-HermesMultiFileTask.py").write_text(
+    "import json, sys\n"
+    "out = sys.argv[sys.argv.index('--output') + 1]\n"
+    "code = int(open(out + '/../exit.txt').read())\n"
+    "json.dump({'passed': True}, open(out + '/result.json', 'w'))\n"
+    "sys.exit(code)\n")
+saved_root = canary.ROOT
+canary.ROOT = fake_root
+out_dir = TMP / "r3"
+out_dir.mkdir()
+(out_dir / "exit.txt").write_text("3")
+t_crash = canary.task_probe(supervision(), out_dir, "crash", 1, 1024, 60)
+(out_dir / "exit.txt").write_text("0")
+t_ok = canary.task_probe(supervision(), out_dir, "ok", 1, 1024, 60)
+canary.ROOT = saved_root
+check("R3 crashed harness with a passing result.json -> error, not pass",
+      t_crash["outcome"] == "error" and t_crash["run"]["returncode"] == 3, str(t_crash))
+check("R3 harness exit 0 with passing result -> pass", t_ok["outcome"] == "pass", str(t_ok))
+
+# --------------------------------------------------------------------------- R4 worker kinds
+
+
+def stubborn(cancel):
+    time.sleep(3)  # ignores cancellation
+    return "late"
+
+
+s4 = supervision(abort_after_s=0.2, join_timeout_s=0.3)
+raises(lambda: s4.run("http", stubborn), sr.SupervisorAbort)
+s4.close()
+check("R4 lingering HTTP-only worker does not make cleanup unclean",
+      s4.cleanup_ok and s4.close_report["workers_alive"] and not s4.close_report["process_workers_alive"],
+      str(s4.close_report))
+s4 = supervision(abort_after_s=0.2, join_timeout_s=0.3)
+raises(lambda: s4.run("proc", stubborn, owns_processes=True), sr.SupervisorAbort)
+s4.close()
+check("R4 surviving process-owning worker -> cleanup unclean",
+      not s4.cleanup_ok and s4.close_report["process_workers_alive"], str(s4.close_report))
+check("R4 verdict reports the process-owning worker", not sr.cleanup_verdict(s4, [])["ok"])
+
+late = {}
+
+
+def late_launcher(cancel):
+    time.sleep(1.0)
+    try:
+        with open(TMP / "late.log", "w") as lg:
+            late["run"] = s5.run_tree([sys.executable, "-c", "import time; time.sleep(30)"], lg, 30)
+    except RuntimeError as e:
+        late["refused"] = str(e)
+
+
+s5 = supervision(abort_after_s=0.2, join_timeout_s=3.0)
+raises(lambda: s5.run("late", late_launcher), sr.SupervisorAbort)
+s5.close()
+check("R4 a worker cannot launch a process after cancel/close", "refused" in late and not s5.owned, str(late))
+s6 = supervision()
+with open(TMP / "mark.log", "w") as lg:
+    s6.run("auto", lambda cancel: s6.run_tree([sys.executable, "-c", "pass"], lg, 30))
+check("R4 run_tree marks its worker as process-owning even when undeclared",
+      any(th.name == "worker:auto" for th in s6.process_workers))
+s6.close()
+
+# --------------------------------------------------------------------------- R5 surviving real engine process
+survivor = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+try:
+    rec5 = ownership.identity(psutil.Process(survivor.pid))
+    c = sr.stop_and_verify_engine(StopEngine(owned={survivor.pid: rec5}), 1, engines_fn=lambda: [],
+                                  port_free_fn=lambda p: True, wait_s=0.5)
+    check("R5 engine process that survives stop() -> cleanup not ok",
+          c["ok"] is False and c["owned_alive_after"], str(c))
+finally:
+    survivor.kill()
+    survivor.wait(10)
+
+# end to end: both scripts, engine.stop() raises -> exit 3, lease kept, barrier written, next run refused
+
+
+class RaisingEngine:
+    made = []
+
+    def __init__(self, *a, **k):
+        self.owned, self.port = {}, k.get("port", 1)
+        RaisingEngine.made.append(self)
+
+    def start(self, tick=None, timeout=0):
+        if tick:
+            tick("launch")
+        return "m"
+
+    def stop(self):
+        raise OSError("taskkill failed")
+
+
+real_sup, real_avail, real_verify = sr.Supervision, sr.available_gib, sr.verify_model
+real_engines, real_port = sr.engines_running, sr.port_free
+sr.Supervision = lambda policy, **kw: real_sup(policy, FakeSampler(), None, evaluator(None), interval_s=0.0,
+                                               join_timeout_s=5.0)
+sr.available_gib = lambda: 30.0
+sr.verify_model = lambda *a, **k: {"ok": True, "reason": "test"}
+sr.engines_running, sr.port_free = (lambda: []), (lambda p: True)
+saved_c = (canary.ROOT, canary.InferSSDEngine, canary.engines_running, canary.port_free)
+canary.ROOT = TMP / "canary-root"
+canary.InferSSDEngine = RaisingEngine
+canary.engines_running, canary.port_free = (lambda: []), (lambda p: True)
+try:
+    code = canary.main(["--skip-basic", "--port", "1"])
+    receipt = json.loads(next((TMP / "canary-root" / "experiments").glob("*/canary.json")).read_text())
+    check("R5 canary: stop() exception -> exit 3, cleanup not ok", code == 3 and receipt["cleanup_ok"] is False,
+          f"code={code} cleanup={receipt.get('cleanup')}")
+    check("R5 canary: lease kept and recovery barrier written",
+          receipt["lease_released"] is False and paths.LEASE.exists() and lease.recovery_required() is not None)
+    time.sleep(1.1)  # receipt directories are stamped per second
+    code2 = canary.main(["--skip-basic", "--port", "1"])
+    check("R5 canary: next run refused by the barrier (exit 2)", code2 == 2)
+    lease.release(me)
+    check("R5 barrier blocks even after the lease is released", raises(lambda: lease.acquire("x"),
+                                                                        lease.RecoveryRequired))
+    lease.clear_recovery(alive_fn=lambda r: False, engines_fn=lambda: [])
+
+    fake_p = TMP / "prefill-root"
+    for d in ("docs/evaluation.md", "docs/architecture.md", "docs/safety-policy.md"):
+        (fake_p / d).parent.mkdir(parents=True, exist_ok=True)
+        (fake_p / d).write_text("fixture text\n")
+    saved_p = (prefill.ROOT, prefill.wait_for_room, prefill.canary.InferSSDEngine, prefill.canary.post)
+    prefill.ROOT = fake_p
+    prefill.wait_for_room = lambda *a, **k: (0, 30.0)
+    prefill.canary.InferSSDEngine = RaisingEngine
+    prefill.canary.post = lambda port, body, timeout=0: ok_request(body)
+    try:
+        code = prefill.main(["--order", "A", "--port", "1"])
+        receipt = json.loads(next((fake_p / "experiments").glob("*/prefill.json")).read_text())
+        check("R5 prefill: stop() exception -> exit 3, arm failed, lease kept, barrier written",
+              code == 3 and receipt["arms"][0]["status"] == "failed" and receipt["lease_released"] is False
+              and lease.recovery_required() is not None, f"code={code} {receipt.get('cleanup')}")
+        check("R5 prefill: retry evidence recorded for the unproven engine",
+              "engine_cleanup_retry" in receipt["arms"][0])
+        time.sleep(1.1)  # receipt directories are stamped per second
+        code2 = prefill.main(["--order", "A", "--port", "1"])
+        check("R5 prefill: next run refused by the barrier (exit 2)", code2 == 2)
+    finally:
+        prefill.ROOT, prefill.wait_for_room, prefill.canary.InferSSDEngine, prefill.canary.post = saved_p
+        lease.release(me)
+        lease.clear_recovery(alive_fn=lambda r: False, engines_fn=lambda: [])
+finally:
+    sr.Supervision, sr.available_gib, sr.verify_model = real_sup, real_avail, real_verify
+    sr.engines_running, sr.port_free = real_engines, real_port
+    canary.ROOT, canary.InferSSDEngine, canary.engines_running, canary.port_free = saved_c
+
 
 print("ALL PASSED" if not failures else f"{len(failures)} FAILED: {failures}")
 sys.exit(1 if failures else 0)

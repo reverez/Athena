@@ -16,10 +16,20 @@ kill-on-close). It adds what the PR #1 review found missing:
 - verify_model() checks a model file against its pinned record (config/model-*.json) and its download receipt.
 - Exit codes and run statuses distinguish success, expected model-negative results, refusals, operational failures
   and aborts.
+
+Second review (cleanup is proven, never assumed):
+- stop_and_verify_engine() never trusts engine.stop() alone: an exception or a missing stop report is a failure, and
+  it independently checks that every owned engine process is gone, no engine runs and the port is free.
+- Workers are HTTP-only or process-owning. run_tree() marks its worker as process-owning and refuses to launch once
+  the run is cancelled or closed; cleanup is not clean while a process-owning worker is still alive.
+- tree_outcome() evaluates a harness's exit code together with its result file.
+- settle_lease() releases the lease only on a clean verdict; otherwise it writes the durable recovery barrier
+  (hermeslab.lease.require_recovery), which blocks every later lease.acquire() even after this process exits.
 """
 import hashlib
 import json
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -28,7 +38,8 @@ from pathlib import Path
 import psutil
 
 import resource_supervisor as rs
-from hermeslab import ownership, sandbox
+from hermeslab import lease, ownership, sandbox
+from hermeslab.engine import engines_running, port_free
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -164,6 +175,20 @@ def runtime_identity(paths=(), scripts=()):
     return out
 
 
+def tree_outcome(run, result_passed, model_negative_codes=(1,)):
+    """Outcome of a harness or agent process from its exit code AND its result (None when no result file).
+
+    pass needs exit 0 and a passing result; model_negative needs a failing result and an exit code the harness
+    documents for "ran, task failed" (Test-HermesMultiFileTask.py: 1). Anything else, including a crash after an
+    output file was written, a timeout, a cancellation or an exit code that contradicts the result, is 'error'."""
+    rc = (run or {}).get("returncode")
+    if not run or run.get("timed_out") or run.get("cancelled") or rc is None or result_passed is None:
+        return "error"
+    if result_passed:
+        return "pass" if rc == 0 else "error"
+    return "model_negative" if rc in model_negative_codes else "error"
+
+
 def body_hash(body):
     """sha256 of the request's messages (and tools), canonical JSON: identifies the exact prompt."""
     keep = {k: body[k] for k in ("messages", "tools") if k in body}
@@ -188,6 +213,9 @@ class Supervision:
                      "max_gpu_temp_c": self.first.get("gpu_temp_c")}
         self._last = 0.0
         self.close_report = None
+        self._lock = threading.Lock()     # orders run_tree launches against close()
+        self.closed = False
+        self.process_workers = set()      # threads that own (or may launch) processes
 
     def check(self):
         """Raise SupervisorAbort if an abort was ever recorded. Call before starting any new unit of work."""
@@ -220,8 +248,10 @@ class Supervision:
         if self.on_tick:
             self.on_tick()
 
-    def run(self, stage, fn):
-        """Run fn(cancel_event) in a worker while ticking. On any tick failure: cancel, join, re-raise."""
+    def run(self, stage, fn, owns_processes=False):
+        """Run fn(cancel_event) in a worker while ticking. On any tick failure: cancel, join, re-raise.
+        owns_processes=True declares a worker that launches or holds processes (run_tree marks it too); such a
+        worker still alive at close() makes the cleanup unclean. HTTP-only workers may linger harmlessly."""
         self.check()
         box = {}
 
@@ -232,6 +262,8 @@ class Supervision:
                 box["error"] = e
         th = threading.Thread(target=work, name=f"worker:{stage}", daemon=True)
         self.workers.append(th)
+        if owns_processes:
+            self.process_workers.add(th)
         th.start()
         try:
             while th.is_alive():
@@ -248,20 +280,24 @@ class Supervision:
     def run_tree(self, cmd, log, timeout_s, cwd=ROOT, env=None):
         """Run cmd inside a kill-on-close Job Object; poll the cancel event and the timeout. Called from a worker."""
         result = {"timed_out": False, "cancelled": False, "returncode": None}
+        self.process_workers.add(threading.current_thread())
         job = sandbox._job(TREE_JOB_MEMORY_MIB, TREE_JOB_MAX_PROCESSES)
         try:
-            proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
-                                    stdin=subprocess.DEVNULL,
-                                    creationflags=sandbox.CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW)
-            handle = sandbox._k32.OpenProcess(0x1F0FFF, False, proc.pid)
-            try:
-                if not sandbox._k32.AssignProcessToJobObject(job, handle):
-                    proc.kill()
-                    raise OSError("AssignProcessToJobObject failed")
-            finally:
-                sandbox._k32.CloseHandle(handle)
-            root = psutil.Process(proc.pid)
-            self.owned[proc.pid] = ownership.identity(root)
+            with self._lock:  # close() cannot run between the launch and the ownership record
+                if self.closed or self.cancel.is_set():
+                    raise RuntimeError("run cancelled or closed: process not launched")
+                proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                        stdin=subprocess.DEVNULL,
+                                        creationflags=sandbox.CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW)
+                handle = sandbox._k32.OpenProcess(0x1F0FFF, False, proc.pid)
+                try:
+                    if not sandbox._k32.AssignProcessToJobObject(job, handle):
+                        proc.kill()
+                        raise OSError("AssignProcessToJobObject failed")
+                finally:
+                    sandbox._k32.CloseHandle(handle)
+                root = psutil.Process(proc.pid)
+                self.owned[proc.pid] = ownership.identity(root)
             sandbox._resume(proc.pid)
             deadline = time.monotonic() + timeout_s
             while proc.poll() is None:
@@ -286,10 +322,14 @@ class Supervision:
     def close(self):
         """Cancel workers, join them, terminate every owned process still alive and report. Idempotent."""
         self.cancel.set()
+        with self._lock:
+            self.closed = True  # from here run_tree() launches nothing
         for th in self.workers:
             th.join(self.join_timeout_s)
         live = self.owned_alive()
         report = {"workers_alive": [th.name for th in self.workers if th.is_alive()],
+                  "process_workers_alive": [th.name for th in self.workers
+                                            if th.is_alive() and th in self.process_workers],
                   "terminated": ownership.terminate_owned(live) if live else None}
         report["owned_alive_after"] = [r["pid"] for r in self.owned_alive()]
         self.close_report = report
@@ -300,8 +340,10 @@ class Supervision:
 
     @property
     def cleanup_ok(self):
-        """True when no process this run started is still alive (worker threads holding no process may linger)."""
-        return self.close_report is not None and not self.close_report["owned_alive_after"]
+        """True when close() completed, no process this run started is alive and no process-owning worker is
+        still running (an HTTP-only worker may linger: it can neither launch nor hold a process)."""
+        r = self.close_report
+        return r is not None and not r["owned_alive_after"] and not r["process_workers_alive"]
 
     def summary(self):
         end = self.sampler.sample()
@@ -316,4 +358,91 @@ class Supervision:
 
 def available_gib():
     return psutil.virtual_memory().available / 2**30
+
+
+# --------------------------------------------------------------------------- cleanup evidence and the lease
+
+def stop_and_verify_engine(engine, port, engines_fn=None, port_free_fn=None, alive_fn=None, wait_s=10.0, poll_s=0.5):
+    """Stop `engine` and prove it is gone. Never raises for an ordinary exception; returns {"ok": bool, ...}.
+
+    ok needs all of: engine.stop() returned a report without raising; no process in engine.owned is alive; no
+    inference engine process runs on the machine (preflight proved none ran before, and the lease excludes others);
+    the port is free. Missing evidence counts as failure."""
+    if engine is None:
+        return {"ok": True, "launched": False, "problems": []}
+    engines_fn = engines_fn or engines_running
+    port_free_fn = port_free_fn or port_free
+    alive_fn = alive_fn or ownership.alive
+    rep = {"launched": True, "port": port, "stop": None, "stop_error": None}
+    try:
+        stop = engine.stop()
+        rep["stop"] = stop
+    except Exception as e:  # noqa: BLE001 - recorded; verification below still runs
+        rep["stop_error"] = repr(e)[:300]
+        stop = None
+    deadline = time.monotonic() + wait_s
+    while True:
+        owned = list((getattr(engine, "owned", None) or {}).values())
+        alive = [r for r in owned if alive_fn(r)]
+        try:
+            engines = engines_fn()
+        except Exception as e:  # noqa: BLE001
+            engines = [{"error": repr(e)[:200]}]
+        free = port is not None and port_free_fn(port)
+        if (not alive and not engines and free) or time.monotonic() >= deadline:
+            break
+        time.sleep(poll_s)
+    problems = []
+    if rep["stop_error"]:
+        problems.append(f"engine.stop() raised {rep['stop_error']}")
+    elif not isinstance(stop, dict):
+        problems.append("engine.stop() returned no report")
+    if alive:
+        problems.append(f"owned engine processes alive: {[r.get('pid') for r in alive]}")
+    if engines:
+        problems.append(f"inference engines running: {engines}")
+    if not free:
+        problems.append(f"port {port} not free")
+    rep.update(owned_alive_after=alive, engines_after=engines, port_free_after=free, problems=problems,
+               ok=not problems)
+    return rep
+
+
+def cleanup_verdict(sup, engine_cleanups):
+    """Combine supervision close and per-engine cleanups. Any missing record is a failure."""
+    problems = []
+    if sup is not None:
+        r = sup.close_report
+        if r is None:
+            problems.append("supervision close() did not complete")
+        else:
+            if r["owned_alive_after"]:
+                problems.append(f"owned processes alive: {r['owned_alive_after']}")
+            if r["process_workers_alive"]:
+                problems.append(f"process-owning workers alive: {r['process_workers_alive']}")
+    for i, c in enumerate(engine_cleanups):
+        if not c or not c.get("ok"):
+            problems.append(f"engine {i}: " + ("; ".join(c.get("problems") or []) if c else "no cleanup record"))
+    return {"ok": not problems, "problems": problems}
+
+
+def settle_lease(verdict, owner, rec, run_dir, sup=None, engines=(), path=lease.LEASE):
+    """Release the lease on a clean verdict; otherwise keep it and write the durable recovery barrier."""
+    rec["cleanup"] = verdict
+    rec["cleanup_ok"] = verdict["ok"]
+    if verdict["ok"]:
+        rec["lease_released"] = lease.release(owner, path=path)
+        return True
+    procs = [r for r in (sup.owned.values() if sup is not None else [])]
+    for e in engines:
+        procs += list((getattr(e, "owned", None) or {}).values())
+    rec["lease_released"] = False
+    try:
+        lease.require_recovery("cleanup not proven: " + "; ".join(verdict["problems"])[:500], run=run_dir,
+                               processes=procs, path=path)
+        rec["recovery_barrier"] = str(lease.recovery_path(path))
+    except Exception as e:  # noqa: BLE001 - the lease is still kept; report loudly
+        rec["recovery_barrier_error"] = repr(e)[:300]
+        print(f"WARNING: could not write the recovery barrier: {e!r}; the lease is kept", file=sys.stderr)
+    return False
 
