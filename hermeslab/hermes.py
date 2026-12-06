@@ -99,47 +99,100 @@ def profile_env(profile: Path, session, workspace: Path, max_turns: int, toolset
     return base, env
 
 
-def config_drift(profile: Path):
-    """Problems with the profile's config.yaml as Hermes left it: any provider other than the local one, or any
-    fallback. hermeslab writes the file as JSON; Hermes rewrites it as YAML when a setting changes, which is read
-    with PyYAML when available. An unreadable change is reported, never assumed safe. Advisory: it detects a
-    configuration change after the fact and enforces nothing (#11)."""
-    path = profile / "config.yaml"
+def _unique_mapping(pairs):
+    out = {}
+    for key, value in pairs:
+        if not isinstance(key, str) or key in out:
+            raise ValueError("ambiguous configuration mapping")
+        out[key] = value
+    return out
+
+
+def _read_config(text):
     try:
-        text = path.read_text(encoding="utf-8")
+        return json.loads(text, object_pairs_hook=_unique_mapping,
+                          parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite JSON")))
+    except json.JSONDecodeError:
+        # An optional YAML reader is used only for rewritten profiles. Reject
+        # duplicate/non-string keys rather than silently picking a route.
+        import yaml
+
+        class StrictLoader(yaml.SafeLoader):
+            def construct_mapping(self, node, deep=False):
+                keys = [self.construct_object(key, deep=deep) for key, _ in node.value]
+                _unique_mapping((key, None) for key in keys)
+                return super().construct_mapping(node, deep=deep)
+
+        return yaml.load(text, Loader=StrictLoader)
+
+
+def config_drift(profile: Path, expected=None):
+    """Advisory check of configured routes, not an egress or isolation guarantee.
+
+    expected is the immutable (endpoint, model_id, context) captured at launch.
+    Without it, only internally consistent loopback configuration is checked.
+    Never echo arbitrary configuration values or parser exception contents.
+    """
+    try:
+        text = (profile / "config.yaml").read_text(encoding="utf-8")
     except FileNotFoundError:
         return ["config.yaml is missing"]
-    except OSError as e:
-        return [f"config.yaml is unreadable: {e!r}"[:200]]
+    except (OSError, UnicodeError):
+        return ["config.yaml is unreadable"]
     try:
-        cfg = json.loads(text)
-    except ValueError:
-        try:
-            import yaml
-            cfg = yaml.safe_load(text)
-        except ImportError:
-            return ["Hermes changed config.yaml and it cannot be checked here (no YAML reader)"]
-        except Exception as e:  # noqa: BLE001 - any parse failure is an unverifiable change
-            return [f"config.yaml cannot be parsed: {e!r}"[:200]]
+        cfg = _read_config(text)
+    except ImportError:
+        return ["Hermes changed config.yaml and it cannot be checked here (no YAML reader)"]
+    except Exception:  # noqa: BLE001 - unreadable or ambiguous is not safe
+        return ["config.yaml cannot be parsed unambiguously"]
     if not isinstance(cfg, dict):
         return ["config.yaml is not a mapping"]
     problems = []
-    model = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
+    model = cfg.get("model")
+    if not isinstance(model, dict):
+        return ["model route is missing or malformed"]
+    endpoint, model_id, ctx = expected if expected is not None else (
+        model.get("base_url"), model.get("default"), model.get("context_length"))
+    # Match the managed broker's exact loopback URL shape; no DNS resolution.
+    import re
+    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/v1", endpoint) if isinstance(endpoint, str) else None
+    if not match or int(match[1]) > 65535 or not isinstance(model_id, str) or not model_id or type(ctx) is not int or ctx <= 0:
+        return ["expected local route is invalid"]
+
+    def matches(route, fields):
+        return isinstance(route, dict) and all(
+            key in route and type(route[key]) is type(value) and route[key] == value
+            for key, value in fields.items())
+
+    transport = {"base_url": endpoint, "api_mode": "chat_completions", "api_key": "local-only"}
     if model.get("provider") != LOCAL_PROVIDER:
-        problems.append(f"model provider is {model.get('provider')!r}, not {LOCAL_PROVIDER!r}")
-    providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
-    extra = sorted(k for k in providers if k != LOCAL_PROVIDER.split(":", 1)[1])
-    if extra:
-        problems.append(f"providers added: {extra}")
-    if cfg.get("fallback_providers") or cfg.get("fallback_model"):
-        problems.append("a fallback provider is configured")
-    for section in ("auxiliary", "delegation"):
-        tasks = cfg.get(section) if isinstance(cfg.get(section), dict) else {}
-        entries = tasks.items() if section == "auxiliary" else [(section, tasks)]
-        for name, route in entries:
-            if isinstance(route, dict) and (route.get("fallback_chain") or route.get("fallback_providers")
-                                            or route.get("provider") not in (None, "custom")):
-                problems.append(f"{section} route {name} is not pinned to the local model")
+        problems.append("model provider is not the managed local provider")
+    if not matches(model, {"base_url": endpoint, "default": model_id,
+                           "context_length": ctx, "api_mode": "chat_completions"}):
+        problems.append("model route differs from expected local route")
+    providers = cfg.get("providers")
+    if not isinstance(providers, dict) or set(providers) != {"athena-local"}:
+        problems.append("providers added or managed provider missing/malformed")
+    elif not matches(providers["athena-local"], {**transport, "default_model": model_id}):
+        problems.append("managed provider route differs from expected local route")
+    if not matches(cfg, {"fallback_providers": [], "fallback_model": None}):
+        problems.append("fallback configuration is not explicitly disabled")
+    auxiliary = cfg.get("auxiliary")
+    route = {**transport, "model": model_id}
+    if not isinstance(auxiliary, dict):
+        problems.append("auxiliary routes missing or malformed")
+    else:
+        if set(auxiliary) != set(AUXILIARY_ROUTES):
+            problems.append("auxiliary route membership differs from managed routes")
+        for name in AUXILIARY_ROUTES:
+            entry = auxiliary.get(name)
+            if (not matches(entry, {**route, "provider": "custom", "fallback_chain": []})
+                    or entry.get("fallback_providers")):
+                problems.append(f"auxiliary route {name} is not pinned to the local model")
+    delegation = cfg.get("delegation")
+    if (not matches(delegation, {**route, "fallback_providers": []})
+            or delegation.get("fallback_chain") or delegation.get("provider") not in (None, "custom")):
+        problems.append("delegation route is not pinned to the local model")
     return problems
 
 
@@ -224,13 +277,14 @@ class HermesProgress:
     typing or reading produces neither, so a genuinely idle Hermes window still lets the session unload.
     Also records every descendant (ownership records) so leftovers can be ended when Hermes exits."""
 
-    def __init__(self, profile: Path, root, owned: dict, on_drift=None):
+    def __init__(self, profile: Path, root, owned: dict, on_drift=None, expected_route=None):
         self.files = [profile / "state.db", profile / "state.db-wal"]
         self.root, self.owned = root, owned
         self.last = self._stamp()
         self.config = profile / "config.yaml"
         self.config_stamp = self._config_stamp()
         self.on_drift, self.drift = on_drift, None
+        self.expected_route = expected_route
 
     def _config_stamp(self):
         try:
@@ -244,7 +298,7 @@ class HermesProgress:
         if stamp == self.config_stamp or self.drift:
             return self.drift
         self.config_stamp = stamp
-        problems = config_drift(self.config.parent)
+        problems = config_drift(self.config.parent, self.expected_route)
         if problems:
             self.drift = problems
             if self.on_drift:
@@ -294,6 +348,7 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
     from . import activity
     from .session import recovery_text
     base, env = profile_env(profile, session, workspace, max_turns, toolsets=("terminal", "file"), interactive=True)
+    expected_route = (client_base_url(session), session["model_id"], session["context"])
     cmd = base + (["--continue"] if resume else [])
     owned = {}
     lost = []
@@ -303,8 +358,7 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
         echo("\n[hermeslab] " + recovery_text(state).replace("\n", "\n[hermeslab] "))
 
     def compatible(state):
-        return (client_base_url(state) == client_base_url(session) and state.get("model_id") == session["model_id"]
-                and state.get("context") == session["context"])
+        return (client_base_url(state), state.get("model_id"), state.get("context")) == expected_route
 
     def on_attach(state):
         lost.clear()  # resolved: only a later loss is reported again after exit
@@ -325,7 +379,7 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
             child = ownership.identity(root)
             owned[proc.pid] = child
             client.rec["child"] = child
-            client.probe = probe = HermesProgress(profile, root, owned, on_drift=on_drift)
+            client.probe = probe = HermesProgress(profile, root, owned, on_drift=on_drift, expected_route=expected_route)
         except psutil.Error:
             pass
         try:
