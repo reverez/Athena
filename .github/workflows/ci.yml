@@ -90,5 +90,8 @@ jobs:
       - name: Reviewed requirement verification
         run: python -B scripts/Test-IndependentVerification.py
 
+      - name: Offline experiment integrity and recovery
+        run: python -B scripts/Test-ExperimentEngine.py
+
       - name: Documentation links (advisory)
         run: python -B scripts/Check-DocLinks.py --warn-only
