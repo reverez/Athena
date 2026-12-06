@@ -13,7 +13,7 @@ from unittest.mock import patch
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from hermeslab import lease, ownership  # noqa: E402
+from hermeslab import lease, ownership, session  # noqa: E402
 
 
 class InferenceLeaseTests(unittest.TestCase):
@@ -148,6 +148,32 @@ else:
         self.assertIsNotNone(lease.clear_stale(inspected=token, session_path=local, alive_fn=lambda owner: False,
                                               **self.quiet))
         self.assertFalse(lease.inspect()["stale"])
+
+    def test_lost_session_recovery_preserves_authoritative_evidence(self):
+        record = self.stale_session()
+        child = {"pid": 999911, "create_time": 2.0, "name": "review-gateway.exe"}
+        origin = self.write_origin(record, engine_processes=[child])
+        before = origin.read_bytes()
+        with patch.object(session, "SESSION", origin):
+            self.assertEqual(session.recover(echo=lambda message: None)["status"], "stopped")
+        self.assertEqual(origin.read_bytes(), before)
+        self.assertIsNotNone(lease.clear_stale(**self.quiet))
+
+    def test_recover_does_not_overwrite_a_successor(self):
+        record = self.stale_session()
+        child = {"pid": 999911, "create_time": 2.0, "name": "review-gateway.exe"}
+        origin = self.write_origin(record, engine_processes=[child])
+        successor = {"daemon": ownership.me(), "port": 19123, "status": "ready"}
+
+        def handoff(records):
+            self.assertIsNotNone(lease.clear_stale(**self.quiet))
+            lease.acquire("session:successor", port=19123)
+            origin.write_text(json.dumps(successor), encoding="utf-8")
+            return {"refused": []}
+
+        with patch.object(session, "SESSION", origin), patch.object(ownership, "terminate_owned", handoff):
+            self.assertEqual(session.recover(echo=lambda message: None)["status"], "stopped")
+        self.assertEqual(json.loads(origin.read_text(encoding="utf-8")), successor)
 
     def test_absent_or_unverified_origin_blocks_clear(self):
         record = self.stale_session()

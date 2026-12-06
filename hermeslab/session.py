@@ -143,23 +143,22 @@ def recover(echo=print):
     """Clean up after a daemon that died: terminate only its recorded, still-matching processes."""
     s = read_json(SESSION) or {}
     report = {"recovered": utc()}
-    if ownership.alive(s.get("daemon")):
-        raise RuntimeError("session daemon is alive; use stop")
+    if ownership.live_or_unknown(s.get("daemon")):
+        raise RuntimeError("cannot verify that the session daemon has exited; inspect status")
     records = s.get("engine_processes") or []
     report["cleanup"] = ownership.terminate_owned(records) if records else None
-    if (report["cleanup"] or {}).get("refused") or any(ownership.alive(owner) for owner in records):
+    if (report["cleanup"] or {}).get("refused") or any(ownership.live_or_unknown(owner) for owner in records):
         lease.require_recovery("session recovery found surviving owned processes",
                                run=s.get("receipt_dir"), processes=records)
         raise RecoveryBlocked(recovery.inspect())
-    activity.clear_stop(s)
-    s.update(status="stopped", reason=(s.get("reason") or "") + " | recovered after daemon loss", recovery=report,
-             engine_processes=[])
-    write_json(SESSION, s)
+    # Preserve the originating daemon's evidence for stale clearance. A new owner may
+    # claim the authority after the old descendants exit, so recovery never publishes SESSION.
+    recovered = {**s, "status": "stopped", "reason": "recovered after daemon loss", "recovery": report}
     echo(f"recovered lost session: {json.dumps(report)}")
     info = recovery.inspect()
     if info["present"]:
         echo(recovery.instructions(info))
-    return s
+    return recovered
 
 
 def readmission(s):
