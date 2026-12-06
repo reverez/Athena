@@ -70,7 +70,8 @@ r = sandbox.run([sys.executable, "-c", "raise SystemExit(3)"], ws)
 check("sandbox reports exit code", r["returncode"] == 3, r)
 r = sandbox.run([sys.executable, "-c", "import time; time.sleep(30)"], ws, timeout=1)
 check("sandbox timeout kills", r["timed_out"] and r["seconds"] < 10, r)
-r = sandbox.run([sys.executable, "-c", "b = bytearray(700 * 2**20); print('allocated')"], ws, memory_mib=256,
+# The marker is assembled at run time: Python 3.13+ echoes the -c source line in tracebacks, so a literal would match.
+r = sandbox.run([sys.executable, "-c", "b = bytearray(700 * 2**20); print('alloc' + 'ated')"], ws, memory_mib=256,
                 log_path=ws / "m.log")
 check("sandbox memory cap enforced", r["returncode"] != 0 and "allocated" not in r["output_tail"], r)
 os.environ["FAKE_API_KEY"] = "secret"
