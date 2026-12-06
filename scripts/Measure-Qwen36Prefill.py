@@ -66,7 +66,8 @@ def request_body(model_id, order):
             "temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}}
 
 
-def wait_for_room(min_free, wait_max_s, log, avail_fn=sr.available_gib, sleep=time.sleep):
+def wait_for_room(min_free, wait_max_s, log, avail_fn=None, sleep=time.sleep):
+    avail_fn = avail_fn or sr.available_gib  # resolved per call, so a patched sr.available_gib applies
     t0, ok = time.monotonic(), 0
     while time.monotonic() - t0 < wait_max_s:
         free = avail_fn()

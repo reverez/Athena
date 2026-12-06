@@ -38,6 +38,77 @@ def check(name, cond, detail=""):
 
 paths.ensure_state()
 
+# ------------------------------------------------------------------ task publication ordering
+# Creation is not visible to task consumers until the baseline and initial event
+# exist. Failed preparation leaves non-runnable evidence for operator review.
+publication_src = Path(TMP) / "publication-source"
+publication_src.mkdir()
+(publication_src / "main.py").write_text("print('fixture')\n", encoding="utf-8")
+publication_verifier = Path(TMP) / "publication-check.py"
+publication_verifier.write_text("assert True\n", encoding="utf-8")
+
+
+def publication_create():
+    accept = [{"kind": "command", "command": "python -c pass", "description": "fixture"}]
+    steps = workflows.build("feature", "publication fixture", accept, True)
+    return tasks.create("publication fixture", "feature", steps, source=str(publication_src),
+                        acceptance=accept, verifier_script=str(publication_verifier))
+
+
+def publication_failure(stage):
+    old_dirs = set(paths.TASKS.iterdir())
+    old_visible = {t["id"] for t in tasks.all_tasks()}
+    try:
+        with patch.object(tasks, stage, side_effect=OSError("synthetic preparation failure")):
+            publication_create()
+        check(f"publication {stage} propagates failure", False)
+    except OSError as exc:
+        check(f"publication {stage} propagates failure", "synthetic preparation" in str(exc))
+    new_dirs = set(paths.TASKS.iterdir()) - old_dirs
+    check(f"publication {stage} preserves incomplete directory", len(new_dirs) == 1)
+    check(f"publication {stage} exposes no queued task",
+          {t["id"] for t in tasks.all_tasks()} == old_visible)
+    if len(new_dirs) == 1:
+        incomplete = next(iter(new_dirs))
+        check(f"publication {stage} leaves no runnable marker", not (incomplete / "task.json").exists())
+        try:
+            tasks.load(incomplete.name)
+            check(f"publication {stage} direct load refused", False)
+        except SystemExit:
+            check(f"publication {stage} direct load refused", True)
+
+
+publication_failure("snapshot")
+publication_failure("event")
+real_snapshot = tasks.snapshot
+real_event = tasks.event
+visibility = []
+
+
+def observed_snapshot(task):
+    visibility.append(("snapshot", task["id"] not in {t["id"] for t in tasks.all_tasks()}))
+    return real_snapshot(task)
+
+
+def observed_event(task, *args, **kwargs):
+    visibility.append(("event", task["id"] not in {t["id"] for t in tasks.all_tasks()}))
+    return real_event(task, *args, **kwargs)
+
+
+with patch.object(tasks, "snapshot", side_effect=observed_snapshot), patch.object(
+        tasks, "event", side_effect=observed_event):
+    published = publication_create()
+check("publication invisible during snapshot and event", visibility == [("snapshot", True), ("event", True)], visibility)
+published_dir = paths.TASKS / published["id"]
+check("publication successful task is visible", tasks.load(published["id"]) == published
+      and published["id"] in {t["id"] for t in tasks.all_tasks()})
+check("publication successful task has baseline and pinned verifier",
+      (published_dir / "baseline" / "main.py").read_bytes() == (publication_src / "main.py").read_bytes()
+      and tasks.verifier_path(published["id"]).read_bytes() == publication_verifier.read_bytes())
+check("publication successful task has created event",
+      [e["event"] for e in tasks.events(published["id"])] == ["created"])
+
+
 # ------------------------------------------------------------------ lease and ownership
 lp = paths.STATE / "lease-test.json"
 rec = lease.acquire("test", path=lp)
