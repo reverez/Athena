@@ -1,0 +1,49 @@
+{
+  "created": "2026-12-06",
+  "status": "NOT AUTHORIZED TO RUN: requires explicit owner approval, the canonical checkout, one attended lease and the resource supervisor. Backlog: docs/research/architecture-optimisation/implementation/performance-backlog.md",
+  "purpose": "PB-4 agent context right-sizing: 32K vs 64K on the shift-roster agent task (largest observed agent prompt 19,700 tokens)",
+  "controls": "same weights, engine 0.1.72, shift-roster, 4 GiB, q4_0, DFlash2; one variable (context); ABBA; stop if any request is truncated or the context limit is hit",
+  "settle_s": 45,
+  "arms": [
+    {
+      "id": "C1-64k",
+      "group": "agent-context",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "suite": "hermes-multifile",
+      "task": "shift-roster"
+    },
+    {
+      "id": "C2-32k",
+      "group": "agent-context",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 32768,
+      "ram_budget_gib": 4,
+      "suite": "hermes-multifile",
+      "task": "shift-roster"
+    },
+    {
+      "id": "C3-32k",
+      "group": "agent-context",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 32768,
+      "ram_budget_gib": 4,
+      "suite": "hermes-multifile",
+      "task": "shift-roster"
+    },
+    {
+      "id": "C4-64k",
+      "group": "agent-context",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "suite": "hermes-multifile",
+      "task": "shift-roster"
+    }
+  ]
+}

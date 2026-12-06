@@ -45,7 +45,44 @@ tasks, the goal judge and delegation to the session's loopback endpoint. It sets
 lists, limits delegation to one child and disables Kanban's gateway dispatcher. The profile
 uses the shared scrubbed process environment and retains Hermes's approval controls.
 Tool processes run with the current user's filesystem and network permissions.
-The attended canary supplies egress evidence.
+
+The profile also pre-seeds Hermes's shared-metrics consent as off (`telemetry.shared_metrics`,
+with the offer version read from the installed source). hermeslab rewrites the profile at every
+launch, so without this the first-run offer appeared on every `agent` launch (P0-1, 2026-12-06).
+
+### Interactive agent lifecycle
+
+- For a registered interactive client, sampled session-store writes and active tool descendants
+  can reset the idle timer. An idle interactive client can still time out. Explicit stop, supervisor
+  abort and maximum lifetime take precedence over client activity.
+- After session loss, the wrapper can register with a ready replacement that matches the original
+  endpoint, model and context. It checks the daemon, machine lease, Hermes child, stop marker and
+  recovery barrier, then starts fresh activity accounting. The registration message reports the
+  wrapper's activity tracking.
+- The wrapper checks the configured routes at heartbeat intervals and before reattachment. If a
+  warning appears or registration does not resume, exit Hermes, restore the original managed
+  session and run `hermeslab agent --continue --workspace "<original disposable workspace>"`.
+  Verify the conversation and workspace before continuing. A managed relaunch rewrites the profile
+  with the configured local route and telemetry opt-out. Route checks are advisory (#11).
+
+### Auxiliary route coverage
+
+The pinned auxiliary tasks are a static list (`AUXILIARY_ROUTES`). An unconfigured task resolves to
+provider `auto`. **After every Hermes install or upgrade, and before the upgraded Hermes is used**, run
+`python -B scripts/Test-HermesAuxiliaryRoutes.py`. `hermeslab selftest` also runs it. It reads the installed
+sources without importing them. It collects tasks from the config defaults, the task-picker registry and
+literal `task=`/`aux_task=` call arguments. The check fails when:
+
+- any task is not pinned;
+- a source that may name a task cannot be read or parsed, because the scan is then incomplete;
+- more than one managed install exists;
+- the install is not a Hermes source tree.
+
+Only a machine with no managed install, such as CI, reports the installed check as skipped. There it runs only
+the fixture cases.
+
+The static check covers routes discoverable in the installed source. Runtime plugin registration and dynamically
+built task names are outside its scope. Network egress is outside the Release A execution boundary (#11).
 
 ## Integration boundary (proposed, ADR-015)
 - **Hermes owns:** conversation, objective intake, memory, skills, context compression, tool use, delegation mechanics, worktree isolation of children, checkpoints, and optionally Kanban/goal state for long projects.

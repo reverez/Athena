@@ -1,0 +1,49 @@
+{
+  "created": "2026-12-06",
+  "status": "NOT AUTHORIZED TO RUN: requires explicit owner approval, the canonical checkout, one attended lease and the resource supervisor. Backlog: docs/research/architecture-optimisation/implementation/performance-backlog.md",
+  "purpose": "PB-2 agent speculation: internal suffix speculation only (--drafting off, frees the drafter's VRAM for expert slots) vs DFlash2 on the shift-roster agent task",
+  "controls": "same weights, engine 0.1.72, shift-roster, terminal-only variant, 64K, 4 GiB, q4_0; one variable (mode); ABBA",
+  "settle_s": 45,
+  "arms": [
+    {
+      "id": "S1-dflash2",
+      "group": "agent-speculation",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "suite": "hermes-multifile",
+      "task": "shift-roster"
+    },
+    {
+      "id": "S2-suffix",
+      "group": "agent-speculation",
+      "mode": "off",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "suite": "hermes-multifile",
+      "task": "shift-roster"
+    },
+    {
+      "id": "S3-suffix",
+      "group": "agent-speculation",
+      "mode": "off",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "suite": "hermes-multifile",
+      "task": "shift-roster"
+    },
+    {
+      "id": "S4-dflash2",
+      "group": "agent-speculation",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "suite": "hermes-multifile",
+      "task": "shift-roster"
+    }
+  ]
+}

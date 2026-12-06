@@ -196,7 +196,7 @@ def task_probe(sup, out, task, port, context, timeout_s):
     return r
 
 
-def preflight(a, rec, avail_fn=sr.available_gib):
+def preflight(a, rec, avail_fn=None):
     """Returns None when everything passes, else the refusal reason."""
     ident = sr.verify_model(ROOT / MODEL, ROOT / MODEL_META, full_hash=a.full_hash)
     rec["model_identity"] = ident
@@ -212,7 +212,7 @@ def preflight(a, rec, avail_fn=sr.available_gib):
         return f"engine already running: {engines_running()}"
     if not port_free(a.port):
         return f"port {a.port} in use"
-    adm = sr.admit_host_budget(avail_fn(), a.host_budget_mib, RESERVE_GIB, OVERHEAD_GIB, CAP_MIB)
+    adm = sr.admit_host_budget((avail_fn or sr.available_gib)(), a.host_budget_mib, RESERVE_GIB, OVERHEAD_GIB, CAP_MIB)
     rec["admission"] = [dict(adm, stage="preflight")]
     if adm["selected_mib"] is None:
         return f"RAM admission: {adm['reason']}"

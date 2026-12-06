@@ -1,0 +1,63 @@
+{
+  "created": "2026-12-06",
+  "status": "NOT AUTHORIZED TO RUN: requires explicit owner approval, the canonical checkout, one attended lease and the resource supervisor. Backlog: docs/research/architecture-optimisation/implementation/performance-backlog.md",
+  "purpose": "PB-5 resident RAM tier vs OS page cache: repeat 2 vs 6 GiB three times each (5 Dec single runs showed more RAM experts but lower decode)",
+  "controls": "same weights, engine 0.1.72, repair suite, 64K, q4_0, DFlash2; one variable (ram_budget_gib); ABBAAB; 6 GiB arms are skipped, never forced, when admission does not select them",
+  "settle_s": 45,
+  "arms": [
+    {
+      "id": "R1-2g",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 2,
+      "suite": "repair"
+    },
+    {
+      "id": "R2-6g",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 6,
+      "suite": "repair"
+    },
+    {
+      "id": "R3-6g",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 6,
+      "suite": "repair"
+    },
+    {
+      "id": "R4-2g",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 2,
+      "suite": "repair"
+    },
+    {
+      "id": "R5-2g",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 2,
+      "suite": "repair"
+    },
+    {
+      "id": "R6-6g",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 6,
+      "suite": "repair"
+    }
+  ]
+}

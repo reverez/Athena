@@ -167,6 +167,7 @@ def cmd_agent(a):
     ws.mkdir(parents=True, exist_ok=True)
     echo(f"Hermes agent on {s['model']} in {ws}. Hermes's own approvals apply."
          + (" Continuing the most recent conversation." if a.resume else ""))
+    echo(hermes.NO_FALLBACK_NOTE + f' To resume later, use  hermeslab agent --continue --workspace "{ws}".')
     return hermes.interactive(s, ws, STATE / "agent-home", resume=a.resume, echo=echo)
 
 
@@ -394,7 +395,7 @@ def cmd_workflows(a):
 def cmd_selftest(a):
     tests = ["Test-HermesLabRuntime.py", "Test-SessionActivity.py", "Test-ResourceSupervisor.py", "Test-LauncherOwnership.py",
              "Test-MultiFileTask.py", "Test-RepairRoutingState.py", "Test-RestrictedStatements.py",
-             "Test-RoutedReplay.py", "Test-RiefPrimaryBatch.py"]
+             "Test-RoutedReplay.py", "Test-RiefPrimaryBatch.py", "Test-HermesAuxiliaryRoutes.py"]
     bad = 0
     for t in tests:
         r = subprocess.run([sys.executable, "-B", str(SCRIPTS / t)], cwd=ROOT, capture_output=True, text=True)
