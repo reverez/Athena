@@ -52,35 +52,36 @@ def assemble(parent, baseline, tasks, observations, *, budget_ms):
     return integrate(parent, baseline, tasks, results, budget_ms=budget_ms)
 
 
-def check_runtime_digest(candidate, observed, *, read_runtime_digest,
+def check_runtime_digest(candidate, *, read_runtime_snapshot,
                          verifier_result, pinned_evaluator):
     """Bridge prototype bytes to the existing runner verifier's digest.
 
-    The trusted caller supplies complete independently observed workspace
-    bytes, a zero-argument callback wrapping tasks.candidate_digest, and the
-    runner's independent-check result. The callback is read-only by contract;
-    no untrusted code or arbitrary command is accepted. Caller must ensure
-    workspace is quiescent and match its independently observed inventory to
-    the same root. This is not isolation or a race-proof filesystem snapshot.
+    A trusted callback returns (complete observed workspace mapping, runtime
+    candidate digest) from the same quiescent root. Two matching observations
+    are a consistency screen, not a race-proof snapshot or isolation.
     """
     from contract import is_digest
     prototype_digest = snapshot(candidate)
-    if snapshot(observed) != prototype_digest or candidate != observed:
-        raise Refusal("workspace differs from assembled candidate")
-    if not callable(read_runtime_digest):
-        raise Refusal("runtime digest callback required")
+    if not callable(read_runtime_snapshot):
+        raise Refusal("runtime snapshot callback required")
     if not isinstance(verifier_result, dict) or not is_digest(pinned_evaluator):
         raise Refusal("invalid verifier binding")
-    try:
-        before = read_runtime_digest()
-        after = read_runtime_digest()
-    except (OSError, ValueError) as exc:
-        raise Refusal("runtime candidate digest unavailable") from exc
-    if not is_digest(before) or before != after:
-        raise Refusal("runtime digest invalid or unstable")
+    pins = []
+    for _ in range(2):
+        try:
+            observed, runtime_pin = read_runtime_snapshot()
+        except (OSError, ValueError, TypeError) as exc:
+            raise Refusal("runtime candidate snapshot unavailable") from exc
+        if snapshot(observed) != prototype_digest or candidate != observed:
+            raise Refusal("workspace differs from assembled candidate")
+        if not is_digest(runtime_pin):
+            raise Refusal("runtime candidate digest invalid")
+        pins.append(runtime_pin)
+    if pins[0] != pins[1]:
+        raise Refusal("runtime digest unstable")
     if (verifier_result.get("sha256") != pinned_evaluator
-            or verifier_result.get("candidate_sha256") != before
+            or verifier_result.get("candidate_sha256") != pins[0]
             or verifier_result.get("all_passed") is not True):
         raise Refusal("runtime verifier verdict failed or mismatched")
     return {"status": "review_required", "prototype_sha256": prototype_digest,
-            "runtime_candidate_sha256": before, "evaluator_sha256": pinned_evaluator}
+            "runtime_candidate_sha256": pins[0], "evaluator_sha256": pinned_evaluator}

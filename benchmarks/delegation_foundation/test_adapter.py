@@ -65,21 +65,22 @@ class AdapterTests(unittest.TestCase):
             root = Path(directory)
             for p, value in candidate.items():
                 (root / p).write_bytes(value)
-            observed = {p.relative_to(root).as_posix(): p.read_bytes()
-                        for p in context.files(root)}
+            def observe():
+                observed = {p.relative_to(root).as_posix(): p.read_bytes()
+                            for p in context.files(root)}
+                return observed, runtime_tasks.candidate_digest(root)
             runtime_pin = runtime_tasks.candidate_digest(root)
             evaluator = hashlib.sha256(b"trusted synthetic verifier").hexdigest()
             result = {"sha256": evaluator, "candidate_sha256": runtime_pin, "all_passed": True}
-            review = check_runtime_digest(candidate, observed,
-                read_runtime_digest=lambda: runtime_tasks.candidate_digest(root),
+            review = check_runtime_digest(candidate, read_runtime_snapshot=observe,
                 verifier_result=result, pinned_evaluator=evaluator)
             self.assertEqual(review["prototype_sha256"], pin)
             self.assertEqual(review["runtime_candidate_sha256"], runtime_pin)
             self.assertEqual(review["status"], "review_required")
             (root / "report.py").write_bytes(b"drift")
+            result["candidate_sha256"] = runtime_tasks.candidate_digest(root)
             with self.assertRaises(Refusal):
-                check_runtime_digest(candidate, observed,
-                    read_runtime_digest=lambda: runtime_tasks.candidate_digest(root),
+                check_runtime_digest(candidate, read_runtime_snapshot=observe,
                     verifier_result=result, pinned_evaluator=evaluator)
 
     def test_declared_verdict_and_inventory_refusals(self):
@@ -90,14 +91,14 @@ class AdapterTests(unittest.TestCase):
         for changes in ({"all_passed": 1}, {"all_passed": False},
                         {"candidate_sha256": "b" * 64}, {"sha256": "b" * 64}):
             with self.assertRaises(Refusal):
-                check_runtime_digest(candidate, candidate, read_runtime_digest=lambda: pin,
+                check_runtime_digest(candidate, read_runtime_snapshot=lambda: (candidate, pin),
                                      verifier_result=result | changes, pinned_evaluator=evaluator)
         with self.assertRaises(Refusal):
-            check_runtime_digest(candidate, candidate | {"extra.py": b"x"},
-                read_runtime_digest=lambda: pin, verifier_result=result, pinned_evaluator=evaluator)
+            check_runtime_digest(candidate,
+                read_runtime_snapshot=lambda: (candidate | {"extra.py": b"x"}, pin), verifier_result=result, pinned_evaluator=evaluator)
         pins = iter([pin, "b" * 64])
         with self.assertRaises(Refusal):
-            check_runtime_digest(candidate, candidate, read_runtime_digest=lambda: next(pins),
+            check_runtime_digest(candidate, read_runtime_snapshot=lambda: (candidate, next(pins)),
                                  verifier_result=result, pinned_evaluator=evaluator)
 
 
