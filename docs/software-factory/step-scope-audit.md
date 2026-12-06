@@ -119,3 +119,26 @@ report = review_task(
 The initial profile permits supervised mapped agent steps with explicit reviewed scope, deterministic inspect/verify/deliver steps, and exactly one successful attempt per completed scoped step. It reconciles the actual step IDs, order, scope, dependency statuses, attempt counts and recorded decomposition gate with the externally approved scoped step list and receipt history. Pending steps with historical attempts, failed/running/skipped steps, changed scopes, missing gates, repeated agent attempts, unsupported self-check/decompose steps and receipt mismatches are refused. It returns settled and pending scoped step IDs without mutating task state or authorizing resume, retry, delivery or execution.
 
 The approved scope list must come from the independently reviewed draft, not from current task.json. The coordinator must independently bind the complete reviewed draft (including instructions, dependency graph, permissions, acceptance commands and verifier), retain trusted pins, hold the task lock, verify quiescence and authorize recovery. The helper is not a full task-draft validator or state-machine implementation. Legitimate retries, coordinator writes between scoped steps, interrupted deterministic steps and other workflows require separate reviewed policies. Do not silently broaden this profile or interpret a consistent result as permission to launch. Ten additional tests cover the existing task-shaped dictionaries and real temporary receipt files.
+
+## Full prepared-plan binding on resume
+
+After independent review of the prepared task (see #100 create guard), but before publishing it, retain the plan digest from `factory.scope_plan.freeze_plan` in trusted coordinator state. Bind the exact prepared task identity, source/workspace paths, initial inventory digest, acceptance commands, criteria, permissions, complete static step payloads (instructions, dependency edges, scope, attempt caps) and independent verifier bytes. This is a new scope-recovery pin, not a replacement for #100's submission/approval pins.
+
+```python
+from factory.scope_plan import freeze_plan, review_pinned_task
+
+plan_pin = freeze_plan(prepared_task, initial_sha256=approved_initial_inventory_sha256,
+                       verifier_bytes=reviewed_verifier_bytes)
+# Retain plan_pin independently, before publication; existing authorization unchanged.
+report = review_pinned_task(
+    current_task, receipt_directory, expected_plan_sha256=plan_pin,
+    initial_sha256=approved_initial_inventory_sha256,
+    verifier_bytes=current_trusted_verifier_bytes,
+    expected=trusted_attempt_history,
+    current=capture(approved_workspace)["inventory"],
+)
+```
+
+The strict v1 projection permits only the current supervised project task schema and known static/dynamic fields. The canonical digest excludes runtime progress (status, attempt counts, route observations, timestamps and results); the existing task-history bridge separately reconciles relevant step progress. Unknown control fields, model override/feedback, unreviewed schema extensions and changed static fields are refused. Verifier bytes must match the original reviewed pin even if current task metadata has been coherently changed. The retained digest itself must not be reconstructed from the current task at recovery.
+
+This is intentionally a narrow review-only profile; no authorization, runtime mutation, actual task lock, verifier execution, permission enforcement, or trusted external pin persistence. The coordinator must still verify the entire original draft before freezing, establish process settlement, capture actual root and verifier bytes under trusted custody, and independently recheck relevant state before continuing. A consistent report does not prove the truth of runtime result metadata or authorize execution, delivery or retry. Eight additional tests use actual workflow step construction and real temporary receipt files.
