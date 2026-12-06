@@ -21,7 +21,7 @@ from pathlib import Path
 
 import psutil
 
-from . import __version__, context, lease, registry, session, tasks, workflows
+from . import __version__, context, lease, recovery, registry, session, tasks, workflows
 from .engine import engines_running, port_free
 from .paths import DEFAULT_PORT, ROOT, SCRIPTS, STATE, TASKS, ensure_state
 
@@ -73,7 +73,16 @@ def cmd_status(a):
         if s.get("ram_budget_gib"):
             sess_txt += f", RAM budget {s['ram_budget_gib']} GiB"
         sess_txt += f", ready since {s.get('ready_at')}"
+        act = s.get("activity") or {}
+        if act:
+            sess_txt += f"; {act.get('reason')}, clients {act.get('clients')}"
+    elif s and s.get("status") in ("stopped", "failed", "lost") and s.get("reason"):
+        sess_txt += f" ({s['reason']})"
     check("session", True if not s or s["status"] in ("ready", "stopped", "failed") else s["status"] != "lost", sess_txt)
+    rec = recovery.inspect()
+    check("recovery barrier", not rec["present"], recovery.summary(rec))
+    if s and s.get("recovery_required"):
+        check("last session cleanup", False, "not proven: " + "; ".join(s.get("cleanup_problems") or []))
     check("inference lease", True, f"held by {h['purpose']} pid {h['owner']['pid']}" if h else "free")
     check("engines", True, ", ".join(f"{e['name']}:{e['pid']}" for e in others) or "none running")
     ts = tasks.all_tasks()
@@ -82,14 +91,18 @@ def cmd_status(a):
         counts[t["status"]] = counts.get(t["status"], 0) + 1
     check("tasks", True, ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none")
     if a.json:
-        echo(json.dumps([{"check": n, "ok": o, "detail": d} for n, o, d in checks], indent=2))
+        echo(json.dumps([{"check": n, "ok": o, "detail": d, **({"recovery": rec} if n == "recovery barrier" else {})}
+                         for n, o, d in checks], indent=2, default=str))
         return 0
     echo(f"Hermes-Lab {__version__}  ({ROOT})")
     for n, o, d in checks:
         mark = "ok " if o else ("-- " if o is None else "!! ")
         echo(f"  {mark}{n:26} {d}")
-    ready = all(o for n, o, d in checks if o is not None and n.startswith(("model", "strata", "inferssd", "hermes", "free disk")))
+    ready = all(o for n, o, d in checks if o is not None and n.startswith(("model", "strata", "inferssd", "hermes", "free disk",
+                                                                          "recovery barrier")))
     echo(f"\nready to start: {'yes' if ready else 'no'}")
+    if rec["present"]:
+        echo("\n" + recovery.instructions(rec))
     return 0 if ready else 1
 
 
@@ -152,14 +165,15 @@ def cmd_agent(a):
     s = session.ensure("qwen", context=65536, echo=echo)
     ws = Path(a.workspace).resolve() if a.workspace else STATE / "agent-workspace"
     ws.mkdir(parents=True, exist_ok=True)
-    echo(f"Hermes agent on {s['model']} in {ws}. Hermes's own approvals apply.")
-    return hermes.interactive(s, ws, STATE / "agent-home")
+    echo(f"Hermes agent on {s['model']} in {ws}. Hermes's own approvals apply."
+         + (" Continuing the most recent conversation." if a.resume else ""))
+    return hermes.interactive(s, ws, STATE / "agent-home", resume=a.resume, echo=echo)
 
 
 # ---------------------------------------------------------------------------- tasks
 def cmd_submit(a):
     acceptance = [{"kind": "command", "command": c, "description": c} for c in a.accept or []]
-    steps = workflows.build(a.workflow, a.objective, acceptance, bool(a.source), self_check=not a.no_self_check)
+    steps = workflows.build(a.workflow, a.objective, acceptance, bool(a.source), self_check=a.self_check)
     t = tasks.create(a.objective, a.workflow, steps, mode=a.mode, source=a.source, acceptance=acceptance,
                      criteria=a.criterion or [], permissions={"max_agent_turns": a.max_turns})
     echo(f"created {t['id']} ({a.workflow}, {a.mode}) with {len(steps)} steps")
@@ -210,6 +224,8 @@ def cmd_show(a):
         echo(f"  [{s['status']:8}] {s['id']:12} {s['title']}  " + "  ".join(b for b in bits if b))
     if t.get("error"):
         echo(f"error: {t['error']}")
+    for w in t.get("warnings", []):
+        echo(f"warning: {w}")
     if t.get("awaiting_gate") and t["status"] == "awaiting-approval":
         echo(f"awaiting approval: {t['awaiting_gate']} -> hermeslab task approve {t['id']}")
     d = TASKS / t["id"] / "deliverables"
@@ -274,8 +290,10 @@ def cmd_recover(a):
     s = session.current()
     if s and s["status"] == "lost":
         session.recover(echo=echo)
-    stale = lease.clear_stale()
-    echo(f"interrupted tasks marked resumable: {changed or 'none'}; stale lease cleared: {bool(stale)}")
+    echo(f"interrupted tasks marked resumable: {changed or 'none'}")
+    info = recovery.inspect()
+    if info["present"]:
+        echo(recovery.instructions(info))
     for tid in changed:
         echo(f"  resume with: hermeslab task run {tid}")
     return 0
@@ -333,7 +351,7 @@ def cmd_workflows(a):
 
 
 def cmd_selftest(a):
-    tests = ["Test-HermesLabRuntime.py", "Test-ResourceSupervisor.py", "Test-LauncherOwnership.py",
+    tests = ["Test-HermesLabRuntime.py", "Test-SessionActivity.py", "Test-ResourceSupervisor.py", "Test-LauncherOwnership.py",
              "Test-MultiFileTask.py", "Test-RepairRoutingState.py", "Test-RestrictedStatements.py",
              "Test-RoutedReplay.py", "Test-RiefPrimaryBatch.py"]
     bad = 0
@@ -372,6 +390,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_chat)
     p = sub.add_parser("agent")
     p.add_argument("--workspace")
+    p.add_argument("--continue", dest="resume", action="store_true",
+                   help="resume the most recent Hermes conversation in the agent profile")
     p.set_defaults(fn=cmd_agent)
     sub.add_parser("models").set_defaults(fn=cmd_models)
     sub.add_parser("workflows").set_defaults(fn=cmd_workflows)
@@ -386,8 +406,9 @@ def main(argv=None):
     p.add_argument("--criterion", action="append", help="extra acceptance criterion in words")
     p.add_argument("--mode", choices=("plan", "supervised", "autonomous"), default="supervised")
     p.add_argument("--max-turns", type=int, default=14)
-    p.add_argument("--no-self-check", action="store_true",
-                   help="skip the requirement self-check in code-changing workflows")
+    p.add_argument("--self-check", action="store_true",
+                   help="experimental: after verify, an agent step writes one check per written requirement and "
+                        "fixes failures; its changes are kept only if everything then passes")
     p.add_argument("--run", action="store_true")
     p.add_argument("--detach", action="store_true")
     p.add_argument("--stop-after", action="store_true", help="stop the session when the task ends")

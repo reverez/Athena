@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "phase": "v0.1-supervised-autonomous-release",
+  "phase": "session-activity-p0-fix",
   "platform": "native-windows",
   "cloudInference": false,
   "primaryModel": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
@@ -653,5 +653,151 @@
     },
     "benchmarkLauncherLease": "Invoke-StrataThroughput.py takes the same inference lease",
     "verdict": "ready for supervised use; see docs/release-readiness.md for limits"
+  },
+  "requirementSelfCheck": {
+    "added": "2026-12-05",
+    "what": "Opt-in (--self-check) for feature/multi-file/tdd-fix: selfcheck agent step (requirements.md quoting the spec + spec_check.py, one check per requirement; fix code for failing requirements; 1 attempt) then recheck (deterministic: acceptance + spec_check.py, must report N/M). Changes kept only if all pass; otherwise the pre-self-check workspace (verified) is restored, evidence kept in .hermeslab, failures reported as task warnings. Pre-check state in state/tasks/<id>/pre-selfcheck; selfcheck-changes.patch.",
+    "code": [
+      "hermeslab/workflows.py",
+      "hermeslab/runner.py",
+      "hermeslab/__main__.py"
+    ],
+    "tests": "scripts/Test-HermesLabRuntime.py 67/67 offline (13 self-check cases incl. restore-and-warn, broken-acceptance discard, no-count, missing files)",
+    "evaluation": {
+      "script": "scripts/Eval-SelfCheck.py",
+      "method": "hidden checks scored on the pre-self-check and final workspace of the same run",
+      "heldOutTasks": [
+        "library-fines (13 hidden, 5 mutants)",
+        "ticket-quote (15 hidden, 6 mutants)"
+      ],
+      "runs": [
+        {
+          "task": "library-fines",
+          "experiment": "experiments/selfcheck-library-fines-20261205-170220",
+          "status": "done",
+          "hiddenBefore": "13/13",
+          "hiddenFinal": "13/13",
+          "agentRequirements": "9/9",
+          "wall_s": 1277.0,
+          "pass": true,
+          "reviewed": true,
+          "note": "first step already correct, so this run cannot show the self-check's effect; self-check refactored passing code without need -> prompt amended (change code only for failing requirements)"
+        },
+        {
+          "task": "ticket-quote",
+          "experiment": "experiments/selfcheck-ticket-quote-20261205-192042",
+          "design": "v1 (default on, 2 attempts, failure -> needs-review)",
+          "status": "needs-review",
+          "hiddenBefore": "15/15",
+          "hiddenFinal": "15/15",
+          "agentRequirements": "15/16",
+          "wall_s": 4899.4,
+          "pass": false,
+          "reviewed": true,
+          "ramBudgetGiB": 1,
+          "note": "false alarm: REQ 5 check wrong (contradicted its own REQ 6); agent blamed stale .pyc, recursive delete blocked by Hermes approvals; selfcheck 2365 + 1913 s vs ~600 s implement; rewrote correct code"
+        }
+      ]
+    },
+    "status": "opt-in; no benefit demonstrated in 2 held-out runs (first step already correct both times); 1 false alarm under v1",
+    "decision": "2026-12-05: made opt-in, single attempt, restore-and-warn instead of needs-review (reversible; revisit with runs where the first step misses rules)"
+  },
+  "resourceOptimisation": {
+    "date": "2026-12-05",
+    "report": "reports/resource-optimisation-20261205.md",
+    "matrix": "experiments/resource-matrix-20261205-220100/matrix.json",
+    "invalidMatrixRun": "experiments/resource-matrix-20261205-214953 (orphaned engine after an external stop; recovered by ownership records)",
+    "changes": [
+      "engine memory accounting in receipts and supervisor.json",
+      "step-boundary RAM re-admission (trial; downgrade only below reserve + margin)",
+      "Hermes gateway leftovers terminated at step exit",
+      "matrix runner waits for no lease and no engine"
+    ],
+    "results": {
+      "agentDecodeTps4GiB64K": [
+        5.29,
+        5.59,
+        5.98,
+        5.73
+      ],
+      "shiftRosterMatrixPasses": "3/4",
+      "repairDecodeTps": {
+        "64K-1GiB": 5.75,
+        "64K-4GiB": 4.76,
+        "64K-6GiB": 4.62,
+        "4K-4GiB": 5.65,
+        "16K-4GiB": 5.81,
+        "32K-4GiB": 4.83,
+        "64K-4GiB-nodraft": 4.54
+      },
+      "repairIndependentScores": "3x 1116/1116, 4x 1096/1116 (empty-iterator edge; not configuration-linked)",
+      "gpuExpertSlots": {
+        "4K": 454,
+        "16K": 391,
+        "32K": 305,
+        "64K": 325,
+        "64K-nodraft": 680
+      },
+      "supervisorWarnings": 0,
+      "aborts": 0,
+      "minAvailableGiB": 6.17,
+      "liveSessionAccounting": {
+        "admitted": 6,
+        "predictedPeakUseGiB": 12.0,
+        "measuredDropGiB": 9.655,
+        "engineNonBudgetPeakGiB": 2.378,
+        "otherGiB": 1.277
+      }
+    },
+    "rejected": [
+      "kv-grow (engine disables it in this configuration)",
+      "re-admission v1 downgrade rule (would flap)"
+    ],
+    "tests": {
+      "Test-ResourceSupervisor": "45/45",
+      "Test-HermesLabRuntime": "68/68",
+      "selftest": "all passed"
+    },
+    "tenTpsTarget": "not reached (best 5.98 t/s decode on agent work)"
+  },
+  "sessionActivityFix": {
+    "date": "2026-12-06",
+    "report": "reports/incident-20261206-interactive-idle-timeout.md",
+    "severity": "P0",
+    "evidence": [
+      "state/sessions/20261205-224649-qwen-flash-next",
+      "state/sessions/20261206-021723-qwen-flash-next"
+    ],
+    "rootCause": "daemon idle timer read only session.activity mtime; interactive Hermes and long blocking requests never refreshed it",
+    "files": [
+      "hermeslab/activity.py (new)",
+      "hermeslab/daemon.py (serve)",
+      "hermeslab/session.py (chat, recovery_text)",
+      "hermeslab/hermes.py (interactive, HermesProgress, profile_env interactive)",
+      "hermeslab/__main__.py (agent --continue, status, selftest)",
+      "scripts/Test-SessionActivity.py (new)"
+    ],
+    "engineBusyReadMiBs": 32,
+    "engineBusyEvidence": "1,142 serve samples of the two failed sessions: 0 MiB/s idle or >= 32 (987 >= 256); live 27 idle, 33 busy, 0 between",
+    "tests": {
+      "Test-SessionActivity": "37/37 x3",
+      "Test-HermesLabRuntime": "68/68",
+      "Test-ResourceSupervisor": "45/45",
+      "selftest": "all passed"
+    },
+    "live": {
+      "session": "state/sessions/20261206-030227-qwen-flash-next",
+      "idleMinutes": 1,
+      "requestSeconds": 73.1,
+      "completionTokens": 450,
+      "survived": true,
+      "stoppedAfterIdleS": 60,
+      "warnings": 0,
+      "minAvailableGiB": 5.964,
+      "portFree": true,
+      "leftoverClients": 0
+    },
+    "notLiveTested": "interactive Hermes TUI (needs a console); wrapper covered by a fake Hermes",
+    "backups": "backups/*-20261206-pre-activity.py, backups/manifest-20261206-0310.json"
   }
 }

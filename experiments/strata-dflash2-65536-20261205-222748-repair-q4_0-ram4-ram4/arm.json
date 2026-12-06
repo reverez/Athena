@@ -1,0 +1,19 @@
+{
+  "mode": "dflash2",
+  "context": 65536,
+  "suite": "repair",
+  "kv": "q4_0",
+  "working_set_gib": 12,
+  "expert_slots": null,
+  "ram_budget_gib": 4,
+  "admission": null,
+  "engine_set": [],
+  "tag": "ram4",
+  "launch_overrides": [
+    "--kv",
+    "q4_0",
+    "--set",
+    "resident-budget-gib=4"
+  ],
+  "task": null
+}

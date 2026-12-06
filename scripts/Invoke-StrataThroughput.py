@@ -16,8 +16,11 @@ import time
 
 import psutil
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hermeslab import lease, ownership  # noqa: E402
+from hermeslab.engine import engines_running, strata_stop_is_owned  # noqa: E402
 import resource_supervisor as rs  # noqa: E402
+import supervised_run as sr  # noqa: E402
 
 IDLE_WRITE_MIB_PER_MIN = 264.03  # experiments/idle-baseline-20261205-151642, system-wide, no inference
 
@@ -41,33 +44,24 @@ def cap_working_set(pid, gib):
         kernel.CloseHandle(handle)
 
 
-def _identity(proc):
-    """Ownership record: (pid, create_time, name). Raises psutil.Error if unreadable."""
-    return (proc.pid, proc.create_time(), proc.name())
+class StrataArm:
+    """Expose the launched arm's ownership and stop command to the shared cleanup verifier."""
 
+    def __init__(self, command, env, logs, port):
+        self.command, self.env, self.logs, self.port = command, env, logs, port
+        self.owned = {}
 
-def _still_ours(record):
-    """Return a live Process only if pid, create time and name all still match the record.
-
-    Windows reuses PIDs quickly (2026-12-05: a recorded python3.exe PID had become the Windows Update
-    worker MoUsoCoreWorker by cleanup time). Anything unreadable or different is not ours."""
-    pid, created, name = record
-    try:
-        proc = psutil.Process(pid)
-        if proc.create_time() == created and proc.name() == name:
-            return proc
-    except psutil.Error:
-        pass
-    return None
-
-
-def _port_free(port):
-    try:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", port))
-        return True
-    except OSError:
-        return False
+    def stop(self):
+        official_stop = False
+        try:
+            if strata_stop_is_owned(self.owned.values()):
+                with (self.logs / "stop.log").open("w", encoding="utf-8") as log:
+                    subprocess.run(self.command + ["--stop", "--port", str(self.port), "--no-tui"],
+                                   env=self.env, stdout=log, stderr=subprocess.STDOUT, timeout=20, check=True)
+                official_stop = True
+        finally:
+            owned_cleanup = ownership.terminate_owned(self.owned.values(), timeout=5)
+        return {"official_stop": official_stop, **owned_cleanup}
 
 
 def main():
@@ -122,7 +116,8 @@ def main():
         parser.error("--engine-set requires a --tag of lowercase letters, digits and hyphens")
     if args.suite in ("primary", "primary-batch") and not args.prior:
         parser.error("Primary suite requires --prior")
-    if args.output_name and not re.fullmatch(r"routed-[0-9]{8}-[0-9]{6}-primary",args.output_name):
+    if args.output_name and not re.fullmatch(
+            r"(routed-[0-9]{8}-[0-9]{6}-primary|strata-matrix-[0-9]{8}-[0-9]{6}-arm-[0-9]+)", args.output_name):
         parser.error("Invalid routed output name")
     if args.hermes_variant != "terminal-only" and args.suite != "hermes":
         parser.error("--hermes-variant requires --suite hermes")
@@ -164,17 +159,11 @@ def main():
     logs = root / "experiments" / (args.output_name or label)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", args.port))
-    running = [p.pid for p in psutil.process_iter(["name"]) if p.info["name"] in ("strata.exe", "inferssd-server.exe")]
+    running = engines_running()
     if running:
-        raise SystemExit(f"Another engine is already running (pids {running}); not overlapping inference")
+        raise SystemExit(f"Another engine is already running: {running}")
     if psutil.virtual_memory().available < 12 * 2**30:
         raise SystemExit("Less than 12 GiB RAM available before launch")
-    sys.path.insert(0, str(root))
-    from hermeslab import lease as lab_lease  # shared inference lease with hermeslab sessions
-    try:
-        lab_lease.acquire(f"bench:{label}")
-    except lab_lease.LeaseBusy as e:
-        raise SystemExit(f"Not overlapping inference: {e}")
     policy = rs.Policy.load(args.policy)
     if args.max_runtime_s:
         policy.max_runtime_s = args.max_runtime_s
@@ -186,12 +175,9 @@ def main():
         "engine_set": args.engine_set, "tag": args.tag, "launch_overrides": overrides,
         "task": args.task if args.suite == "hermes-multifile" else None}, indent=2), encoding="utf-8")
     disk_stages = []
-    workers = {}  # pid -> (pid, create_time, name) ownership record
+    arm = StrataArm(launch, env, logs, args.port)
+    workers = arm.owned
     capped = set()
-    cleanup = {"terminated": [], "refused": [],
-               "rule": "terminate only processes whose pid, create time and name match the record taken while they were our descendants"}
-    process = None
-    stopping = False
     minimum = psutil.virtual_memory().available
     sampler = rs.Sampler()
     writers0 = rs.top_writers()
@@ -201,7 +187,8 @@ def main():
     telemetry.write(json.dumps({**first, "stage": "start", "level": "ok"}) + "\n")
     sup = {"samples": 1, "last": first["time"], "abort": None, "sampler_errors": 0,
            "max_gpu_temp_c": first.get("gpu_temp_c"), "max_page_write_mib_s": first.get("page_write_mib_s"),
-           "max_commit_ratio": first.get("commit_ratio")}
+           "max_commit_ratio": first.get("commit_ratio"), "engine": {}}
+    meter = rs.EngineMeter()
 
     def supervise_tick(stage):
         """Sample about every 2 s, record JSONL telemetry and apply the pure policy."""
@@ -216,7 +203,22 @@ def main():
                       "sampler_error": repr(e)}
         sup["last"] = now
         sup["samples"] += 1
+        try:  # engine-only accounting (owned strata.exe records); never disables supervision
+            pids = [pid for pid, rec in workers.items()
+                    if rec["name"].lower() == "strata.exe" and ownership.alive(rec)]
+            m = meter.read(pids)
+            sample.update(m)
+            for k, v in m.items():
+                if k in ("engine_read_gib", "engine_write_gib"):
+                    sup["engine"].setdefault(stage, {})[k] = v
+                    sup["engine"][k] = v
+                elif v is not None:
+                    sup["engine"]["max_" + k] = max(sup["engine"].get("max_" + k, 0), v)
+        except Exception as e:  # noqa: BLE001
+            sample["engine_meter_error"] = repr(e)
         decision = rs.evaluate(sample, sup_state, policy)
+        if decision.level == "abort":
+            sup["abort"] = {"stage": stage, "reasons": decision.reasons, "utc": sample.get("utc")}
         for key, field in (("max_gpu_temp_c", "gpu_temp_c"), ("max_page_write_mib_s", "page_write_mib_s"),
                            ("max_commit_ratio", "commit_ratio")):
             v = sample.get(field)
@@ -228,11 +230,9 @@ def main():
         if decision.level == "warn":
             print(f"supervisor warning ({stage}): {'; '.join(decision.reasons)}", flush=True)
         if decision.level == "abort":
-            sup["abort"] = {"stage": stage, "reasons": decision.reasons, "utc": sample.get("utc")}
             raise RuntimeError("Supervisor abort: " + "; ".join(decision.reasons))
 
     def supervised(command, name, timeout):
-        nonlocal process, minimum
         deadline = time.monotonic() + timeout
         low_since = None
         disk0, t0 = psutil.disk_io_counters(), time.monotonic()
@@ -249,36 +249,39 @@ def main():
                  "stages": disk_stages}, indent=2), encoding="utf-8")
 
     def _run_stage(command, name, deadline, low_since, timeout):
-        nonlocal process, minimum
+        nonlocal minimum
         with (logs / f"{name}.log").open("w", encoding="utf-8") as log:
             process = subprocess.Popen(command, env=env, cwd=runtime / "control",
                                        stdout=log, stderr=subprocess.STDOUT)
-            parent = psutil.Process(process.pid)
+            try:
+                parent = psutil.Process(process.pid)
+                workers[parent.pid] = ownership.identity(parent)
+            except psutil.NoSuchProcess:
+                pass
+            except psutil.Error:
+                # Popen still owns the original process handle even when PID inspection fails.
+                process.terminate()
+                process.wait(timeout=5)
+                raise
             while process.poll() is None:
-                owners = [parent] + [p for p in map(_still_ours, list(workers.values())) if p is not None]
+                owners = [p for p in map(ownership.still_ours, list(workers.values())) if p is not None]
                 for owner in owners:
-                    try:
-                        children = owner.children(recursive=True)
-                    except psutil.Error:
-                        continue
-                    for child in children:
-                        try:
-                            record = _identity(child)
-                        except psutil.Error:
-                            continue
-                        workers.setdefault(child.pid, record)
-                        if workers[child.pid] != record:
-                            workers[child.pid] = record  # PID reused by a new descendant of ours
-                        if args.working_set_gib and record not in capped and record[2] == "strata.exe":
-                            cap_working_set(child.pid, args.working_set_gib)
-                            capped.add(record)
+                    ownership.collect_descendants(owner, workers)
+                if args.working_set_gib:
+                    for record in workers.values():
+                        key = (record["pid"], record["create_time"])
+                        if key not in capped and record["name"].lower() == "strata.exe" and ownership.alive(record):
+                            cap_working_set(record["pid"], args.working_set_gib)
+                            capped.add(key)
                             print(f"{label}: capped engine working set at {args.working_set_gib} GiB", flush=True)
                 now = time.monotonic()
                 available = psutil.virtual_memory().available
                 minimum = min(minimum, available)
                 low_since = (low_since or now) if available < 2 * 2**30 else None
                 if low_since is not None and now - low_since >= 6:
-                    raise RuntimeError("Available RAM below 2 GiB for six seconds")
+                    reason = "Available RAM below 2 GiB for six seconds"
+                    sup["abort"] = {"stage": name, "reasons": [reason]}
+                    raise RuntimeError(reason)
                 supervise_tick(name)
                 if now >= deadline:
                     raise TimeoutError(f"{name} exceeded {timeout} seconds")
@@ -286,15 +289,12 @@ def main():
             if process.returncode:
                 raise RuntimeError(f"{name} exited {process.returncode}; see {logs}")
 
-    def _write_supervisor_receipt():
+    def _collect_supervisor_receipt(rec):
         end = sampler.sample()
         telemetry.write(json.dumps({**end, "stage": "end"}) + "\n")
-        telemetry.close()
         span = end["time"] - first["time"]
         written = (end["disk_write_bytes"] - first["disk_write_bytes"]) / 2**20
-        leftover = [p.pid for p in psutil.process_iter(["name"]) if p.info["name"] == "strata.exe"]
-        rs.write_atomic(logs / "supervisor.json", {
-            "policy": dataclasses.asdict(policy), "admission": admission,
+        rec.update({
             "note": "policy limits are lab investigation limits, not manufacturer-certified thresholds",
             "seconds": round(span, 1), "samples": sup["samples"], "sampler_errors": sup["sampler_errors"],
             "abort": sup["abort"], "warnings": sup_state.warnings,
@@ -304,13 +304,21 @@ def main():
             "system_read_gib": round((end["disk_read_bytes"] - first["disk_read_bytes"]) / 2**30, 3),
             "minimum_available_gib": round(minimum / 2**30, 2),
             "max_gpu_temp_c": sup["max_gpu_temp_c"], "max_page_write_mib_s": sup["max_page_write_mib_s"],
-            "max_commit_ratio": sup["max_commit_ratio"],
-            "owned_pids": sorted(workers), "cleanup": cleanup, "strata_processes_after_cleanup": leftover,
-            "port_free_after_cleanup": _port_free(args.port),
+            "max_commit_ratio": sup["max_commit_ratio"], "engine": sup["engine"],
+            "memory_accounting": rs.memory_accounting(admission or {"available_gib": round(first["available_gib"], 2)},
+                                                      args.ram_budget_gib or 0,
+                                                      {"min_available_gib": minimum / 2**30, "engine": sup["engine"]}),
             "unavailable_sensors": rs.Sampler.UNAVAILABLE,
             "top_logical_writers": rs.writer_deltas(writers0, rs.top_writers(), 12),
             "writer_scope": "per-process logical write bytes (includes cached/coalesced writes, not physical)"})
 
+    rec = {"status": "completed", "policy": dataclasses.asdict(policy), "admission": admission}
+    me = ownership.me()
+    try:
+        lease.acquire(f"bench:{label}", owner=me, port=args.port)
+    except lease.LeaseBusy as e:
+        telemetry.close()
+        raise SystemExit(f"Inference launch refused: {e}") from e
     try:
         supervised(launch + [
             "--model-path", str(root / "models" / "qwen-flash-next" / "IQ3_XXS"),
@@ -321,7 +329,6 @@ def main():
             "--set", "conversation-cache-mib=0",
             "--no-tui", "--output", "json", "--yes",
         ] + overrides, "launch", 420)
-        stopping = True
         if args.suite == "hermes":
             supervised([sys.executable, str(root / "scripts" / "Test-QwenHermesTask.py"),
                         "--port", str(args.port), "--context", str(args.context),
@@ -347,39 +354,34 @@ def main():
                             "--port", str(args.port), "--tokens", str(tokens),
                             "--timeout", "330", "--label", f"{label}-{run}"],
                            f"request-{run}-{tokens}", 340)
+    except (Exception, KeyboardInterrupt) as e:
+        rec.update(status="aborted" if sup["abort"] or isinstance(e, KeyboardInterrupt) else "failed",
+                   error=repr(e)[:500])
+        print(rec["error"], file=sys.stderr, flush=True)
     finally:
-        if process is not None and process.poll() is None:
-            process.terminate()
-        try:
-            if stopping:
-                with (logs / "stop.log").open("w", encoding="utf-8") as log:
-                    subprocess.run(launch + ["--stop", "--port", str(args.port), "--no-tui"],
-                                   env=env, stdout=log, stderr=subprocess.STDOUT, timeout=20)
-        finally:
-            live = []
-            for record in reversed(list(workers.values())):
-                child = _still_ours(record)
-                if child is None:
-                    continue  # exited, or its PID now belongs to an unrelated process: never touch it
-                try:
-                    child.terminate()
-                    live.append(child)
-                    cleanup["terminated"].append(record[0])
-                except psutil.Error as e:
-                    cleanup["refused"].append({"pid": record[0], "name": record[2], "error": repr(e)})
-            psutil.wait_procs(live, timeout=5)
-            if engine_log.exists() and engine_log.stat().st_mtime_ns != old_log_stamp:
-                shutil.copyfile(engine_log, logs / "engine.log")
-            if server_log.exists() and server_log.stat().st_mtime_ns != old_server_stamp:
-                shutil.copyfile(server_log, logs / "server.log")
+        cleanup = sr.stop_and_verify_engine(arm, args.port)
+        rec.update(engine_cleanup=cleanup, owned_pids=sorted(workers),
+                   strata_processes_after_cleanup=[p.get("pid") for p in cleanup["engines_after"]
+                                                   if p.get("name", "").lower() == "strata.exe"],
+                   port_free_after_cleanup=cleanup["port_free_after"], abort=sup["abort"])
+
+        def enrich():
             try:
-                _write_supervisor_receipt()
-            except Exception as e:  # noqa: BLE001 - never mask the run's own outcome
-                print(f"supervisor receipt failed: {e!r}", flush=True)
-            print(f"{logs} | minimum available RAM: {minimum / 2**30:.2f} GiB", flush=True)
-            lab_lease.release()
+                _collect_supervisor_receipt(rec)
+                for source, old, name in ((engine_log, old_log_stamp, "engine.log"),
+                                          (server_log, old_server_stamp, "server.log")):
+                    if source.exists() and source.stat().st_mtime_ns != old:
+                        shutil.copyfile(source, logs / name)
+            finally:
+                telemetry.close()
+
+        code = sr.finish_run(sr.cleanup_verdict(None, [cleanup]), me, rec, logs,
+                             lambda: rs.write_atomic(logs / "supervisor.json", rec),
+                             engines=[arm], enrich=enrich)
+        print(f"{logs} | minimum available RAM: {minimum / 2**30:.2f} GiB", flush=True)
+    return code
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
 

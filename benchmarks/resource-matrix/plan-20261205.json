@@ -1,0 +1,126 @@
+{
+  "created": "2026-12-05",
+  "purpose": "Athena resource directive P0-P2: kv-grow, resident budget, context, speculative",
+  "controls": "same weights, same engine 0.1.72, same prompts per suite; one variable per group; ABBA for A; arms skipped (not forced) when admission would not select their budget",
+  "settle_s": 45,
+  "arms": [
+    {
+      "id": "A1-base",
+      "group": "kv-grow",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "suite": "hermes-multifile",
+      "task": "shift-roster",
+      "ram_budget_gib": 4
+    },
+    {
+      "id": "A2-kvgrow",
+      "group": "kv-grow",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "engine_set": [
+        "STRATA_KV_GROW=1"
+      ],
+      "tag": "kvgrow",
+      "context": 65536,
+      "suite": "hermes-multifile",
+      "task": "shift-roster",
+      "ram_budget_gib": 4
+    },
+    {
+      "id": "A3-kvgrow",
+      "group": "kv-grow",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "engine_set": [
+        "STRATA_KV_GROW=1"
+      ],
+      "tag": "kvgrow",
+      "context": 65536,
+      "suite": "hermes-multifile",
+      "task": "shift-roster",
+      "ram_budget_gib": 4
+    },
+    {
+      "id": "A4-base",
+      "group": "kv-grow",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "suite": "hermes-multifile",
+      "task": "shift-roster",
+      "ram_budget_gib": 4
+    },
+    {
+      "id": "B-ram1",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "suite": "repair",
+      "ram_budget_gib": 1,
+      "tag": "ram1"
+    },
+    {
+      "id": "B-ram4",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "suite": "repair",
+      "ram_budget_gib": 4,
+      "tag": "ram4"
+    },
+    {
+      "id": "B-ram6",
+      "group": "budget",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "suite": "repair",
+      "ram_budget_gib": 6,
+      "tag": "ram6"
+    },
+    {
+      "id": "C-ctx4k",
+      "group": "context",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 4096,
+      "suite": "repair",
+      "ram_budget_gib": 4,
+      "tag": "ram4-ctx4k"
+    },
+    {
+      "id": "C-ctx16k",
+      "group": "context",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 16384,
+      "suite": "repair",
+      "ram_budget_gib": 4,
+      "tag": "ram4-ctx16k"
+    },
+    {
+      "id": "C-ctx32k",
+      "group": "context",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 32768,
+      "suite": "repair",
+      "ram_budget_gib": 4,
+      "tag": "ram4-ctx32k"
+    },
+    {
+      "id": "D-nodraft",
+      "group": "speculative",
+      "mode": "off",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "suite": "repair",
+      "ram_budget_gib": 4,
+      "tag": "ram4-nodraft"
+    }
+  ]
+}

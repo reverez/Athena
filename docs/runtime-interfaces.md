@@ -5,13 +5,12 @@ changing one side of a contract updates this file first. File ownership for para
 the end.
 
 ## State directory
-All runtime state lives under `state/` (git-ignored, inside Hermes-Lab):
+Session and task state live under `state/` (git-ignored, inside Hermes-Lab).
 
 | Path | Writer | Purpose |
 |---|---|---|
-| `state/lease.json` | lease holder only | exclusive inference lease |
 | `state/session.json` | session daemon only | live session status |
-| `state/session.stop` | anyone | request the daemon to stop |
+| `state/session.stop-<session-key>` | session client | stop request for one daemon identity and receipt directory, checked during startup and serving |
 | `state/session.activity` | clients (touch) | last-use time for the idle timeout |
 | `state/sessions/<stamp>/` | session daemon | telemetry.jsonl, receipt.json, engine logs |
 | `state/tasks/<id>/task.json` | task runner (atomic replace) | durable task state |
@@ -20,16 +19,48 @@ All runtime state lives under `state/` (git-ignored, inside Hermes-Lab):
 | `state/tasks/<id>/workspace/` | task steps | disposable copy of the source |
 | `state/tasks/<id>/deliverables/` | task steps | reports, plans, `changes.patch` |
 
-## Lease (`state/lease.json`)
-Created with an exclusive create (O_EXCL). Holds `{purpose, owner: {pid, create_time, name}, acquired}`.
-A lease is stale only when its owner record no longer matches a live process (pid, create time and name).
-Every inference user takes it: the session daemon (`session:<model>`) and the benchmark launcher
-(`bench:<label>`). Nobody deletes a live lease.
+## Inference lease
+
+The authority lives at `%ProgramData%\Athena\inference\lease.json`. It records the launch
+purpose, owner identity (PID, creation time and image name), acquisition time, known ports and the
+originating checkout. Daemon records include the absolute path of that checkout's session state.
+The lease API also checks legacy records in the checkout and registered Git worktrees. Use the
+upgraded canonical checkout for inference during migration. A Windows account without access to
+the authority cannot launch inference. `ATHENA_LEASE_DIR` and `HERMESLAB_STATE` redirect
+offline tests to temporary state.
+
+`lease.inspect()` reports the authority path, verified holder, stale or unknown owner,
+recovery barrier, corruption and checked locations. It is advisory. A Windows file lock serializes
+`acquire`, `transfer`, `release` and recovery writes and clears. A stale or unreadable owner
+blocks acquisition.
+
+The daemon releases ownership after the shared cleanup contract verifies processes, engines and
+ports, writes the session receipt and finishes shared session state. If cleanup or settlement
+fails, the lease is retained and recovery is recorded in `recovery-required.json`, with a
+separate `recovery-fallback` directory if the primary marker cannot be written. If both writes
+fail, the durable lease still blocks acquisition after its owner exits.
+
+Run `python -B scripts/Clear-InferenceRecovery.py` from the canonical checkout to inspect recovery.
+After inspecting the listed records and processes, run the same command with
+`--clear --inspected <token>`. The lease API verifies the token under its lock.
+Clearing requires no active holder, recorded survivor, running inference engine or occupied
+recorded port. A stale daemon requires an originating session record that matches its lease
+owner and port. Recovery checks that record's tracked descendants, even when the clear command
+runs from another checkout. If both barrier writes failed, this same origin check still applies.
+A checkout-relative legacy daemon lease uses its adjacent session record. A machine-wide legacy
+daemon lease without origin information, missing or mismatched evidence, and an engine-only
+launcher whose owner left no linked recovery marker all require operator investigation. The
+guarded clear retains such records. Successful barrier clears archive the record beside its
+original location.
 
 ## Session (`state/session.json`)
 `{schema, status: starting|ready|stopping|stopped|failed, model, model_id, engine, port, context,
 ram_budget_gib, admission, daemon: owner-record, engine_processes: [owner-record], started, ready_at,
-idle_timeout_s, max_lifetime_s, reason, receipt_dir}`. Clients talk to `http://127.0.0.1:<port>/v1`
+idle_timeout_s, max_lifetime_s, reason, receipt_dir}`, plus after shutdown `{stopped_at, cleanup_ok,
+lease_released, recovery_required, cleanup_problems, recovery_barrier_error, receipt_error}` (additive; status
+values unchanged). `lease_released: null` means the daemon published its final session state before
+attempting release. Read the per-session receipt for the settlement result and the lease API for
+current ownership and recovery status. A failed cleanup or settlement exits with code 3. Clients talk to `http://127.0.0.1:<port>/v1`
 (OpenAI-compatible) only when `status == ready`, and touch `session.activity` on use.
 
 ## Task (`state/tasks/<id>/task.json`)

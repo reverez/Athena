@@ -267,6 +267,160 @@ class Sampler:
         }
 
 
+class _PDHArray:
+    """Wildcard PDH counters read as {instance: value} (e.g. per-process GPU memory). Read-only."""
+
+    class _Item(ctypes.Structure):
+        _fields_ = [("name", ctypes.c_wchar_p), ("CStatus", wintypes.DWORD), ("pad", wintypes.DWORD),
+                    ("value", ctypes.c_double)]
+
+    def __init__(self, paths):
+        self.ok, self.c = False, {}
+        try:
+            self.pdh = ctypes.WinDLL("pdh")
+            self.q = ctypes.c_void_p()
+            if self.pdh.PdhOpenQueryW(None, None, ctypes.byref(self.q)):
+                return
+            for name, path in paths.items():
+                h = ctypes.c_void_p()
+                if self.pdh.PdhAddEnglishCounterW(self.q, ctypes.c_wchar_p(path), None, ctypes.byref(h)) == 0:
+                    self.c[name] = h
+            self.ok = bool(self.c)
+        except OSError:
+            pass
+
+    def read(self):
+        if not self.ok or self.pdh.PdhCollectQueryData(self.q):
+            return {}
+        out = {}
+        for name, h in self.c.items():
+            size, count = wintypes.DWORD(0), wintypes.DWORD(0)
+            self.pdh.PdhGetFormattedCounterArrayW(h, 0x200, ctypes.byref(size), ctypes.byref(count), None)
+            if not size.value:
+                continue
+            buf = ctypes.create_string_buffer(size.value)
+            if self.pdh.PdhGetFormattedCounterArrayW(h, 0x200, ctypes.byref(size), ctypes.byref(count), buf):
+                continue
+            items = ctypes.cast(buf, ctypes.POINTER(self._Item))
+            out[name] = {items[i].name: items[i].value for i in range(count.value) if items[i].CStatus in (0, 1)}
+        return out
+
+
+class EngineMeter:
+    """Per-process accounting for owned engine processes: physical working set (current/peak), private
+    commit, bytes read/written by the process, and WDDM dedicated/shared GPU memory. Separates the
+    engine's own footprint from system-wide changes caused by other applications."""
+
+    ENGINE_NAMES = ("strata.exe", "inferssd-server.exe", "inferssd.exe")
+
+    def __init__(self, gpu_every_s=10.0):
+        self.gpu = _PDHArray({"dedicated": r"\GPU Process Memory(*)\Dedicated Usage",
+                              "shared": r"\GPU Process Memory(*)\Shared Usage"})
+        self.gpu_every_s, self._gpu_t, self._gpu = gpu_every_s, 0.0, {}
+        self.peak_wset = 0.0
+
+    def read(self, pids):
+        procs = []
+        for pid in pids:
+            try:
+                p = psutil.Process(pid)
+                if p.name().lower() in self.ENGINE_NAMES:
+                    procs.append(p)
+            except psutil.Error:
+                continue
+        if not procs:
+            return {}
+        wset = peak = private = read = write = 0
+        for p in procs:
+            try:
+                m, io = p.memory_info(), p.io_counters()
+                wset, peak, private = wset + m.wset, peak + m.peak_wset, private + m.private
+                read, write = read + io.read_bytes, write + io.write_bytes
+            except psutil.Error:
+                continue
+        out = {"engine_wset_gib": round(wset / GiB, 3), "engine_peak_wset_gib": round(peak / GiB, 3),
+               "engine_private_gib": round(private / GiB, 3), "engine_read_gib": round(read / GiB, 2),
+               "engine_write_gib": round(write / GiB, 3)}
+        self.peak_wset = max(self.peak_wset, out["engine_peak_wset_gib"])
+        now = time.monotonic()
+        if now - self._gpu_t >= self.gpu_every_s:
+            self._gpu_t, self._gpu = now, {}
+            tags = tuple(f"pid_{p.pid}_" for p in procs)
+            for kind, inst in self.gpu.read().items():
+                self._gpu[f"engine_gpu_{kind}_gib"] = round(
+                    sum(v for k, v in inst.items() if k and k.startswith(tags)) / GiB, 3)
+        out.update(self._gpu)
+        return out
+
+
+READMIT_MARGIN_GIB = 1.0        # hysteresis: an upgrade must still be admitted with 1 GiB less available
+READMIT_MIN_INTERVAL_S = 600    # at most one budget upgrade per 10 minutes of session life
+MIN_START_GIB = 12.0            # the separate Strata start gate (registry min_free_gib)
+
+
+def readmit(current_gib, available_gib, engine_wset_gib, context, session_age_s,
+            min_interval_s=READMIT_MIN_INTERVAL_S, margin_gib=READMIT_MARGIN_GIB, min_start_gib=MIN_START_GIB):
+    """Decide, at a boundary where no request is in flight, whether relaunching the engine with another
+    tested RAM budget is justified. The engine cannot resize its RAM tier live, so any change is a
+    controlled relaunch. Pure function: the caller measures, this decides, the daemon re-admits itself.
+
+    equivalent = available RAM + the engine's own working set (what would be available with it stopped).
+    upgrade:   admission at (equivalent - margin) selects a larger budget, and the session is old enough.
+    downgrade: admission at equivalent selects a smaller budget AND available RAM has fallen below the
+               admission reserve + margin, only if a relaunch would still pass the start gate; otherwise
+               keep and leave protection to the watchdog.
+    """
+    equivalent = available_gib + (engine_wset_gib or 0.0)
+    base = {"current_gib": current_gib, "available_gib": round(available_gib, 2),
+            "engine_wset_gib": engine_wset_gib, "equivalent_gib": round(equivalent, 2)}
+    if engine_wset_gib is None:
+        return {**base, "action": "keep", "target_gib": current_gib, "reason": "engine working set unknown"}
+    now = admit_ram_budget(equivalent, context)
+    up = admit_ram_budget(equivalent - margin_gib, context)
+    if now["selected_gib"] is not None and now["selected_gib"] < current_gib:
+        # equivalent omits the engine's shared-GPU backing and cache (~1.4 GiB measured live 2026-12-05:
+        # admitted 6 GiB at 16.1 free, then equivalent 14.73 at 6.41 free), so it alone would downgrade a
+        # freshly admitted, safe session. Downgrade only when the admission reserve is actually threatened.
+        if available_gib >= ADMISSION_RESERVE_GIB + margin_gib:
+            return {**base, "action": "keep", "target_gib": current_gib,
+                    "reason": f"admission estimate lower, but {available_gib:.2f} GiB available is above "
+                              f"reserve + margin ({ADMISSION_RESERVE_GIB + margin_gib} GiB)"}
+        if equivalent >= min_start_gib + margin_gib:
+            return {**base, "action": "downgrade", "target_gib": now["selected_gib"],
+                    "reason": f"admission now selects {now['selected_gib']} GiB < {current_gib} GiB"}
+        return {**base, "action": "keep", "target_gib": current_gib,
+                "reason": "memory tighter but a relaunch might not pass the start gate; watchdog protects"}
+    if now["selected_gib"] is None:
+        return {**base, "action": "keep", "target_gib": current_gib,
+                "reason": "no budget admissible now; watchdog protects the running session"}
+    if up["selected_gib"] is not None and up["selected_gib"] > current_gib:
+        if session_age_s < min_interval_s:
+            return {**base, "action": "keep", "target_gib": current_gib,
+                    "reason": f"upgrade to {up['selected_gib']} GiB possible but session younger than {min_interval_s} s"}
+        return {**base, "action": "upgrade", "target_gib": up["selected_gib"],
+                "reason": f"admission with {margin_gib} GiB hysteresis selects {up['selected_gib']} GiB > {current_gib} GiB"}
+    return {**base, "action": "keep", "target_gib": current_gib, "reason": "current budget matches admission"}
+
+
+def memory_accounting(admission, budget_gib, summary):
+    """Split the session's RAM drop into the engine's own peak working set and everything else.
+    system_drop = available at admission - minimum available; other = system_drop - engine peak."""
+    if not admission or summary.get("min_available_gib") is None:
+        return None
+    eng = summary.get("engine", {})
+    drop = admission["available_gib"] - summary["min_available_gib"]
+    peak = eng.get("max_engine_peak_wset_gib")
+    out = {"available_at_admission_gib": admission["available_gib"], "min_available_gib": round(summary["min_available_gib"], 3),
+           "system_drop_gib": round(drop, 3), "predicted_peak_use_gib": admission.get("predicted_peak_use_gib"),
+           "engine_peak_wset_gib": peak, "budget_gib": budget_gib}
+    if peak is not None:
+        out["engine_nonbudget_peak_gib"] = round(peak - (budget_gib or 0), 3)
+        out["other_processes_and_cache_gib"] = round(drop - peak, 3)
+    if admission.get("predicted_peak_use_gib") is not None:
+        out["prediction_error_gib"] = round(drop - admission["predicted_peak_use_gib"], 3)
+    return out
+
+
 def top_writers(n=8):
     """Snapshot of cumulative process write bytes (logical, includes cached writes)."""
     rows = []

@@ -1,0 +1,56 @@
+{
+  "passed": true,
+  "task": "shift-roster",
+  "task_version": 1,
+  "prompt_version": 2,
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "context": 65536,
+  "max_turns": 14,
+  "agent_seconds": 272.688,
+  "hermes_exit": 0,
+  "public_before_exit": 1,
+  "public_after_exit": 0,
+  "hidden_exit": 0,
+  "hidden_checks_passed": 12,
+  "hidden_checks_total": 12,
+  "changed_files": [
+    "roster/__init__.py",
+    "roster/conflicts.py"
+  ],
+  "changed_outside_editable": [],
+  "protected_unchanged": true,
+  "tool_calls": 3,
+  "tool_results": 3,
+  "calls": [
+    {
+      "id": "call_83f49f40e3d249c187727221",
+      "call_id": "call_83f49f40e3d249c187727221",
+      "response_item_id": "fc_83f49f40e3d249c187727221",
+      "type": "function",
+      "function": {
+        "name": "terminal",
+        "arguments": "{\"command\":\"cd /c/Users/arnav/Documents/dev/Projects/Hermes-Lab/experiments/strata-dflash2-65536-20261205-220833-hermes-multifile-shift-roster-q4_0-ram4-kvgrow/fixture && echo \\\"=== TASK.md ===\\\" && cat TASK.md && for f in roster/*; do echo \\\"=== $f ===\\\"; cat \\\"$f\\\"; done && echo \\\"=== test_roster.py ===\\\" && cat test_roster.py && echo \\\"=== RUN TESTS ===\\\" && \\\"C:/Users/arnav/Documents/dev/Projects/Hermes-Lab/runtimes/strata-0.2.24/control/python/python.exe\\\" -B -m unittest -v 2>&1\",\"timeout\":300}"
+      }
+    },
+    {
+      "id": "call_b95e77caa89249b2984c75c7",
+      "call_id": "call_b95e77caa89249b2984c75c7",
+      "response_item_id": "fc_b95e77caa89249b2984c75c7",
+      "type": "function",
+      "function": {
+        "name": "terminal",
+        "arguments": "{\"command\":\"cd /c/Users/arnav/Documents/dev/Projects/Hermes-Lab/experiments/strata-dflash2-65536-20261205-220833-hermes-multifile-shift-roster-q4_0-ram4-kvgrow/fixture && cat > roster/conflicts.py <<'EOF'\\n\\\"\\\"\\\"Conflict detection between work shifts.\\n\\nA conflict is either an \\\"overlap\\\" (the two half-open intervals [start, end)\\nintersect) or a \\\"short-rest\\\" (the gap between the earlier shift's end and the\\nlater shift's start is less than 8 hours / 480 minutes).\\n\\\"\\\"\\\"\\n\\nMIN_REST_MINUTES = 480\\n\\n\\ndef find_conflicts(shifts):\\n    \\\"\\\"\\\"Return conflict pairs as tuples (kind, worker, i, j), i < j.\\n\\n    `shifts` may be any iterable of Shift (including a generator) and is never\\n    modified; it is consumed into a local list preserving input order. Pairs\\n    are considered only for the same worker (names compared exactly,\\n    case-sensitive) and each pair appears at most once. Results are sorted by\\n    (i, j).\\n    \\\"\\\"\\\"\\n    items = list(shifts)\\n\\n    by_worker = {}\\n    for i, shift in enumerate(items):\\n        by_worker.setdefault(shift.worker, []).append(i)\\n\\n    conflicts = []\\n    for worker in by_worker:\\n        idx = by_worker[worker]\\n        n = len(idx)\\n        for a in range(n):\\n            i = idx[a]\\n            for b in range(a + 1, n):\\n                j = idx[b]\\n                if i > j:\\n                    i, j = j, i\\n                si = items[i]\\n                sj = items[j]\\n                first, second = (si, sj) if si.start <= sj.start else (sj, si)\\n                if first.end > second.start:\\n                    kind = \\\"overlap\\\"\\n                elif second.start - first.end < MIN_REST_MINUTES:\\n                    kind = \\\"short-rest\\\"\\n                else:\\n                    continue\\n                conflicts.append((kind, worker, i, j))\\n\\n    conflicts.sort(key=lambda t: (t[2], t[3]))\\n    return conflicts\\nEOF\\necho WROTE conflicts.py\",\"timeout\":120}"
+      }
+    },
+    {
+      "id": "call_9b27a40633fa4f54ad168ea3",
+      "call_id": "call_9b27a40633fa4f54ad168ea3",
+      "response_item_id": "fc_9b27a40633fa4f54ad168ea3",
+      "type": "function",
+      "function": {
+        "name": "terminal",
+        "arguments": "{\"command\":\"cd /c/Users/arnav/Documents/dev/Projects/Hermes-Lab/experiments/strata-dflash2-65536-20261205-220833-hermes-multifile-shift-roster-q4_0-ram4-kvgrow/fixture && cat > roster/__init__.py <<'EOF'\\nfrom .model import Shift, parse_shift\\nfrom .conflicts import find_conflicts\\n\\n__all__ = [\\\"Shift\\\", \\\"parse_shift\\\", \\\"find_conflicts\\\"]\\nEOF\\necho WROTE __init__.py && \\\"C:/Users/arnav/Documents/dev/Projects/Hermes-Lab/runtimes/strata-0.2.24/control/python/python.exe\\\" -B -m unittest -v 2>&1\",\"timeout\":300}"
+      }
+    }
+  ]
+}

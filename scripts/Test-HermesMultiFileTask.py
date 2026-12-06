@@ -18,6 +18,10 @@ import sys
 import time
 import urllib.request
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hermeslab import sandbox  # noqa: E402
+from supervised_run import TREE_JOB_MAX_PROCESSES, TREE_JOB_MEMORY_MIB  # noqa: E402
+
 
 def digest_tree(folder):
     out = {}
@@ -106,9 +110,8 @@ def main():
                "--provider", "custom", "--base-url", endpoint, "--api-key", "local-only",
                "-m", model, "-t", "terminal"]
     start = time.monotonic()
-    with (output / "agent-transcript.log").open("w", encoding="utf-8") as log:
-        completed = subprocess.run(command, cwd=fixture, env=env, stdout=log,
-                                   stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    agent_run = sandbox.run(command, cwd=fixture, env=env, timeout=2000, memory_mib=TREE_JOB_MEMORY_MIB,
+                            max_processes=TREE_JOB_MAX_PROCESSES, log_path=output / "agent-transcript.log")
     agent_seconds = time.monotonic() - start
     after = digest_tree(fixture)
     changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
@@ -128,18 +131,19 @@ def main():
                 if raw:
                     calls.extend(json.loads(raw))
     shutil.copytree(fixture, output / "fixture-final", ignore=shutil.ignore_patterns("__pycache__"))
-    passed = (completed.returncode == 0 and protected_ok and not outside and public == 0 and hidden_exit == 0)
+    passed = (agent_run["returncode"] == 0 and protected_ok and not outside and public == 0 and hidden_exit == 0)
     result = {"passed": passed, "task": args.task, "task_version": meta.get("version"), "prompt_version": 2,
               "model": model,
               "context": args.context, "max_turns": max_turns, "agent_seconds": round(agent_seconds, 3),
-              "hermes_exit": completed.returncode, "public_before_exit": red, "public_after_exit": public,
+              "harness_version": 2, "agent_timed_out": agent_run["timed_out"],
+              "hermes_exit": agent_run["returncode"], "public_before_exit": red, "public_after_exit": public,
               "hidden_exit": hidden_exit, "hidden_checks_passed": int(m.group(1)) if m else 0,
               "hidden_checks_total": meta.get("hidden_checks"), "changed_files": changed,
               "changed_outside_editable": outside, "protected_unchanged": protected_ok,
               "tool_calls": len(calls), "tool_results": tool_results, "calls": calls}
     (output / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({k: v for k, v in result.items() if k != "calls"}, indent=2))
-    return 0 if passed else 1
+    return 3 if agent_run["timed_out"] else 0 if passed else 1
 
 
 if __name__ == "__main__":

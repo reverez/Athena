@@ -48,11 +48,29 @@ jobs:
       - name: Resource supervisor policy
         run: python -B scripts/Test-ResourceSupervisor.py
 
+      - name: Session activity and idle shutdown
+        run: python -B scripts/Test-SessionActivity.py
+
+      - name: Daemon shutdown, verified cleanup and recovery barrier
+        run: python -B scripts/Test-DaemonCleanup.py
+
+      - name: Machine-wide inference lease and recovery
+        run: python -B scripts/Test-InferenceLease.py
+
+      - name: Recovery barrier visibility and guarded clear
+        run: python -B scripts/Test-RecoveryVisibility.py
+
       - name: Expert-cache simulator (offline, synthetic traces)
         run: python -B scripts/Test-ExpertCacheSim.py
 
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
+
+      - name: Control launcher supervision
+        run: python -B scripts/Test-ControlSupervision.py
+
+      - name: Resource matrix cleanup gates
+        run: python -B scripts/Test-ResourceMatrixSafety.py
 
       - name: Repair routing state machine
         run: python -B scripts/Test-RepairRoutingState.py
