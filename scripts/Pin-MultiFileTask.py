@@ -25,7 +25,9 @@ A file pin is the tree digest of that single file.
     python -B scripts/Pin-MultiFileTask.py --task <id> --diff-fixture <dir>
 
 --check-pins compares the current task files with a frozen pin file recorded earlier (for a study, by an
-independent reviewer; see #22). --verify-workspace checks a copied workspace against the frozen
+independent reviewer; see #22). With --task all the task set must match exactly: a frozen task missing on
+disk or an unfrozen task on disk fails. A pin file with no tasks, an empty task id or a duplicate id is
+refused, and each task id must name its directory. Links are refused on the path to each file read. --verify-workspace checks a copied workspace against the frozen
 workspace pin, and also reports whether the current fixture has drifted from it; both must match.
 --diff-fixture lists file differences between a directory and the *current* fixture: a diagnostic only,
 never study verification, because the fixture itself may have changed. Computing pins freezes nothing.
@@ -72,11 +74,22 @@ def _check_entry(path, rel):
     st = os.lstat(path)
     if _is_link(st):
         raise PinError(f"link or reparse point: {rel}")
-    if path.name == "__pycache__" or path.suffix == ".pyc":
+    if path.name.lower() == "__pycache__" or path.suffix.lower() == ".pyc":  # case-insensitive on Windows
         raise PinError(f"executable cache: {rel} (remove it; run Python with -B)")
     if not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)):
         raise PinError(f"not a regular file: {rel}")
     return stat.S_ISDIR(st.st_mode)
+
+
+def no_links(root, rel=""):
+    """Refuse a link or reparse point at root or at any component of rel below it, before anything is read."""
+    path = Path(root)
+    if _is_link(os.lstat(path)):
+        raise PinError(f"link or reparse point: {path}")
+    for part in Path(rel).parts:
+        path = path / part
+        if _is_link(os.lstat(path)):
+            raise PinError(f"link or reparse point: {path}")
 
 
 def walk(base):
@@ -103,6 +116,7 @@ def tree_files(base, paths=None, raw=False):
         paths = walk(base)
     else:
         for rel in paths:
+            no_links(base, rel)
             if _check_entry(base / rel, rel):
                 raise PinError(f"not a regular file: {rel}")
     out = {}
@@ -119,9 +133,22 @@ def tree_digest(entries):
     return hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 
-def task_pins(task):
+def task_meta(task, tasks_root=None):
+    """task.json of a task directory, after refusing links on the way from tasks_root (default: its parent)
+    and checking that the task id names its directory."""
     task = Path(task)
+    no_links(tasks_root or task.parent, task.relative_to(tasks_root or task.parent))
+    no_links(task, "task.json")
     meta = json.loads(canonical((task / "task.json").read_bytes(), "task.json").decode("utf-8"))
+    if not isinstance(meta, dict) or meta.get("id") != task.name:
+        raise PinError(f"task id {meta.get('id') if isinstance(meta, dict) else None!r} does not match "
+                       f"its directory {task.name!r}")
+    return meta
+
+
+def task_pins(task, tasks_root=None):
+    task = Path(task)
+    meta = task_meta(task, tasks_root)
     return {
         "task_id": meta["id"], "version": meta.get("version"),
         "workspace_sha256": tree_digest(tree_files(task / "fixture")),
@@ -136,14 +163,30 @@ def load_frozen(path):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if data.get("schema") not in ("athena.multifile-task-pins.v1", SCHEMA):
         raise PinError(f"unknown pin file schema: {data.get('schema')!r}")
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list) or not tasks:
+        raise PinError("the pin file lists no tasks")
     out = {}
-    for t in data.get("tasks", []):
+    for t in tasks:
+        tid = t.get("task_id") if isinstance(t, dict) else None
+        if not isinstance(tid, str) or not tid:
+            raise PinError("a pinned task has an empty or missing task_id")
+        if tid in out:
+            raise PinError(f"duplicate task_id in the pin file: {tid}")
         for k in PIN_KEYS:
             v = t.get(k)
             if not (isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)):
                 raise PinError(f"{t.get('task_id')}: {k} is not a 64-hex SHA-256")
         out[t["task_id"]] = t
     return out
+
+
+def check_task_set(task_dirs, frozen):
+    """Full-set mode: the current task ids must equal the frozen ids exactly."""
+    current = [Path(t).name for t in task_dirs]
+    problems = [f"{tid}: frozen but missing on disk" for tid in sorted(set(frozen) - set(current))]
+    problems += [f"{tid}: on disk but not frozen" for tid in sorted(set(current) - set(frozen))]
+    return problems
 
 
 def check_pins(task, frozen):
@@ -161,7 +204,7 @@ def verify_workspace(task, workspace, frozen):
 
     Both sides are checked: the workspace must match the frozen pin, and so must the current fixture
     (otherwise the task changed since it was frozen). Returns an empty list when both match."""
-    task_id = json.loads((Path(task) / "task.json").read_text(encoding="utf-8"))["id"]
+    task_id = task_meta(task)["id"]
     want = frozen.get(task_id)
     if want is None:
         return [f"{task_id}: no frozen pins"]
@@ -193,8 +236,13 @@ def diff_fixture(task, workspace):
 
 
 def _tasks(a):
-    return (sorted(p for p in a.tasks_dir.iterdir() if (p / "task.json").is_file()) if a.task == "all"
-            else [a.tasks_dir / a.task])
+    no_links(a.tasks_dir)
+    if a.task == "all":
+        return sorted(p for p in a.tasks_dir.iterdir() if (p / "task.json").is_file())
+    task = a.tasks_dir / a.task
+    if Path(a.task).name != a.task or not (task / "task.json").is_file():
+        raise PinError(f"no task {a.task!r} in {a.tasks_dir}")
+    return [task]
 
 
 def main(argv=None):
@@ -211,7 +259,7 @@ def main(argv=None):
         if a.verify_workspace:
             if a.task == "all" or not a.pins:
                 ap.error("--verify-workspace needs --task <id> and --pins FROZEN.json")
-            problems = verify_workspace(a.tasks_dir / a.task, a.verify_workspace, load_frozen(a.pins))
+            problems = verify_workspace(_tasks(a)[0], a.verify_workspace, load_frozen(a.pins))
             for p in problems:
                 print(p)
             print("workspace and fixture match the frozen pin" if not problems
@@ -220,7 +268,7 @@ def main(argv=None):
         if a.diff_fixture:
             if a.task == "all":
                 ap.error("--diff-fixture needs --task <id>")
-            diffs = diff_fixture(a.tasks_dir / a.task, a.diff_fixture)
+            diffs = diff_fixture(_tasks(a)[0], a.diff_fixture)
             for d in diffs:
                 print(d)
             print("DIAGNOSTIC against the current fixture, not a frozen pin: "
@@ -228,7 +276,9 @@ def main(argv=None):
             return 1 if diffs else 0
         if a.check_pins:
             frozen = load_frozen(a.check_pins)
-            problems = [p for t in _tasks(a) for p in check_pins(t, frozen)]
+            tasks = _tasks(a)
+            problems = check_task_set(tasks, frozen) if a.task == "all" else []
+            problems += [p for t in tasks for p in check_pins(t, frozen)]
             for p in problems:
                 print(p)
             print("all pins match the frozen file" if not problems else f"{len(problems)} pin problem(s)")

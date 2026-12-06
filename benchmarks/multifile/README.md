@@ -59,5 +59,9 @@ never against the current fixture alone:
     python -B scripts/Pin-MultiFileTask.py --task <id> --verify-workspace <copy> --pins FROZEN.json
 
 `--verify-workspace` fails if either the copied workspace or the current fixture differs from the frozen
-pin. `--diff-fixture <dir>` lists file differences from the current fixture as a diagnostic only.
+pin. `--check-pins` over all tasks also requires the task set to match the frozen
+file exactly (a frozen task missing on disk or an unfrozen task fails). A pin file with no tasks, an empty
+or duplicate task id is refused; each task id must name its directory; links are refused on the path to
+every file read. The frozen file must be held independently of the checkout; the raw-byte digest
+identifies one checkout, not a run's provenance. `--diff-fixture <dir>` lists file differences from the current fixture as a diagnostic only.
 Computing pins freezes nothing.

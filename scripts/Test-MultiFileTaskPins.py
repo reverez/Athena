@@ -28,14 +28,14 @@ def check(note, cond):
         failed.append(note)
 
 
-def make_task(base, newline="\n"):
-    task = base / "demo"
+def make_task(base, newline="\n", name="demo"):
+    task = base / name
     (task / "fixture" / "pkg").mkdir(parents=True)
     (task / "fixture" / "TASK.md").write_bytes(f"# Demo{newline}Do it.{newline}".encode())
     (task / "fixture" / "pkg" / "a.py").write_bytes(f"X = 1{newline}".encode())
     (task / "fixture" / "test_demo.py").write_bytes(f"import pkg{newline}".encode())
     (task / "hidden_test.py").write_bytes(f"print('1/1 hidden checks passed'){newline}".encode())
-    (task / "task.json").write_text(json.dumps({"id": "demo", "version": 1}), encoding="utf-8")
+    (task / "task.json").write_text(json.dumps({"id": name, "version": 1}), encoding="utf-8")
     return task
 
 
@@ -191,6 +191,101 @@ with tempfile.TemporaryDirectory() as td:
         code = pins.main(["--tasks-dir", str(td / "lf"), "--task", "demo", "--diff-fixture", str(ws)])
     check("--diff-fixture is labelled a diagnostic", code == 1 and "DIAGNOSTIC" in buf.getvalue()
           and "not a frozen pin" in buf.getvalue())
+
+# second review: the frozen task set must match exactly, and the pin file and task ids must be well formed
+with tempfile.TemporaryDirectory() as td:
+    td = Path(td)
+    root = td / "tasks"
+    for name in ("alpha", "beta", "gamma"):
+        t = make_task(root, name=name)
+    frozen_path = td / "frozen.json"
+    with contextlib.redirect_stdout(io.StringIO()):
+        pins.main(["--tasks-dir", str(root), "--json", str(frozen_path)])
+
+    def run(*args):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = pins.main(["--tasks-dir", str(root), *args])
+        return code, buf.getvalue()
+
+    check("the full frozen set checks clean", run("--check-pins", str(frozen_path))[0] == 0)
+    shutil.rmtree(root / "beta")
+    shutil.rmtree(root / "gamma")
+    code, out = run("--check-pins", str(frozen_path))
+    check("frozen tasks deleted from disk fail the full-set check", code == 1 and "beta: frozen but missing on disk" in out
+          and "gamma: frozen but missing on disk" in out)
+    shutil.rmtree(root / "alpha")
+    code, out = run("--check-pins", str(frozen_path))
+    check("an empty task directory never reports a match", code == 1 and "all pins match" not in out)
+    for name in ("alpha", "beta", "gamma", "delta"):
+        make_task(root, name=name)
+    code, out = run("--check-pins", str(frozen_path))
+    check("an unfrozen task on disk fails the full-set check", code == 1 and "delta: on disk but not frozen" in out)
+    shutil.rmtree(root / "delta")
+    check("a single-task check needs only that task", run("--task", "alpha", "--check-pins", str(frozen_path))[0] == 0)
+
+    data = json.loads(frozen_path.read_text(encoding="utf-8"))
+
+    def frozen_variant(tasks):
+        f = td / "variant.json"
+        f.write_text(json.dumps(dict(data, tasks=tasks)), encoding="utf-8")
+        return f
+
+    def refused_file(tasks, text):
+        try:
+            pins.load_frozen(frozen_variant(tasks))
+        except pins.PinError as e:
+            return text in str(e)
+        return False
+
+    check("a pin file with no tasks is refused", refused_file([], "no tasks"))
+    check("a duplicate task id is refused", refused_file(data["tasks"] + [data["tasks"][0]], "duplicate task_id"))
+    check("an empty task id is refused", refused_file([dict(data["tasks"][0], task_id="")], "empty or missing"))
+
+    (root / "alpha" / "task.json").write_text(json.dumps({"id": "beta", "version": 1}), encoding="utf-8")
+    code, out = run("--task", "alpha", "--check-pins", str(frozen_path))
+    check("a task id that does not name its directory is refused", code == 2 and "does not match its directory" in out)
+    (root / "alpha" / "task.json").write_text(json.dumps({"id": "alpha", "version": 1}), encoding="utf-8")
+    code, out = run("--task", "../alpha", "--check-pins", str(frozen_path))
+    check("a task argument that is a path is refused", code == 2 and "no task" in out)
+
+    # case-insensitive cache names (Windows paths are case-insensitive)
+    (root / "alpha" / "fixture" / "pkg" / "__PyCache__").mkdir()
+    check("a cache directory in another case is refused", run("--task", "alpha")[0] == 2)
+    os.rmdir(root / "alpha" / "fixture" / "pkg" / "__PyCache__")
+    (root / "alpha" / "fixture" / "Stray.PYC").write_bytes(b"x\n")
+    check("a .PYC file is refused", run("--task", "alpha")[0] == 2)
+    (root / "alpha" / "fixture" / "Stray.PYC").unlink()
+
+    # links on the way to a file are refused before anything is read
+    if os.name == "nt":
+        def junction(link, target):
+            return subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                                  capture_output=True).returncode == 0
+
+        elsewhere = td / "elsewhere"
+        shutil.copytree(root / "beta", elsewhere / "beta")
+        shutil.rmtree(root / "beta")
+        made = junction(root / "beta", elsewhere / "beta")
+        code, out = run("--task", "beta", "--check-pins", str(frozen_path))
+        check("a linked task root is refused", made and code == 2 and "reparse" in out)
+        os.rmdir(root / "beta")
+        shutil.move(str(elsewhere / "beta"), str(root / "beta"))
+        made = junction(td / "linked-tasks", root)
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = pins.main(["--tasks-dir", str(td / "linked-tasks"), "--task", "alpha"])
+        check("a linked tasks directory is refused", made and code == 2)
+        os.rmdir(td / "linked-tasks")
+        shutil.move(str(root / "gamma" / "fixture"), str(td / "gamma-fixture"))
+        made = junction(root / "gamma" / "fixture", td / "gamma-fixture")
+        try:
+            pins.tree_files(root / "gamma" / "fixture", ["TASK.md"])
+            spec_refused = False
+        except pins.PinError:
+            spec_refused = True
+        check("an explicit file under a linked fixture is refused", made and spec_refused)
+        os.rmdir(root / "gamma" / "fixture")
+    check("the task set checks clean again", os.name != "nt" or run("--task", "alpha", "--check-pins", str(frozen_path))[0] == 0)
 
 # the repository's own tasks pin cleanly and each fixture verifies against itself
 real = sorted(p for p in pins.TASKS.iterdir() if (p / "task.json").is_file())
