@@ -38,6 +38,8 @@ From the 5 December matrix receipt (`experiments/resource-matrix-20261205-220100
 
 Interpretation (a hypothesis, not a finding): decode is the dominant cost of agent work. Per-token expert bytes are far above what 3.3 GiB/s allows for 10 tok/s (PR #51 §2 table). The resident budget did not convert fewer file reads into faster decode, which suggests the file reads were partly served from the OS page cache, so the "file" bytes are logical, not physical. Neither the physical share nor the exposed stall time is measured yet. That is why attribution is ranked first.
 
+**Update 2026-12-06 (PB-1/PB-3, §6):** the page-cache part of this hypothesis is contradicted. OS disk reads matched engine expert-file reads, so the file reads are physical. Decode time is about 95% host-side per-layer work.
+
 ### Correction to the capability audit
 
 [installed-capability-audit.md](../inference/installed-capability-audit.md) says prefill dominates agent wall time. That holds for the InferSSD Qwen3.6 35B trial: today's attended canary (`experiments/qwen36-canary-20261206-125314`) still showed P2 prefill at 4.48 tok/s. It does **not** hold for the primary Strata Flash-Next path, where prefill is 18.8% and decode 81.2% of request time. Prefill and context reuse work (OPP-02/07, EXP-02) is therefore capped at about a 10–15% wall-time gain on the primary path (class D/T: even halving the remaining unreused prefill only touches that 18.8%). It remains the main lever for the Qwen3.6 intermediate tier (#21).
@@ -63,9 +65,9 @@ Ranking key: expected benefit × evidence strength ÷ (effort × hardware risk),
 |---|---|---|---|---|---|---|---|
 | 1 | PB-1 | Decode-stage attribution with the reviewed `STRATA_DECODE_TIMING` counter pass (EXP-04 extension) | Enabler: tells which of storage wait, transfer, CPU-expert compute or GPU compute bounds decode; gates PB-2..PB-6 | M (decode dominates) | Low (config, 4 arms) | Low (profiling overhead measured by ABBA) | [`plan-20261206-perf-p0-attribution.json`](../../../../benchmarks/resource-matrix/plan-20261206-perf-p0-attribution.json) |
 | 2 | PB-2 | Agent task: Strata internal suffix speculation (`--drafting off`, +~355 slots) vs DFlash2 | 0 to +15% agent decode (T): +12 pp hit rate and model-free drafting on 23–37% copyable output; DFlash2 acceptance is 86–95%, so it may also lose | M (repair) + S (proxy) | Low (4 arms) | Low | [`plan-20261206-perf-p0-agent-speculation.json`](../../../../benchmarks/resource-matrix/plan-20261206-perf-p0-agent-speculation.json) |
-| 3 | PB-3 | Physical vs logical expert reads: per-arm OS read counters from the supervisor's `system_read_gib` against engine `file_gb_read`, from PB-1/PB-2 receipts | Decides whether SSD-read reduction or page-cache/RAM-tier work matters | M once PB-1 runs | Very low (analysis only) | None | Analysis of PB-1/PB-2 receipts; no extra run |
+| 3 | PB-3 | Physical vs logical expert reads: per-arm OS read counters from the supervisor's `system_read_gib` against engine `file_gb_read`, from PB-1/PB-2 receipts | Decides whether SSD-read reduction or page-cache/RAM-tier work matters | **M, done 2026-12-06: physical (§6)** | Very low (analysis only) | None | Answered; SSD-read reduction is the lever |
 | 4 | PB-4 | Agent context right-sizing, 32K vs 64K (largest prompt 19.7K) | Small and uncertain: repair slots were 305 at 32K vs 325 at 64K (non-monotonic, probably launch-time free VRAM). Only worth it if more slots appear | M (n=1 per context) | Low (4 arms) | Low; stop on truncation | [`plan-20261206-perf-p1-agent-context.json`](../../../../benchmarks/resource-matrix/plan-20261206-perf-p1-agent-context.json) |
-| 5 | PB-5 | Resident RAM tier × OS page cache: 2 vs 6 GiB, three repeats each | Settles whether a larger resident budget helps or hurts decode; current single runs conflict with 3 December multi-turn runs | M (n=1, conflicting) | Low (6 arms) | Low; 6 GiB skipped unless admission selects it | [`plan-20261206-perf-p1-budget-repeats.json`](../../../../benchmarks/resource-matrix/plan-20261206-perf-p1-budget-repeats.json) |
+| 5 (lowered after PB-3) | PB-5 | Resident RAM tier × OS page cache: 2 vs 6 GiB, three repeats each | Settles whether a larger resident budget helps or hurts decode; current single runs conflict with 3 December multi-turn runs | M (n=1, conflicting) | Low (6 arms) | Low; 6 GiB skipped unless admission selects it | [`plan-20261206-perf-p1-budget-repeats.json`](../../../../benchmarks/resource-matrix/plan-20261206-perf-p1-budget-repeats.json) |
 | 6 | PB-6 | Offline expert-cache policy replay (#20, PR #32/#57 simulator) calibrated on PB-1 traces | Upper bound only (S). Read-volume gain must be re-measured live before any claim | S | Medium | None offline | Needs route traces. `STRATA_ROUTE_STATS`/`ROUTE_DUMP`/`TRACE_ADAPT` are undocumented research switches with unknown output size; read source and bound output before proposing a capture arm. Owner: #20 |
 | 7 | PB-7 | Bounded conversation cache (EXP-02/OPP-02) | ≤10–15% wall on Strata (prefill 18.8%, reuse already 75–80%); larger for Qwen3.6 | M (attribution) | Medium | Medium (RAM competes with expert tier) | Defer until PB-5 settles RAM allocation |
 | 8 | PB-8 | Intermediate tier: Qwen3.6 35B prefill/CPU-worker stability (#21) and gpt-oss-20b in memory (#18) | Large for easy/medium steps if quality holds: decode-bound 4.8 tok/s primary vs an in-memory MoE | C/B (PR #35 compatibility check); Qwen3.6 canary negative | Medium–high | Medium; gpt-oss needs a 12.1 GB download approval and an ADR | Qwen3.6: reuse the existing canary protocol. gpt-oss: blocked on owner decision (PR #35) |
@@ -126,6 +128,81 @@ Decision use:
 
 ## 5. Status and next steps
 
-- Plans and checker are offline and reviewed only by this workstream. Nothing has run. The runner itself is unchanged.
+- Plans and checker were written offline. PB-1 and PB-2 ran on 2026-12-06 with owner authorization (§6). PB-4 and PB-5 have not run. The runner itself is unchanged.
 - Order of execution, if the owner authorizes: PB-1 → PB-2 → (PB-3 analysis) → PB-5 → PB-4. That is about 4 × 30 min, 4 × 30 min and 6 × 20 min of attended supervised time.
 - Wiring `Test-PerformancePlans.py` into CI touches the shared `ci.yml`, so it is proposed for the Lead Engineer rather than done here.
+
+## 6. Results, 2026-12-06 (PB-1, PB-2, PB-3)
+
+The owner authorized PB-1 then PB-2. Both ran from the canonical checkout (`main` at `3419def`), with plans read from this branch and one supervised lease per arm. Before the runs, the owner closed Spotify and Chrome so that admission would grant 4 GiB; ChatGPT stayed open. Settings were the fixed controls of §4: 64K context, q4_0 KV, a 4 GiB resident budget and `conversation-cache-mib=0`. Engine 0.1.72 / control 0.2.24, interpreter `runtimes/strata-0.2.24/control/python/python.exe` (3.12.15).
+
+**Failed launch (operator error):** the first PB-1 attempt was started with the system Python 3.14, which lacks `regex`. The engine exited while loading (`ModuleNotFoundError`). Cleanup and lease release were verified and the attempt lasted about 8 s. Receipt: `experiments/resource-matrix-20261206-131257`, `strata-matrix-20261206-131257-arm-1`. The documented interpreter is in [operations.md](../../../operations.md).
+
+### PB-1: decode timing, repair suite (`resource-matrix-20261206-131438`)
+
+| Arm | Decode tok/s | Accept % | GPU hit % | Slots | OS read, repair stage | Min avail RAM | Cleanup / lease |
+|---|---|---|---|---|---|---|---|
+| H1 base | 5.96 | 93.6 | 21.5 | 414 | 114.0 GiB | 7.10 GiB | ok / released |
+| H2 timing | 5.08 | 93.6 | 21.6 | 414 | 114.0 GiB | 6.83 GiB | ok / released |
+| H3 timing | 5.22 | 94.2 | 21.6 | 414 | 113.3 GiB | 6.88 GiB | ok / released |
+| H4 base | 5.09 | 92.6 | 21.5 | 414 | 114.5 GiB | 7.11 GiB | ok / released |
+
+**Quality (E):** all four 217-token candidates were reviewed independently against the fixture tests (overlap, separate, empty) and are correct. H1–H3 are byte-identical (`a681a755…`); H4 (`2d220e06…`) differs only in one local variable name. Decoding is therefore not bit-reproducible across launches, independent of the timing switch.
+
+**Timing overhead (M):** not detectable. The two identical baseline arms differ by 0.87 tok/s, which is more than the timing vs base difference. n=2 per condition.
+
+**Decode attribution (M; fields from `strata decode timing`, H2/H3 own lines):**
+
+| Bucket | ms per window | Share |
+|---|---|---|
+| Window total (55 windows, 3.95 committed tokens each) | 752–774 | 100% |
+| verify | 732–754 | ~97% |
+| ↳ per-layer host | 712–734 | ~95% |
+| ↳↳ `jobs` | 570–584 | ~76% |
+| ↳↳ host `CPU` | 140–148 | ~19% |
+| ↳ GPU-reach wait | 18–19 | ~2.4% |
+| adapt join | 16–18 | ~2.2% |
+| draft | 2.8 | ~0.4% |
+
+Per layer-window: 21.8 experts computed on the CPU (about 31 entries), 8.6 VRAM hits, 1.5–1.7 over PCIe and about 18.8 swaps.
+
+Upstream `docs/DETAILS.md` (Profiling) defines the accounting (host wall times; bracketed parts inside verify; "other" = residual), but not what `jobs` contains. This build logs no expert read time.
+
+**PB-3, physical vs logical (M):** for each PB-1 arm, OS disk reads (supervisor, 136–142 GiB) are at least the engine's expert-file reads (138–140 GB). File reads are therefore physical SSD reads, not page-cache hits.
+
+**Derived (D):**
+- Engine per-request tiers show about 61.5K file blobs (141.5 GB) and about 12.7K RAM blobs. That is ≈ 2.3 MB per blob, close to 55 windows × 48 layers × 21.8 CPU experts.
+- Almost every CPU-computed expert in decode is therefore a fresh file read: ≈ 2.4 GB per window in ≈ 0.77 s, or ≈ 2.9 GiB/s.
+- That is close to the 3.29 GiB/s QD4 drive calibration, so decode on this path is most likely SSD-bandwidth bound. This is an inference from byte counts; `jobs` is not proven to be I/O wait.
+
+**Consequences:**
+- The drafter costs <1% of window time.
+- A larger resident RAM tier can only help through more RAM-tier hits; it cannot help through the page cache.
+- The levers are bytes per committed token: expert placement/caching, cost-aware speculation windows and expert-layout locality. These are PR #51 P1 items and #20's simulator, now with a measured calibration target.
+
+### PB-2: suffix-only (`--drafting off`) vs DFlash2, shift-roster agent (`resource-matrix-20261206-132532`)
+
+| Arm | Decode tok/s | Accept % | GPU hit % | Slots | File MB/token | Requests | Agent s | Hidden checks | Min avail RAM |
+|---|---|---|---|---|---|---|---|---|---|
+| S1 DFlash2 | 4.62 | 84.9 | 21.4 | 414 | 586 | 5 | 302 | 12/12 | 4.70 GiB |
+| S2 suffix | 4.16 | 72.8 | 30.1 | 759 | 610 | 6 | 349 | 12/12 | 4.53 GiB |
+| S3 suffix | — | — | — | — | — | — | — | — | skipped: 13.49 GiB available, admission granted 1 GiB < 4 |
+| S4 DFlash2 | 4.65 | 81.9 | 19.9 | 414 | 604 | 6 | 324 | 12/12 | 3.90 GiB |
+
+Every completed arm: Hermes exit 0, public tests fail→pass, protected files unchanged, nothing outside the editable files, no timeout, no supervisor warnings, cleanup verified and lease released. Admission still refused S3 at 13.3 GiB afterwards, so it was not forced or retried.
+
+**Result (M+E, preliminary; suffix n=1):**
+- Suffix-only decoded 4.16 tok/s against 4.62/4.65 for DFlash2 (−10%), and the agent took 349 s against 302/324 s.
+- Turning the drafter off almost doubled GPU slots (414→759) and raised the hit rate from about 20% to 30%. File MB per generated token still did not fall (610 vs 586/604), because DFlash2's ~4-token verification windows share expert reads across tokens.
+- Quality was equal: 12/12 hidden checks everywhere.
+- Conclusion: keep DFlash2 as default. "Free VRAM for slots" does not beat multi-token verification on this path. PB-2 is downgraded; repeating S3 is optional and only for symmetry.
+
+**Note:** S4's minimum available RAM of 3.90 GiB came within 0.4 GiB of the reserve with no supervisor warning. Repeats at 4 GiB need ≥ 14 GiB available at start, not the 13.5 GiB admission threshold.
+
+### Updated ranking
+
+1. **PB-6, raised to next:** expert-placement/cache policy replay (#20) against the measured target of about 21.8 CPU experts per layer-window at about 2.3 MB each. Calibrate against PB-1 receipts, and request a bounded route trace only after the switches' output size has been read from source.
+2. **New PB-11:** cost-aware window sizing (PR #51 P1). The PB-2 evidence is that multi-token windows amortize SSD bytes; larger or adaptive windows within acceptance limits are the cheapest next config lever, using the existing `STRATA_SPEC_*` knobs.
+3. **PB-5:** a RAM-tier repeat is still useful but lower, because page-cache effects are excluded.
+4. **PB-4:** context right-sizing is unchanged and low.
+
