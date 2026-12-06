@@ -6,7 +6,7 @@
 
 **A native-Windows research platform for resource-aware local AI, verified software engineering and reproducible computational experimentation.**
 
-[![CI](../../actions/workflows/ci.yml/badge.svg?branch=main)](../../actions/workflows/ci.yml)
+[![CI](https://github.com/reverez/Athena/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/reverez/Athena/actions/workflows/ci.yml)
 ![Platform: Windows 11](https://img.shields.io/badge/platform-Windows%2011-17649a)
 ![Python: 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
 ![Inference: local only](https://img.shields.io/badge/inference-local%20only-237b70)
