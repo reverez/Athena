@@ -23,3 +23,7 @@ python -B -m unittest discover -s benchmarks/experiment_uncertainty -p "test_*.p
 ```
 
 This does not authorize any pilot execution, model launch, new sampling or system change. The tests use fabricated rows, not observed ODE metrics.
+
+## Exact ledger integration adapter
+
+`ledger_adapter.review_ledger(raw_bytes, expected_sha256, expected_spec_hash, metric, deterministic=False)` accepts a bounded snapshot (16 MiB maximum), hashes and parses the same bytes, uses the existing E01 `ledger.verify_records` and `hashing.json_hash`, verifies a unique header/final/reproduction, registered seed list, retained candidate tree identity and final evaluator pin. It rejects incomplete or torn snapshots and a mismatch between final decision and reproduction result. No writer lock or repair operation is performed. The two expected hashes must come from separately trusted receipt custody, not from the untrusted candidate or a new hash of an unexplained file. A valid chain and digest do not independently authenticate evaluator output or prove that a candidate executed. The existing E01 reproduction executes baseline then candidate; the adapter deliberately exposes no iid opt-in and reports descriptive timing differences only. The existing mathematical interval helper is for a separately justified sampling design, not the default E01 ledger. This is not an acceptance decision, production CLI, or authorization to execute the pilot.
