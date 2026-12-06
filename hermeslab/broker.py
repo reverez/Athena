@@ -67,6 +67,44 @@ def _disconnected(sock):
         return True
 
 
+class _StreamEnd:
+    """Recognise a complete OpenAI SSE terminal event without retaining payloads."""
+
+    def __init__(self):
+        self.done = False
+        self._line = b""
+        self._overflow = False
+        self._data_lines = 0
+        self._terminal_data = False
+
+    def feed(self, chunk):
+        # Keep only a small prefix of the current line. Long JSON deltas must not
+        # be mistaken for a terminal event, even when they contain "[DONE]".
+        for index, part in enumerate(chunk.split(b"\n")):
+            if index:
+                self._finish_line()
+            if not self._overflow:
+                if len(self._line) + len(part) > 32:
+                    self._line = (self._line + part[:32])[:32]
+                    self._overflow = True
+                else:
+                    self._line += part
+
+    def _finish_line(self):
+        line = self._line.removesuffix(b"\r")
+        if not self._overflow and not line:
+            if self._data_lines == 1 and self._terminal_data:
+                self.done = True
+            self._data_lines = 0
+            self._terminal_data = False
+        elif line.startswith(b"data:") or line == b"data":
+            self._data_lines = min(2, self._data_lines + 1)
+            value = line[5:] if line.startswith(b"data:") else b""
+            self._terminal_data = not self._overflow and value.removeprefix(b" ") == b"[DONE]"
+        self._line = b""
+        self._overflow = False
+
+
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 5
@@ -301,6 +339,8 @@ class Broker:
 
     def _relay_response(self, handler, request_id, backend, deadline):
         connected = True
+        content_type = backend.getheader("Content-Type", "").split(";", 1)[0].strip().lower()
+        terminal = _StreamEnd() if 200 <= backend.status < 300 and content_type == "text/event-stream" else None
         try:
             handler._headers(backend.status, request_id, backend.getheader("Content-Type", "application/json"),
                              backend.length, backend.getheader("Content-Encoding"))
@@ -308,7 +348,7 @@ class Broker:
             connected = False
         while True:
             if backend.isclosed() and backend.length in (None, 0):
-                return
+                break
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("Upstream request deadline")
@@ -317,7 +357,9 @@ class Broker:
             if not chunk:
                 if backend.length not in (None, 0):
                     raise http.client.HTTPException("Incomplete upstream response")
-                return
+                break
+            if terminal is not None:
+                terminal.feed(chunk)
             with self._condition:
                 self._last_activity = time.monotonic()
             if connected:
@@ -326,3 +368,7 @@ class Broker:
                 except OSError:
                     # Keep the slot while draining the same upstream response.
                     connected = False
+        if terminal is not None and not terminal.done:
+            # A clean HTTP EOF is not proof of completed OpenAI inference.
+            # Fail closed before the slot is released, even if the client left.
+            raise http.client.HTTPException("Incomplete upstream SSE stream")

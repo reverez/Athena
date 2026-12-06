@@ -76,7 +76,27 @@ class Stub(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 stub.started.set()
                 stub.release.wait(5)
-                self.wfile.write(STREAM_END)
+                if kind == "truncated-stream":
+                    # Valid HTTP EOF, but no OpenAI stream completion event.
+                    self.close_connection = True
+                    return
+                invalid_endings = {
+                    "false-terminal": b'data: {"text":"[DONE]"}\n\n',
+                    "multi-data-terminal": b"data: first\ndata: [DONE]\n\n",
+                    "unframed-terminal": b"data: [DONE]\n",
+                    "long-false-terminal": b"data: " + b"x" * 70000 + b"data: [DONE]\n\n",
+                }
+                if kind in invalid_endings:
+                    self.wfile.write(invalid_endings[kind])
+                    self.close_connection = True
+                    return
+                if kind == "fragmented-terminal":
+                    for piece in (b"data: [", b"DONE]", b"\r\n", b"\r\n"):
+                        self.wfile.write(piece)
+                        self.wfile.flush()
+                        time.sleep(0.02)
+                else:
+                    self.wfile.write(STREAM_END)
                 self.close_connection = True
             elif kind == "session client":
                 self.respond(b'{"choices":[{"message":{"content":"local reply"},"finish_reason":"stop"}]}')
@@ -226,6 +246,29 @@ class BrokerTests(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertFalse(broker.snapshot()["ready"])
         self.assertEqual(self.stub.calls, ["broken"])
+
+    def test_stream_eof_without_terminal_event_blocks_next_request(self):
+        incomplete_streams = ("truncated-stream", "false-terminal", "multi-data-terminal",
+                              "unframed-terminal", "long-false-terminal")
+        for kind in incomplete_streams:
+            with self.subTest(kind=kind), Broker(self.stub.server_port) as broker:
+                self.stub.release.set()
+                with contextlib.closing(connect(broker.port)) as conn:
+                    submit(conn, kind, stream=True)
+                    self.assertTrue(conn.getresponse().read().startswith(TOOL_DELTA))
+                status, _, _, _ = self.request(broker.port, "refused")
+                self.assertEqual(status, 503)
+                self.assertFalse(broker.snapshot()["ready"])
+        self.assertEqual(self.stub.calls, list(incomplete_streams))
+
+    def test_fragmented_crlf_terminal_event_allows_next_request(self):
+        broker = self.broker()
+        self.stub.release.set()
+        with contextlib.closing(connect(broker.port)) as conn:
+            submit(conn, "fragmented-terminal", stream=True)
+            self.assertEqual(conn.getresponse().read(), TOOL_DELTA + b"data: [DONE]\r\n\r\n")
+        self.assertEqual(self.request(broker.port, "next")[0], 200)
+        self.assertTrue(broker.snapshot()["ready"])
 
     def test_connection_close_with_complete_body_allows_next_request(self):
         broker = self.broker()

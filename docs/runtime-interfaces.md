@@ -74,7 +74,8 @@ through as request bodies or streaming events, with no payload logging.
 One slot serves the upstream. A bounded FIFO queue rejects overflow and expiration with HTTP
 503. A queued client disconnect removes its request. During a forwarded request, the broker
 holds the slot while it consumes the upstream response, including after a downstream disconnect.
-An upstream transport failure blocks further admission in that broker instance. The engine
+An upstream transport failure or successful SSE response ending without a complete OpenAI
+`data: [DONE]` event blocks further admission in that broker instance. The engine
 owner verifies cleanup before replacement. Redirects and proxy discovery are disabled for
 Athena's fixed loopback requests.
 
