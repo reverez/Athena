@@ -233,19 +233,32 @@ def ensure(model, context=None, echo=print, adapt=False, can_replace=None, **kw)
     return start(model, context=context, echo=echo, **kw)
 
 
-def recovery_text(s=None, model=None):
-    """Actionable, local-only recovery advice for a session that is not available. Never suggests cloud."""
+def recovery_text(s=None, model=None, *, observed=None, workspace=None):
+    """Use the original managed settings and the latest observation about session loss."""
     s = s if s is not None else current()
-    model = model or (s or {}).get("model") or "qwen"
-    why = f"{s.get('status')}: {s.get('reason')}" if s else "no session"
-    ctx = f" --context {s['context']}" if s and s.get("context") else ""
+    target = s or {}
+    state = observed if observed is not None else target
+    model = model or target.get("model") or "qwen"
+    why = state.get("status") or "no session"
+    if state.get("reason"):
+        why += f": {state['reason']}"
+    ctx = f" --context {target['context']}" if target.get("context") else ""
+    port = target.get("port")
+    port_arg = f" --port {port}" if type(port) is int and 0 < port <= 65535 else ""
+    try:
+        endpoint = f" ({client_base_url(target)})" if port_arg else ""
+    except RuntimeError:
+        endpoint = ""
+    resume = "hermeslab agent --continue"
+    if workspace is not None:
+        resume += f' --workspace "{workspace}"'
     lines = [f"Local inference for {model} is not available ({why}).",
-             "Your project files and the Hermes conversation are kept; nothing was sent anywhere else.",
-             f"Restart it locally:  hermeslab start --model {model}{ctx}",
-             "An open Hermes reconnects on the same port at its next message; after leaving Hermes, "
-             "resume the conversation with:  hermeslab agent --continue",
-             "Check memory and engine state first with:  hermeslab status"]
-    if s and s.get("status") == "lost":
+             "Check memory and engine state first with:  hermeslab status",
+             f"Restore the original managed session{endpoint}:  hermeslab start --model {model}{ctx}{port_arg}",
+             f"If activity registration does not resume or a configuration warning appears, exit Hermes "
+             f"and relaunch from the same workspace with:  {resume}",
+             "Release A profile checks are advisory. Network egress is outside the execution boundary."]
+    if state.get("status") == "lost":
         lines.insert(2, "The session daemon died: run  hermeslab stop  (recovers its recorded engine processes) "
                         "before starting again.")
     return "\n".join(lines)
@@ -271,9 +284,10 @@ def chat(messages, max_tokens=1024, temperature=0.2, timeout=900, session=None):
             with opener.open(req, timeout=timeout) as r:
                 data = json.load(r)
     except (urllib.error.URLError, ConnectionError) as e:
-        if not ready():
+        latest = current()
+        if not latest or latest.get("status") != "ready" or not activity.same_session(latest, s):
             raise RuntimeError(f"local inference became unavailable during the request ({e})\n"
-                               + recovery_text()) from e
+                               + recovery_text(s, observed=latest or {"status": "missing"})) from e
         raise
     touch()
     choice = data["choices"][0]

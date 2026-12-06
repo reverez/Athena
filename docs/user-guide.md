@@ -1,7 +1,7 @@
-# Hermes-Lab user guide (v0.1, supervised autonomous release)
+# Hermes-Lab user guide (v0.1, supervised research prototype)
 
-Everything runs locally on this laptop: native Windows inference, loopback only, no cloud fallback.
-One entry point does everything. From the Hermes-Lab folder:
+Athena is configured for native Windows local inference, using loopback endpoints with no configured cloud fallback. This is a routing policy, not an enforced network or filesystem security boundary. Release A is intended only for attended, supervised work with trusted inputs, trusted code and disposable workspaces; the owner must approve its release scope. Keep approval prompts enabled, do not expose secrets or sensitive files, and do not allow agents to write into real projects.
+Use Athena's managed entry point rather than launching Hermes directly. From the Hermes-Lab folder:
 
     .\hermeslab.ps1 <command>        (PowerShell)
     hermeslab <command>              (cmd.exe, via hermeslab.cmd)
@@ -15,15 +15,19 @@ One entry point does everything. From the Hermes-Lab folder:
 | Ask one question | `.\hermeslab.ps1 ask "..."` |
 | Chat (multi-turn, `/reset`, `/exit`) | `.\hermeslab.ps1 chat` |
 | Use Hermes's own interactive agent on the local model | `.\hermeslab.ps1 agent --workspace C:\path\to\scratch` |
-| Resume the last Hermes conversation | `.\hermeslab.ps1 agent --continue` |
+| Resume the last Hermes conversation in the original disposable workspace | `.\hermeslab.ps1 agent --continue --workspace "C:\path\to\scratch"` |
 | Stop the model and every engine process it owns | `.\hermeslab.ps1 stop` |
 | Offline regression tests (no inference) | `.\hermeslab.ps1 selftest` |
 
-A session is reused by every command until you stop it, it is idle for 20 minutes (`--idle-minutes`; work in progress, an open Hermes that is working, and requests in flight all count as activity) or it
-reaches its maximum lifetime (4 h, `--max-hours`). Only one model is loaded at a time; a task that needs
-the other model switches automatically (stop, then start: ~15–35 s).
+A session can be reused until you stop it, it reaches its maximum lifetime (4 h, `--max-hours`), or it is idle for 20 minutes by default (`--idle-minutes`). In-flight inference and recognized activity can keep the session active. For a registered interactive client, the wrapper samples session-store writes and visible tool descendants. A tool command can outlast the idle window without a fresh activity signal. The attended test on 6 December 2026 used a three-minute idle limit and observed a tool run of about 181 seconds. Use the default 20-minute timeout for ordinary attended work. Explicit stop, supervisor abort and maximum lifetime take precedence over activity.
 
-## Autonomous tasks
+### If interactive Hermes loses its model
+
+1. Stop issuing new work and inspect `hermeslab.ps1 status`. If cleanup, lease state or recovery protection is uncertain, follow the status recovery instructions.
+2. For supervised use, exit the old wrapper and use a managed relaunch pending attended reattachment validation. After confirming cleanup and admission, restore the original managed model, context and port using the wrapper's recovery instructions. Run `hermeslab.ps1 agent --continue --workspace "C:\path\to\scratch"` with the exact original disposable workspace. The wrapper otherwise uses `state/agent-workspace`. Verify the conversation, workspace, ready session and new client registration before continuing. The shared managed profile resumes its most recent conversation.
+3. Keep the managed local profile and choose no-sharing if Hermes offers optional telemetry. The wrapper periodically checks configured routes, including endpoints, model identifiers, auxiliary routes and delegation. Its warning and registration messages describe those advisory checks and activity accounting. Network egress is outside the Release A execution boundary.
+
+## Supervised tasks
     .\hermeslab.ps1 task submit --workflow <name> --objective "<what you want>" [--source <folder>]
                                  [--accept "<command that must pass>"] [--criterion "<words>"]
                                  [--mode plan|supervised|autonomous] [--run] [--detach]
@@ -47,7 +51,7 @@ Modes:
   `deliverables`, then `task approve <id>`.
 - **supervised** (default) runs fixed workflows straight through, but pauses after a model-generated
   decomposition (`project`) for approval.
-- **autonomous** runs to the end, including bounded correction and escalation.
+- **autonomous** is an implementation mode that can run through bounded correction and escalation without the ordinary plan pause. It is **not approved for Release A use**; use the supervised mode with attended approvals instead.
 
 Follow and control tasks:
 
@@ -63,12 +67,11 @@ Follow and control tasks:
 | Apply a finished task's changes to your folder | `task apply <id>` (shows the list), then `task apply <id> --yes` |
 
 ## What happens to your files
-- `--source` is **copied** into `state/tasks/<id>/workspace` (skipping `.git`, dependency folders and
-  files over 5 MiB; 200 MiB limit). Your folder is never modified by a task.
+- For task-runner workflows, `--source` is **copied** into `state/tasks/<id>/workspace` (skipping `.git`, dependency folders and files over 5 MiB; 200 MiB limit). This is a workflow convention, not an enforced restriction on a same-user process. Use a trusted disposable source copy for the supervised alpha.
+- The interactive `agent --workspace` command operates directly in the supplied workspace. Give it only a disposable directory, never a real project. Review and manually promote intended changes after the session.
 - Results go to `state/tasks/<id>/deliverables`: `summary.md`, `changes.patch`, `changed-files.json`, and
   reports or plans.
-- `task apply --yes` is the only command that writes into your folder, and it refuses if your folder
-  changed since the task copied it.
+- The task-runner delivery path requires explicit `task apply --yes` and refuses if its source changed since copying. For Release A, apply only to a disposable source copy; manually review and promote intended changes to a real project. Interactive editing does not use this delivery gate.
 
 ## How work is routed and checked
 - Mechanical steps (context collection, retrieval, verification, packaging) are deterministic code.
@@ -76,9 +79,7 @@ Follow and control tasks:
   rules; tool calling is verified only on Qwen.
 - Bounded writing goes to Gemma when it is loaded or Qwen cannot start; otherwise to Qwen. Every step
   records the model and the reason (`task show`).
-- Acceptance commands run in the workspace with a memory cap, a process cap, a timeout, no credentials
-  and no network proxy. This bounds resources; it is not a security sandbox, which is why work happens on a
-  copy and you review the patch.
+- Acceptance commands use bounded execution (memory/process caps and timeout) with pattern-based environment scrubbing and advisory proxy settings. These controls do not guarantee credential exclusion, network denial or filesystem isolation; same-user file access remains possible. Interactive Hermes does not have the same job-object caps. Use trusted code and disposable workspaces, and review the patch.
 - Requirement self-check (experimental, opt-in with `--self-check`; feature, multi-file, tdd-fix): after
   the acceptance commands pass, one agent step lists every written requirement (`requirements.md`,
   quoting the spec), writes one executable check per requirement (`spec_check.py`) and fixes failures; then
@@ -106,5 +107,5 @@ queries and are reported as unavailable.
 - Decode is 4–7 tokens/s on Qwen (SSD-bound); an agent coding task takes about 4–6 minutes.
 - Measured on four held-out multi-file runs: 3 passed hidden checks, 1 missed two spec rules. Verify
   results; do not treat them as frontier-level.
-- Only verified models run. LFM3-1.7B and Qwen3.6-35B-A3B are research candidates; downloading them needs
-  your authorisation.
+- Only verified models run. LFM3-1.7B and Qwen3.6-35B-A3B are research candidates; downloading them needs your authorisation. The attended Qwen3.6 safety canary passed operationally but did not emit the required tool call; this is not model promotion.
+- See [the P0-1 attended evidence and findings](https://github.com/reverez/Athena/issues/4), [execution boundary](execution-boundary.md), and [Release A acceptance tracker](https://github.com/reverez/Athena/issues/12). No unrestricted or unattended autonomy is established.

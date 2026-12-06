@@ -11,6 +11,9 @@ Created 2026-12-05 from the user-supplied "HERMES-LAB — STRATEGIC ARCHITECTURE
 | [Evaluation strategy](evaluation-strategy.md) | H | Productivity parity with Claude Code / Opus on defined workload families |
 | [Backlog](backlog.md) | I | Prioritized, bounded work packages with smallest feasibility tests |
 | [Integrations](../integrations/README.md) | B, D | Assessment method, evidence levels, ecosystem atlas, feasibility matrix, Hermes capability audit |
+| [Product milestone foundations](product-milestone-foundations.md) | Proposal | Cross-workflow contracts and acceptance preparation for M1–M6 |
+| [Downstream study protocols](downstream-study-protocols.md) | Proposal | Scientific reproduction, matched-budget search and candidate-bound promotion |
+| [R02 candidate preregistration](r02-riffle-shuffle-reproduction.md) | Proposal | Exact riffle-shuffle convergence; not frozen or executed |
 
 ## Executive summary for the implementation agent (read this, skip the rest unless needed)
 
