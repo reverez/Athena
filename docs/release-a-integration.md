@@ -69,8 +69,10 @@ This needs one attended slot with the owner present and Qwen admission (at least
 Close other applications first. If `status` refuses admission, stop and record a BLOCKER. Do not lower the
 admission thresholds.
 
-The P0-8 supervised Qwen safety canary ([#10](https://github.com/reverez/Athena/issues/10)) already passed on 2026-12-06:
-cleanup verified, lease released, no barrier. It is not repeated unless the integration changes the launcher.
+The P0-8 supervised Qwen safety canary ([#10](https://github.com/reverez/Athena/issues/10)) passed on 2026-12-06 on `main`
+`3419def`: cleanup verified, lease released, no barrier. That is evidence for `3419def` only. It did not exercise the
+code integrated by #58, such as the inference broker or the Software Factory. The steps below are the first live
+checks of the integrated code.
 
 Preparation: copy the test workspace `C:\Users\arnav\Documents\Athena-Workspace` to a dated backup.
 
@@ -78,7 +80,8 @@ Preparation: copy the test workspace `C:\Users\arnav\Documents\Athena-Workspace`
 |---|---|---|
 | L1 start | `.\hermeslab.ps1 start --idle-minutes 3` | ready; `status` shows our session holding the lease |
 | L2 active beyond idle | `.\hermeslab.ps1 agent --workspace C:\Users\arnav\Documents\Athena-Workspace`, then give the agent a cpu_scheduler task that runs longer than 3 min | the session stays up while Hermes works; no idle unload mid-task |
-| L3 genuine idle | exit the agent and wait more than 3 min | the session unloads by itself; `status` shows no session, lease free, no barrier; no engine process; port free |
+| L3a attached but idle | leave the agent open at its prompt with no request in flight; wait more than 3 min | record the behaviour: whether an open idle agent keeps the session alive or the session unloads, and in that case the agent reports the lost model clearly on its next request; no leaked processes either way |
+| L3b genuine idle | exit the agent and wait more than 3 min | the session unloads by itself; `status` shows no session, lease free, no barrier; no engine process; port free |
 | L4 work retained | inspect the workspace | the agent's cpu_scheduler changes are present after the unload |
 | L5 explicit stop with a client attached | start again, open `agent`, then from a second terminal `.\hermeslab.ps1 stop` | stop completes with cleanup verified; the agent reports the lost model clearly; lease free, no barrier |
 
@@ -91,6 +94,10 @@ Record the session receipts, the `status` output after each step and any warning
   record the output, and do not start another engine.
 - **The supervisor warns about RAM, temperature or writes.** Stop the session and record the warning.
 - **The agent edits outside the workspace, or an approval is bypassed.** Stop and treat it as a release blocker.
+
+These steps are functional evidence only. Same-user tools can read the held-out verifiers and the
+checker sources, so the steps make no claim of confidentiality, security isolation or blind evaluation. That
+remains open in #11.
 
 ## 5. After the gates pass
 
