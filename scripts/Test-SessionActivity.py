@@ -175,10 +175,10 @@ class FakeEngine:
 
 
 def run_serve(busy_until=0.0, abort_after=None, max_lifetime_s=60, before=None, stale_s=None, busy_from=0.0,
-              fresh_activity=False, meter_broken=False, meter_grace_s=30):
+              fresh_activity=False, meter_broken=False, meter_grace_s=30, on_publish=None):
     """Run daemon.serve with a fake engine whose read counter grows while busy. Returns (reason, seconds)."""
     publish_ready()
-    paths.SESSION_STOP.unlink(missing_ok=True)
+    activity.clear_stop(SESSION_STATE)
     paths.SESSION_ACTIVITY.touch()
     if not fresh_activity:
         os.utime(paths.SESSION_ACTIVITY, (time.time() - 3600, time.time() - 3600))  # last touch an hour ago
@@ -197,8 +197,14 @@ def run_serve(busy_until=0.0, abort_after=None, max_lifetime_s=60, before=None, 
     if before:
         before()
     published = []
+
+    def publish(**kw):
+        if on_publish:
+            on_publish()
+        published.append(kw)
+
     try:
-        reason = daemon.serve(FakeEngine(), tick, SESSION_STATE, lambda **kw: published.append(kw), IDLE, max_lifetime_s,
+        reason = daemon.serve(FakeEngine(), tick, SESSION_STATE, publish, IDLE, max_lifetime_s,
                               ea, poll_s=0.05, health_every_s=0.5, publish_every_s=0.2, stale_s=stale_s,
                               meter_grace_s=meter_grace_s)
     except RuntimeError as e:
@@ -256,20 +262,63 @@ check("a meter that never reports cannot hold an idle session past the grace",
       r.startswith("idle for") and IDLE + 0.9 <= secs < IDLE + 2.5, (r, secs))
 
 def stop_soon():
-    threading.Timer(1.5, lambda: activity.request_stop(SESSION_STATE, paths.SESSION_STOP)).start()
+    threading.Timer(1.5, lambda: activity.request_stop(SESSION_STATE)).start()
 
 
 r, secs, _ = run_serve(busy_until=30.0, before=stop_soon)
 check("explicit stop wins during active work", r == "stop requested" and secs < 3.0, (r, secs))
-paths.SESSION_STOP.unlink(missing_ok=True)
+activity.clear_stop(SESSION_STATE)
 
 r, _, _ = run_serve(busy_until=1.0, max_lifetime_s=0.4,
-                    before=lambda: activity.request_stop({**SESSION_STATE, "receipt_dir": "previous"},
-                                                          paths.SESSION_STOP))
+                    before=lambda: activity.request_stop({**SESSION_STATE, "receipt_dir": "previous"}))
 check("stop marker for an older session cannot stop its successor", r.startswith("maximum lifetime"), r)
 
-r, secs, _ = run_serve(busy_until=30.0, abort_after=1.5)
-check("supervisor abort wins during active work", r.startswith("raised: supervisor abort") and secs < 3.0, (r, secs))
+starting = {**SESSION_STATE, "status": "starting"}
+stopped = {**SESSION_STATE, "status": "stopped", "reason": "stop requested"}
+real_touch = Path.touch
+touch_attempts = []
+
+
+def transient_stop_sharing(path, *args, **kwargs):
+    if path == activity.stop_path(starting):
+        touch_attempts.append(path)
+        if len(touch_attempts) == 1:
+            raise PermissionError(13, "sharing violation")
+    return real_touch(path, *args, **kwargs)
+
+
+with patch.object(session, "current", side_effect=[starting, stopped]), patch.object(
+    session.time, "sleep"
+), patch.object(Path, "touch", transient_stop_sharing):
+    result = session.stop(echo=lambda message: None)
+check("the stop client targets the starting daemon and retries a sharing violation",
+      result == stopped and len(touch_attempts) == 2 and activity.stop_requested(starting), result)
+activity.clear_stop(starting)
+
+publication_attempts = []
+
+
+def share_violation_then_publish():
+    publication_attempts.append(time.monotonic())
+    if len(publication_attempts) == 1:
+        raise PermissionError(13, "sharing violation")
+    activity.request_stop(SESSION_STATE)
+
+
+with activity.Client(SESSION_STATE, "request", in_request=True, deadline_s=10) as request:
+    r, _, published = run_serve(busy_until=30.0, on_publish=share_violation_then_publish, max_lifetime_s=2.0)
+check("a sharing violation during periodic publication leaves an active request running",
+      r == "stop requested" and len(publication_attempts) == 2 and published[0]["activity"]["holds"] == [request.id],
+      (r, published))
+
+
+def fail_publish():
+    raise PermissionError(13, "sharing violation")
+
+
+r, secs, _ = run_serve(busy_until=30.0, abort_after=0.5, on_publish=fail_publish)
+check("supervisor abort wins even while periodic activity publication fails",
+      r.startswith("raised: supervisor abort") and secs < 3.0, (r, secs))
 
 r, secs, _ = run_serve(busy_until=30.0, max_lifetime_s=1.5)
 check("maximum lifetime wins during active work", r.startswith("maximum lifetime") and secs < 3.0, (r, secs))

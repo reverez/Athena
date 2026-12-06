@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 TMP = tempfile.mkdtemp(prefix="hermeslab-daemon-cleanup-test-")
@@ -27,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 import psutil  # noqa: E402
 
-from hermeslab import daemon, lease, ownership, paths  # noqa: E402
+from hermeslab import activity, daemon, lease, ownership, paths  # noqa: E402
 from hermeslab.engine import Engine  # noqa: E402
 import resource_supervisor as rs  # noqa: E402
 import supervised_run as sr  # noqa: E402
@@ -266,7 +267,8 @@ def run_main(serve, stop=lambda: {"terminated": []}, sample_fail_after=None, rec
         real_write_atomic(path, obj)
 
     rs.write_atomic = write_atomic
-    code = daemon.main(["--model", "stub", "--port", "18999"])
+    with patch.object(psutil, "virtual_memory", return_value=SimpleNamespace(available=20 * 2**30)):
+        code = daemon.main(["--model", "stub", "--port", "18999"])
     rs.write_atomic = real_write_atomic
     s = paths.read_json(paths.SESSION)
     receipt = paths.read_json(Path(s["receipt_dir"]) / "receipt.json")
@@ -286,27 +288,111 @@ real_release = lease.release
 def release_to_successor(*args, **kwargs):
     released = real_release(*args, **kwargs)
     paths.write_json(paths.SESSION, successor)
-    paths.SESSION_STOP.touch()
+    activity.request_stop(successor)
     return released
 
 
 with patch.object(lease, "release", side_effect=release_to_successor):
     code, s, _ = run_main(lambda: "stop requested")
 check("old daemon leaves successor state and stop marker intact after handoff",
-      code == 0 and s == successor and paths.SESSION_STOP.exists(), (code, s))
+      code == 0 and s == successor and activity.stop_requested(successor), (code, s))
 
 paths.write_json(paths.SESSION, successor)
 lease.acquire("test:owner")
 with patch.object(lease, "acquire", side_effect=lease.LeaseBusy({"purpose": "test:owner"})):
     code = daemon.main(["--model", "stub", "--port", "18999"])
 check("daemon refused by lease leaves the active owner's state and stop marker intact",
-      code == 2 and paths.read_json(paths.SESSION) == successor and paths.SESSION_STOP.exists())
+      code == 2 and paths.read_json(paths.SESSION) == successor and activity.stop_requested(successor))
 
 code, s, r = run_main(lambda: "stop requested", stop=boom)
 check("main stop exception: exit 3, lease kept, barrier, session reports it",
       code == daemon.EXIT_CLEANUP_NOT_PROVEN and paths.LEASE.exists() and lease.recovery_required() is not None
       and s["cleanup_ok"] is False and s["lease_released"] is False and s["recovery_required"] is True
       and r["cleanup_ok"] is False and r["reason"] == "stop requested", (code, s))
+
+
+def mark_starting(path, obj):
+    paths.write_json(path, obj)
+    if obj["status"] == "starting":
+        activity.request_stop(obj)
+
+
+def unexpected_serve():
+    raise AssertionError("cancelled startup must not begin serving")
+
+
+with patch.object(daemon, "write_json", side_effect=mark_starting), patch.object(MainEngine, "start") as start:
+    code, s, r = run_main(unexpected_serve)
+check("a stop requested before launch never starts an engine and releases the lease",
+      code == 0 and not start.called and r["cleanup"]["launched"] is False and r["lease_released"] is True
+      and s["status"] == "stopped" and s["ready_at"] is None and r["reason"] == "stop requested"
+      and not activity.stop_requested(s), (code, s))
+
+
+def request_during_start(engine, tick):
+    engine.launcher = object()
+    tick("launch")
+    activity.request_stop(paths.read_json(paths.SESSION))
+    tick("launch")
+    raise AssertionError("the next readiness poll must observe the stop request")
+
+
+with patch.object(MainEngine, "start", autospec=True, side_effect=request_during_start):
+    code, s, r = run_main(unexpected_serve)
+check("a stop during readiness runs verified cleanup and releases the lease",
+      code == 0 and s["ready_at"] is None and r["reason"] == "stop requested" and r["cleanup"]["launched"]
+      and r["cleanup_ok"] and r["lease_released"] is True and not paths.LEASE.exists(), (code, s))
+
+with patch.object(MainEngine, "start", autospec=True, side_effect=request_during_start):
+    code, s, r = run_main(unexpected_serve, stop=boom)
+check("a stop during readiness with a failed cleanup keeps the lease and recovery barrier",
+      code == daemon.EXIT_CLEANUP_NOT_PROVEN and s["ready_at"] is None and r["reason"] == "stop requested"
+      and kept_with_barrier(r, paths.LEASE), (code, s))
+
+
+def stop_before_ready(engine, tick):
+    engine.launcher = object()
+    tick("launch")
+    activity.request_stop(paths.read_json(paths.SESSION))
+    return "stub-model"
+
+
+with patch.object(MainEngine, "start", autospec=True, side_effect=stop_before_ready):
+    code, s, r = run_main(unexpected_serve)
+check("a stop during the final readiness probe never publishes ready",
+      code == 0 and r["reason"] == "stop requested" and s["ready_at"] is None and r["cleanup_ok"], (code, s))
+
+
+past_old_stop = []
+
+
+def delayed_old_stop(engine, tick):
+    engine.launcher = object()
+    current = paths.read_json(paths.SESSION)
+    previous = {**current, "receipt_dir": "previous"}
+    activity.request_stop(previous)
+    activity.request_stop({**current, "daemon": OTHER})
+    tick("launch")  # Neither half of the session key is sufficient.
+    past_old_stop.append(True)
+    activity.request_stop(current)
+    activity.request_stop(previous)
+    tick("launch")
+    raise AssertionError("the delayed older stop must not overwrite this daemon's request")
+
+
+with patch.object(MainEngine, "start", autospec=True, side_effect=delayed_old_stop):
+    code, s, r = run_main(unexpected_serve)
+check("a delayed old stop cannot overwrite the current stop or be cleared by the current daemon",
+      code == 0 and past_old_stop and r["reason"] == "stop requested" and r["cleanup"]["launched"]
+      and activity.stop_requested({**s, "receipt_dir": "previous"}) and not activity.stop_requested(s), (code, s))
+
+with patch.object(daemon, "write_json", side_effect=mark_starting), patch.object(
+    rs, "evaluate", return_value=rs.Decision("abort", ["stub emergency"])
+):
+    code, s, r = run_main(unexpected_serve)
+check("a startup supervisor abort takes precedence over a matching stop request",
+      code == 1 and r["reason"] == "supervisor abort: stub emergency" and r["cleanup_ok"]
+      and r["abort"] == ["stub emergency"] and r["lease_released"] is True, (code, s))
 
 
 def abort():

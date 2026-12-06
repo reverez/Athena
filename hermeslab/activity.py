@@ -19,6 +19,7 @@ Activity sources, combined by idle_decision():
 Explicit stop, the resource supervisor and the maximum lifetime are checked before idle and always win.
 """
 from contextlib import contextmanager
+import hashlib
 import json
 import logging
 import msvcrt
@@ -28,7 +29,7 @@ import time
 import uuid
 
 from . import ownership
-from .paths import STATE, write_json
+from .paths import SESSION_STOP, STATE, write_json
 
 CLIENTS = STATE / "clients"
 HEARTBEAT_S = 30.0          # same cadence run_agent already uses for session.activity
@@ -88,8 +89,27 @@ def same_session(a, b):
             and a.get("receipt_dir") == b.get("receipt_dir") and a.get("daemon") == b.get("daemon"))
 
 
-def request_stop(s, path):
-    _retry_sharing(write_json, path, session_key(s))
+def stop_path(s):
+    """Alternate daemons have separate stop files, including across PID reuse."""
+    key = json.dumps(session_key(s), sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return SESSION_STOP.with_name(f"{SESSION_STOP.name}-{digest}")
+
+
+def request_stop(s):
+    _retry_sharing(stop_path(s).touch)
+
+
+def stop_requested(s):
+    try:
+        return stop_path(s).is_file()
+    except OSError:
+        # A temporarily unreadable marker is checked again on the next poll.
+        return False
+
+
+def clear_stop(s):
+    _remove_record(stop_path(s))
 
 
 class EngineActivity:

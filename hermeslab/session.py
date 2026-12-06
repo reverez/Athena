@@ -8,7 +8,7 @@ import urllib.request
 
 from . import activity, lease, ownership, recovery, registry
 from .engine import engines_running, port_free
-from .paths import (DEFAULT_PORT, ROOT, SESSION, SESSION_ACTIVITY, SESSION_STOP, STATE, ensure_state, read_json,
+from .paths import (DEFAULT_PORT, ROOT, SESSION, SESSION_ACTIVITY, STATE, ensure_state, read_json,
                     write_json, utc)
 
 
@@ -119,7 +119,7 @@ def stop(timeout=90, echo=print, expected=None):
     if s["status"] == "lost":
         return recover(echo=echo)
     if s["status"] not in final:
-        activity.request_stop(s, SESSION_STOP)
+        activity.request_stop(s)
     original = s
     deadline = time.monotonic() + timeout
     while True:
@@ -151,7 +151,7 @@ def recover(echo=print):
         lease.require_recovery("session recovery found surviving owned processes",
                                run=s.get("receipt_dir"), processes=records)
         raise RecoveryBlocked(recovery.inspect())
-    SESSION_STOP.unlink(missing_ok=True)
+    activity.clear_stop(s)
     s.update(status="stopped", reason=(s.get("reason") or "") + " | recovered after daemon loss", recovery=report,
              engine_processes=[])
     write_json(SESSION, s)
