@@ -6,6 +6,7 @@
 - [Architecture proposal](architecture-proposal.md): logical tiers, residency, routing, verification and decision gates.
 - [Experiment plan](experiment-plan.md): comparison suites, telemetry, admission, sequencing and stop criteria.
 - [Evidence corrections](reconciliation.md): local baseline reconciliation and limitations.
+- [Expert-cache simulator](expert-cache-simulator.md): offline trace replay of cache policies and budgets (OPP-16, issue #20); uncalibrated until a live trace exists.
 
 The existing [architecture](../architecture.md), [roadmap](../roadmap.md), [charter](../charter.md), [manifest](../../manifest.json) and [evidence index](../evidence.md) remain authoritative for implemented behavior. No existing model is demoted or installed by this proposal. Gemma E4B and Qwen Flash-Next remain controls.
 
