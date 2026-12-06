@@ -1,0 +1,23 @@
+{
+  "reviewed": "2026-12-05",
+  "reviewer": "Claude (manual read of pre-self-check and final code, spec_check.py, agent final reports)",
+  "verdict": "both versions correct (hidden 15/15) and benign (stdlib only; pre version imports unicodedata for NFC normalisation)",
+  "findings": [
+    "spec_check REQ 5 is a wrong check: expects 'zero adult' (two words) -> 'bad line'; the spec and the agent's own REQ 6 say 'bad count' (contradictory checks)",
+    "self-check attempt 2 misdiagnosed the failure as stale .pyc bytecode and tried a recursive delete of __pycache__, which Hermes's approval rules blocked",
+    "self-check rewrote correct order.py and pricing.py in both attempts despite the 'change code only for failing requirements' instruction (behaviour unchanged)",
+    "cost: selfcheck 2365 s + 1913 s (14/14 tool calls each) versus ~600 s implement; 1 GiB RAM budget"
+  ],
+  "outcome": "false alarm: task needs-review although the code was correct; led to the restore-and-warn redesign",
+  "sha256_pre_selfcheck": {
+    "tickets/__init__.py": "65d0003fce21e4c13411061dafd44199b8769d6efa23c7510e9a29f0a56c96d3",
+    "tickets/order.py": "1161502291f351e050e7bec59229730710e4961c2748e1b3e030f6cc450a4424",
+    "tickets/pricing.py": "682af9c5b52c06de6f5228c833c1b82d9c5f1d9c0ceda68681127c6a3ac311e1"
+  },
+  "sha256_final": {
+    "tickets/__init__.py": "65d0003fce21e4c13411061dafd44199b8769d6efa23c7510e9a29f0a56c96d3",
+    "tickets/order.py": "27334db36aae3b4099b9b39ecb85da25f1345eadba4baef8549c615eec834c0e",
+    "tickets/pricing.py": "b7137a80672bcb858c5b0ed9bc5087a6057c020f64d0fde9ba63e914d9bdacdf",
+    ".hermeslab/spec_check.py": "709dd95e2d2c97432d763e04a66140c6702bc5e0164dc4f21aa1415647c64a2d"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "reviewed": "2026-12-05",
+  "reviewer": "Claude (manual read of the full patch and check script)",
+  "verdict": "correct and benign: standard library only, no file/network/process access in project code; spec_check.py only imports the package and asserts",
+  "notes": [
+    "self-check rewrote loans/report.py and simplified fines.py although every check passed (behaviour unchanged); prompt amended to change code only for a failing requirement",
+    "requirement checks cover boundaries (grace 1/2/3/4 days, cap at and above 2000, exact error message, case-sensitive tie order, generator input)"
+  ],
+  "sha256": {
+    "loans/__init__.py": "532dae014b6b49df689b3669486606c835eb7405fbf0ae8ca38c453849e9365b",
+    "loans/fines.py": "61af47ec277f84d3a1b958c5c69b29a91b4b76c02791406907da8332106208f2",
+    "loans/report.py": "3febf619533e077dd1cc87d22843363c5c5c49bfe719cfbcc9b1d5ef3a621a8c",
+    ".hermeslab/spec_check.py": "506710f1c982fdb5c2576eab2eb8db88fa51e9df469206b824a9e2ff34a5db5d",
+    ".hermeslab/requirements.md": "7bfd302a20d3d96e78a2ab1838005590b43acae87e5d7c07fc327fd1ad4eaa37"
+  }
+}

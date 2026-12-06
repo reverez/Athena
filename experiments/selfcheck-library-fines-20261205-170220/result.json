@@ -1,0 +1,72 @@
+{
+  "task": "library-fines",
+  "task_version": 1,
+  "task_id": "t-20261205-170220-82cc",
+  "status": "done",
+  "self_check": true,
+  "wall_s": 1277.0,
+  "objective": "Make the changes described in TASK.md. Follow every numbered requirement exactly; the visible tests cover only part of them.",
+  "steps": [
+    {
+      "id": "inspect",
+      "status": "done",
+      "attempts": 1,
+      "model": "deterministic"
+    },
+    {
+      "id": "implement",
+      "status": "done",
+      "attempts": 1,
+      "model": "qwen-flash-next"
+    },
+    {
+      "id": "verify",
+      "status": "done",
+      "attempts": 1,
+      "model": "deterministic"
+    },
+    {
+      "id": "selfcheck",
+      "status": "done",
+      "attempts": 1,
+      "model": "qwen-flash-next"
+    },
+    {
+      "id": "recheck",
+      "status": "done",
+      "attempts": 1,
+      "model": "deterministic"
+    },
+    {
+      "id": "deliver",
+      "status": "done",
+      "attempts": 1,
+      "model": "deterministic"
+    }
+  ],
+  "hidden_before_selfcheck": {
+    "passed": 13,
+    "total": 13,
+    "returncode": 0,
+    "failures": []
+  },
+  "hidden_final": {
+    "passed": 13,
+    "total": 13,
+    "returncode": 0,
+    "failures": []
+  },
+  "agent_requirements": {
+    "passed": 9,
+    "total": 9
+  },
+  "changed_files": [
+    "loans/__init__.py",
+    "loans/fines.py",
+    "loans/report.py"
+  ],
+  "outside_editable": [],
+  "protected_changed": [],
+  "hidden_test_referenced_by_agent": false,
+  "pass": true
+}

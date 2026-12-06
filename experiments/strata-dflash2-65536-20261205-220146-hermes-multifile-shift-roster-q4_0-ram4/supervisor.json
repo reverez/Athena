@@ -1,0 +1,180 @@
+{
+  "policy": {
+    "min_available_warn_gib": 3.0,
+    "min_available_abort_gib": 2.0,
+    "low_memory_grace_s": 6.0,
+    "commit_warn_ratio": 0.9,
+    "commit_abort_ratio": 0.97,
+    "session_write_warn_gib": 4.0,
+    "session_write_abort_gib": 12.0,
+    "page_write_warn_mib_s": 64.0,
+    "gpu_temp_warn_c": 83.0,
+    "gpu_temp_abort_c": 90.0,
+    "free_disk_reserve_gib": 20.0,
+    "stale_after_s": 15.0,
+    "max_runtime_s": 1800.0
+  },
+  "admission": null,
+  "note": "policy limits are lab investigation limits, not manufacturer-certified thresholds",
+  "seconds": 361.7,
+  "samples": 149,
+  "sampler_errors": 0,
+  "abort": null,
+  "warnings": [],
+  "system_write_gib": 0.09,
+  "system_write_mib_per_min": 15.3,
+  "idle_write_mib_per_min_reference": 264.03,
+  "system_read_gib": 748.965,
+  "minimum_available_gib": 8.42,
+  "max_gpu_temp_c": 74.38,
+  "max_page_write_mib_s": 5.07,
+  "max_commit_ratio": 0.6453,
+  "engine": {
+    "max_engine_wset_gib": 7.04,
+    "max_engine_peak_wset_gib": 7.092,
+    "max_engine_private_gib": 15.925,
+    "launch": {
+      "engine_read_gib": 22.62,
+      "engine_write_gib": 0.0
+    },
+    "engine_read_gib": 747.5,
+    "engine_write_gib": 0.0,
+    "max_engine_gpu_dedicated_gib": 6.531,
+    "max_engine_gpu_shared_gib": 5.109,
+    "hermes-multifile": {
+      "engine_read_gib": 747.5,
+      "engine_write_gib": 0.0
+    }
+  },
+  "memory_accounting": {
+    "available_at_admission_gib": 17.05,
+    "min_available_gib": 8.424,
+    "system_drop_gib": 8.626,
+    "predicted_peak_use_gib": null,
+    "engine_peak_wset_gib": 7.092,
+    "budget_gib": 4,
+    "engine_nonbudget_peak_gib": 3.092,
+    "other_processes_and_cache_gib": 1.534
+  },
+  "owned_pids": [
+    4716,
+    5052,
+    7128,
+    7792,
+    7836,
+    8280,
+    9416,
+    9984,
+    11252,
+    13412,
+    13640,
+    14344,
+    14668,
+    15644,
+    16444,
+    16612,
+    16928,
+    19168,
+    20796,
+    22712,
+    23616,
+    24588,
+    25372,
+    25564,
+    25884,
+    26096,
+    26988,
+    27224,
+    27456,
+    27608,
+    27628,
+    27716,
+    27872,
+    28456,
+    29104,
+    29316,
+    30100,
+    31804,
+    31980,
+    32204,
+    33504,
+    34692,
+    35772,
+    35860,
+    35996,
+    36172,
+    36908,
+    39172,
+    40200,
+    40228,
+    41424
+  ],
+  "cleanup": {
+    "terminated": [
+      35860,
+      13640,
+      27628,
+      5052,
+      23616
+    ],
+    "refused": [],
+    "rule": "terminate only processes whose pid, create time and name match the record taken while they were our descendants"
+  },
+  "strata_processes_after_cleanup": [],
+  "port_free_after_cleanup": true,
+  "unavailable_sensors": {
+    "ssd_temp_c": "raw NVMe queries disabled after a crash; Get-StorageReliabilityCounter needs admin",
+    "cpu_temp_c": "no supported non-admin CPU temperature interface"
+  },
+  "top_logical_writers": [
+    {
+      "process": "21548:ChatGPT.exe",
+      "logical_write_mib": 104.5
+    },
+    {
+      "process": "5016:claude.exe",
+      "logical_write_mib": 15.6
+    },
+    {
+      "process": "20760:ChatGPT.exe",
+      "logical_write_mib": 14.8
+    },
+    {
+      "process": "4:System",
+      "logical_write_mib": 6.5
+    },
+    {
+      "process": "31020:ChatGPT.exe",
+      "logical_write_mib": 5.1
+    },
+    {
+      "process": "3312:NVDisplay.Container.exe",
+      "logical_write_mib": 4.5
+    },
+    {
+      "process": "14060:claude.exe",
+      "logical_write_mib": 3.3
+    },
+    {
+      "process": "11116:codex.exe",
+      "logical_write_mib": 1.9
+    },
+    {
+      "process": "12728:ChatGPT.exe",
+      "logical_write_mib": 1.7
+    },
+    {
+      "process": "12968:claude.exe",
+      "logical_write_mib": 1.5
+    },
+    {
+      "process": "36012:ChatGPT.exe",
+      "logical_write_mib": 1.5
+    },
+    {
+      "process": "32260:python.exe",
+      "logical_write_mib": 1.1
+    }
+  ],
+  "writer_scope": "per-process logical write bytes (includes cached/coalesced writes, not physical)"
+}
