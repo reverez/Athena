@@ -8,7 +8,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from hermeslab import activity, hermes
+from hermeslab import activity, hermes, lease, ownership
 
 
 class RouteGuardTests(unittest.TestCase):
@@ -113,30 +113,59 @@ class ReattachTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         old = {"status": "ready", "daemon": {"pid": 1}, "receipt_dir": "old", "model_id": "stub"}
-        self.new = {"status": "ready", "daemon": {"pid": 2}, "receipt_dir": "new", "model_id": "stub"}
+        self.new = {"status": "ready", "daemon": {"pid": 2}, "receipt_dir": "new", "model_id": "stub",
+                    "port": 18080, "context": 4096}
+        self.child = {"pid": 3}
+        expected = (hermes.client_base_url(self.new), "stub", 4096)
         self.attach = Mock()
         self.client = activity.Client(old, "interactive", session_now=Mock(),
                                       folder=Path(self.temp.name),
-                                      reattach=lambda s: s.get("model_id") == "stub",
+                                      child=self.child, in_request=True, deadline_s=60,
+                                      reattach=lambda s: (hermes.client_base_url(s), s["model_id"],
+                                                          s["context"]) == expected,
                                       on_attach=self.attach)
         self.client.lost = {"status": "stopped"}
 
-    def try_attach(self, latest, stops=(False, False), wrapper_stops=False):
-        self.client.session_now.side_effect = [self.new, latest]
+    def try_attach(self, latest, stops=(False, False), wrapper_stops=False,
+                   authorized=True, alive=bool, write_error=None, after_write=None):
+        self.client.session_now.side_effect = [self.new, latest, after_write or latest]
         with patch.object(self.client._stop, "wait", side_effect=[False, True]), \
              patch.object(self.client._stop, "is_set", return_value=wrapper_stops), \
              patch.object(activity, "client_gate", return_value=nullcontext(True)), \
+             patch.object(lease, "owns_session", return_value=authorized), \
+             patch.object(ownership, "alive", side_effect=alive), \
              patch.object(activity, "stop_requested", side_effect=stops), \
-             patch.object(activity, "_retry_sharing") as write, \
+             patch.object(activity, "_retry_sharing", side_effect=write_error) as write, \
              patch.object(activity, "_remove_record") as remove:
             result = self.client._wait_reattach()
         return result, write, remove
 
-    def test_same_key_changed_model_rejected(self):
-        result, write, _ = self.try_attach({**self.new, "model_id": "other"})
-        self.assertFalse(result)
-        write.assert_not_called()
-        self.attach.assert_not_called()
+    def test_same_key_changed_route_rejected(self):
+        for change in ({"model_id": "other"}, {"port": 18081}, {"context": 8192}, {"status": "stopping"}):
+            with self.subTest(change=change):
+                result, write, _ = self.try_attach({**self.new, **change})
+                self.assertFalse(result)
+                write.assert_not_called()
+                self.attach.assert_not_called()
+
+    def test_missing_lease_or_reused_process_refuses_registration(self):
+        for authority, dead in ((False, None), (True, self.child), (True, self.new["daemon"])):
+            with self.subTest(authority=authority, dead=dead):
+                result, write, _ = self.try_attach(self.new, authorized=authority,
+                                                   alive=lambda owner: owner != dead and bool(owner))
+                self.assertFalse(result)
+                write.assert_not_called()
+                self.attach.assert_not_called()
+
+    def test_failed_write_and_postwrite_session_change_remove_record(self):
+        for change in ({"write_error": PermissionError}, {"after_write": {**self.new, "status": "stopping"}}):
+            with self.subTest(change=change):
+                result, write, remove = self.try_attach(self.new, **change)
+                self.assertFalse(result)
+                write.assert_called_once()
+                remove.assert_called_once_with(self.client.path)
+                self.attach.assert_not_called()
+                self.assertTrue(self.client.rec["in_request"])
 
     def test_stop_marker_before_write(self):
         result, write, _ = self.try_attach(self.new, stops=(True,))
@@ -165,6 +194,25 @@ class ReattachTests(unittest.TestCase):
         self.assertEqual(self.client.key, activity.session_key(latest))
         self.assertFalse(self.client.rec["in_request"])
         self.assertIsNone(self.client.rec["deadline"])
+
+
+class SessionAuthorityTests(unittest.TestCase):
+    def test_only_matching_unblocked_authority_is_accepted(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"ATHENA_LEASE_DIR": temp}):
+            owner = ownership.me()
+            state = {"model": "stub", "port": 18080, "daemon": owner}
+            self.assertFalse(lease.owns_session(state))
+            lease.acquire("session:stub", port=18080)
+            self.assertTrue(lease.owns_session(state))
+            for change in ({"daemon": {**owner, "create_time": owner["create_time"] - 1}},
+                           {"port": 18081}, {"model": "other"}):
+                with self.subTest(change=change):
+                    self.assertFalse(lease.owns_session({**state, **change}))
+            lease.recovery_path().write_text('{"reason": "test recovery barrier"}', encoding="utf-8")
+            self.assertFalse(lease.owns_session(state))
+            lease.recovery_path().unlink()
+            (Path(temp) / "lease.json").write_text("{", encoding="utf-8")
+            self.assertFalse(lease.owns_session(state))
 
 
 if __name__ == "__main__":

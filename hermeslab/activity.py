@@ -28,7 +28,7 @@ import threading
 import time
 import uuid
 
-from . import ownership
+from . import lease, ownership
 from .paths import SESSION_STOP, STATE, write_json
 
 CLIENTS = STATE / "clients"
@@ -100,7 +100,13 @@ def request_stop(s):
     _retry_sharing(stop_path(s).touch)
 
 
-def stop_requested(s):
+def stop_requested(s, *, strict=False):
+    if strict:
+        try:
+            stop_path(s).stat()
+        except FileNotFoundError:
+            return False
+        return True
     try:
         return stop_path(s).is_file()
     except OSError:
@@ -291,31 +297,33 @@ class Client:
                 s = self.session_now()
                 if not (s and s.get("status") == "ready") or same_session(session_key(s), self.key):
                     continue
-                if not self.reattach(s):
-                    continue
                 with client_gate(self.folder) as acquired:
                     if not acquired:
                         continue  # A session transition is in progress; look again.
-                    latest = self.session_now()
-                    if not (latest and latest.get("status") == "ready"
-                            and same_session(session_key(latest), session_key(s))
-                            and self.reattach(latest)):
-                        continue
                     if self._stop.is_set():
                         return False
-                    if stop_requested(latest):
+                    latest = self._reattach_snapshot(s)
+                    if self._stop.is_set():
+                        return False
+                    if latest is None:
                         continue
                     now = time.time()
                     rec = {**self.rec, "session": session_key(latest), "heartbeat": now, "last_activity": now,
                            "in_request": False, "deadline": None}
-                    _retry_sharing(write_json, self.path, rec)
-                    if self._stop.is_set() or stop_requested(latest):
-                        _remove_record(self.path)
+                    registered = False
+                    try:
+                        _retry_sharing(write_json, self.path, rec)
+                        # Explicit stops and daemon shutdown can occur outside the registration gate.
+                        latest = self._reattach_snapshot(latest)
                         if self._stop.is_set():
                             return False
-                        continue
-                    self.rec, self.key = rec, rec["session"]  # only once the record is written
-                    s = latest
+                        if latest is None:
+                            continue
+                        self.rec, self.key = rec, rec["session"]
+                        registered = True
+                    finally:
+                        if not registered:
+                            _remove_record(self.path)
             except (OSError, ValueError):
                 continue
             except Exception:  # noqa: BLE001 - a failing compatibility check means: do not attach
@@ -323,11 +331,23 @@ class Client:
             self.lost = None
             if self.on_attach:
                 try:
-                    self.on_attach(s)
+                    self.on_attach(latest)
                 except Exception:  # noqa: BLE001 - reporting must not kill the client
                     pass
             return True
         return False
+
+    def _reattach_snapshot(self, candidate):
+        latest = self.session_now()
+        if (latest and latest.get("status") == "ready"
+                and same_session(latest, candidate) and not same_session(latest, self.key)
+                and isinstance(latest.get("receipt_dir"), str) and latest["receipt_dir"]
+                and ownership.alive(latest.get("daemon"))
+                and ownership.alive(self.rec.get("child"))
+                and lease.owns_session(latest) and self.reattach(latest)
+                and not stop_requested(latest, strict=True)):
+            return latest
+        return None
 
     def stop(self):
         """End heartbeats and remove the record. The client's last activity is folded into session.activity

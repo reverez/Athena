@@ -37,8 +37,7 @@ CONSENT_SOURCE = Path("hermes_cli") / "observability" / "shared_metrics_consent.
 # another (possibly cloud) provider during the session, e.g. after its error text suggested `hermes fallback add`.
 LOCAL_PROVIDER = "custom:athena-local"
 MAX_CONFIG_BYTES = 1024 * 1024
-NO_FALLBACK_NOTE = ("Athena keeps inference local: do not add a backup provider (`hermes fallback add`) or switch "
-                    "models with /model, even when Hermes suggests it.")
+NO_FALLBACK_NOTE = "Keep the managed profile and its local model when recovering an inference session."
 
 
 def metrics_offer_version(workspace: Path):
@@ -339,10 +338,9 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
 
     Registered as an interactive client of that session (activity.Client): while Hermes makes progress the
     session's idle timer is fed; when Hermes exits the heartbeat stops and the record is removed. If the
-    session becomes unavailable, local recovery steps are printed at once, and again with the latest stop reason
-    if it is still unavailable when Hermes exits. When a compatible session (same endpoint, model and context)
-    becomes ready again, this Hermes re-attaches to it, so its tool runs keep that session alive too. A provider
-    or fallback change Hermes makes to its configuration is reported at once (advisory, #11). The
+    session becomes unavailable, the wrapper prints managed recovery steps and repeats them on exit
+    if the loss remains unresolved. The wrapper can register with a verified replacement session with the
+    original endpoint, model and context. Profile checks are periodic and advisory (#11). The
     Hermes conversation stays in this profile (resume=True passes --continue). Ctrl+C belongs to Hermes:
     it no longer kills Hermes through this wrapper. Leftover processes of this Hermes are ended on exit."""
     from . import activity
@@ -352,28 +350,32 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
     cmd = base + (["--continue"] if resume else [])
     owned = {}
     lost = []
+    probe = None
+
+    def recovery(state):
+        return recovery_text(session, observed=state, workspace=workspace)
 
     def on_lost(state):
         lost.append(state)
-        echo("\n[hermeslab] " + recovery_text(state).replace("\n", "\n[hermeslab] "))
+        echo("\n[hermeslab] " + recovery(state).replace("\n", "\n[hermeslab] "))
 
     def compatible(state):
-        return (client_base_url(state), state.get("model_id"), state.get("context")) == expected_route
+        return (probe is not None
+                and (client_base_url(state), state.get("model_id"), state.get("context")) == expected_route
+                and not probe.check_config())
 
     def on_attach(state):
         lost.clear()  # resolved: only a later loss is reported again after exit
-        echo(f"\n[hermeslab] Local inference for {state.get('model')} is ready again; this Hermes is attached "
-             "and its next message uses it.")
+        echo(f"\n[hermeslab] Local inference for {state.get('model')} is ready again. Activity registration resumed.")
 
     def on_drift(problems):
         echo("\n[hermeslab] WARNING: Hermes's configuration no longer pins every route to the local model: "
              + "; ".join(problems) + ". " + NO_FALLBACK_NOTE
-             + " Leave Hermes; the next  hermeslab agent  restores the local-only configuration.")
+             + f' Exit Hermes and relaunch with:  hermeslab agent --continue --workspace "{workspace}"')
 
     with activity.Client(session, "interactive", on_lost=on_lost, reattach=compatible,
                          on_attach=on_attach) as client:
         proc = subprocess.Popen(cmd, cwd=workspace, env=env)
-        probe = None
         try:
             root = psutil.Process(proc.pid)
             child = ownership.identity(root)
@@ -400,5 +402,5 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
             if left:
                 ownership.terminate_owned(left)
     if lost:
-        echo("\n" + recovery_text(lost[-1]))
+        echo("\n" + recovery(lost[-1]))
     return rc

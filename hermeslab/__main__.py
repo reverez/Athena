@@ -167,7 +167,7 @@ def cmd_agent(a):
     ws.mkdir(parents=True, exist_ok=True)
     echo(f"Hermes agent on {s['model']} in {ws}. Hermes's own approvals apply."
          + (" Continuing the most recent conversation." if a.resume else ""))
-    echo(hermes.NO_FALLBACK_NOTE + " To resume later, use  hermeslab agent --continue  (not  hermes --resume).")
+    echo(hermes.NO_FALLBACK_NOTE + f' To resume later, use  hermeslab agent --continue --workspace "{ws}".')
     return hermes.interactive(s, ws, STATE / "agent-home", resume=a.resume, echo=echo)
 
 

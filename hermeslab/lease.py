@@ -229,6 +229,20 @@ def holder(path=None):
     return inspect(path)["holder"]
 
 
+def owns_session(session):
+    """Check the current authority for attachment to an already running session."""
+    paths = _lease_paths(None)
+    holders, stale, unknown = _records(paths)
+    if stale or unknown or _barriers(paths) or len(holders) != 1:
+        return False
+    path, record = holders[0]
+    port = session.get("port")
+    return (path == paths[0] and record["owner"] == session.get("daemon")
+            and record.get("purpose") == f"session:{session['model']}"
+            and type(port) is int and 0 < port <= 65535
+            and record.get("ports") == [port])
+
+
 def recovery_required(path=None):
     return inspect(path)["barrier"]
 
