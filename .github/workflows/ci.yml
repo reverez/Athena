@@ -60,6 +60,9 @@ jobs:
       - name: Recovery barrier visibility and guarded clear
         run: python -B scripts/Test-RecoveryVisibility.py
 
+      - name: Expert-cache simulator (offline, synthetic traces)
+        run: python -B scripts/Test-ExpertCacheSim.py
+
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
 
