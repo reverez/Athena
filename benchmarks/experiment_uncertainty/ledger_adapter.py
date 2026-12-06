@@ -90,6 +90,39 @@ def review_ledger(raw, expected_sha256, expected_spec_hash, metric, *, determini
         raise ValueError("reproduction candidate/seeds mismatch")
     if type(reproduction.get("passed")) is not bool or reproduction["passed"] != (final["decision"] == "promote"):
         raise ValueError("reproduction/final decision mismatch")
+    starts = [r for r in records if r.get("kind") == "evaluation-start"]
+    if any(type(r.get("evaluation")) is not int or r["evaluation"] != i
+           for i, r in enumerate(starts, 1)) or type(final.get("evaluations")) is not int or final["evaluations"] != len(starts):
+        raise ValueError("evaluation reservation accounting mismatch")
+    used = set()
+    for collection, label, tree in (
+        ("baseline_repeats", "repro-baseline", baseline),
+        ("repeats", "repro-" + candidate, kept[0]["tree_hash"]),
+    ):
+        reps = reproduction.get(collection)
+        if not isinstance(reps, list):
+            raise ValueError("invalid reproduction repeat collection")
+        for rep in reps:
+            if not isinstance(rep, dict):
+                raise ValueError("invalid repeat")
+            # Failed/tampered repeats may not have a result ordinal; they are
+            # retained as failures by analyze, never counted as successes.
+            if rep.get("status") != "ok":
+                continue
+            ordinal = rep.get("evaluation")
+            if type(ordinal) is not int or not 1 <= ordinal <= len(starts) or ordinal in used:
+                raise ValueError("missing or duplicate successful repeat reservation")
+            used.add(ordinal)
+            start = starts[ordinal - 1]
+            if (start.get("label") != label or start.get("tree_hash") != tree
+                    or type(start.get("seed")) is not int or start["seed"] != rep.get("seed")
+                    or not kept[0]["seq"] < start["seq"] < reproduction["seq"]):
+                raise ValueError("successful repeat reservation mismatch")
+            if (type(rep.get("returncode")) is not int or rep["returncode"] != 0
+                    or rep.get("timed_out") is not False
+                    or any(rep.get(key) != tree for key in ("candidate_hash_before", "candidate_hash_after"))
+                    or any(rep.get(key) != evaluator for key in ("evaluator_hash_before", "evaluator_hash_after"))):
+                raise ValueError("successful repeat execution or tree pin mismatch")
     result = analyze(reproduction, seeds, metric, deterministic=deterministic)
     return {"ledger_sha256": expected_sha256, "spec_sha256": expected_spec_hash,
             "ledger_head": final["hash"], "candidate": candidate,
