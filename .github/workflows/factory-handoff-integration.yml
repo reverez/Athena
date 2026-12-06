@@ -36,4 +36,6 @@ jobs:
           if ((git -C pinned-g1 rev-parse HEAD) -ne 'e1ad60faacfbb3480aaab1e3fb86c509a6bae221') { throw 'G1 pin mismatch' }
           Copy-Item pinned-g2/factory/inventory.py,pinned-g2/factory/scope_audit.py -Destination factory
           Copy-Item pinned-g1/factory/spec_review.py,pinned-g1/factory/spec_submission.py -Destination factory
+      - name: Install existing runtime test dependency
+        run: python -m pip install --disable-pip-version-check psutil
       - run: python -B -m unittest discover -s benchmarks/factory_handoff_integration -p "test_*.py" -v
