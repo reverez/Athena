@@ -6,7 +6,10 @@ No live input support, cache calibration, filesystem writes or engine launches.
 import hashlib
 import json
 from scripts import expert_cache_sim as sim
-from window_cost import windows, summarize
+if __package__:
+    from .window_cost import windows, summarize
+else:
+    from window_cost import windows, summarize
 
 MAX_TRACE_BYTES = 8 * 1024 * 1024
 MAX_REQUESTS = 32
