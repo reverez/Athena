@@ -1,9 +1,9 @@
 # G1/G2 cross-PR compatibility checks
 
-Refs #16, #97, #100. This test imports actual implementations from exact reviewed topic snapshots, not copies of their algorithms. Hosted Windows CI temporarily overlays only four Python modules from two exact checkout pins on this PR's base tree:
+Refs #16, #97, #100. This test imports actual implementations from exact reviewed topic snapshots, not copies of their algorithms. Hosted Windows CI temporarily overlays only five Python modules from two exact checkout pins on this PR's base tree:
 
 - #97 `8f8a72175bfdbfeaab2be44635356418bf7e8189`: `factory/inventory.py`, `factory/scope_audit.py`.
-- #100 `e1ad60faacfbb3480aaab1e3fb86c509a6bae221`: `factory/spec_review.py`, `factory/spec_submission.py`.
+- #100 `42c66414bbb8535f749f6ac927f3916da13a01c0`: `factory/spec_review.py`, `factory/spec_submission.py`, `factory/spec_create_guard.py`.
 
 CI checks both checkout SHAs before overlay. This is disposable hosted integration evidence, not an integrated merge or a modification to either dependency branch. Once both reviewed implementations are on one tree, replace the overlay with ordinary imports and rerun. Recheck the current accepted heads if either moves.
 
@@ -27,3 +27,7 @@ Three additional tests invoke the existing `hermeslab.tasks.create` in a fresh s
 - The current create function pins verifier bytes at creation, not the previously reviewed pin. A changed checker between review and create is therefore detectable by the external guard but not refused by current create alone.
 
 These are characterization tests, not fixes. The accepted runner integration must bind review, source/copy policy, actual copied baseline, verifier and task arguments before publishing a runnable task, with drift or failure routed to review. A successful fixture creation does not establish atomicity, hostile-writer protection or execution authorization. The original six tests continue using the exact G1/G2 pins above; newer #97 receipt persistence is separate and must be checked on the integrated tree.
+
+## Strict create-guard compatibility
+
+Five additional tests use the actual pinned #100 preflight/check_prepared utilities against #97 two-pass capture and real task-create fixtures, including the actual persisted task.json and held-out verifier bytes. They check exact prepared match, copy-excluded source refusal, a checker changed during creation even after the original checker is restored, workspace/baseline drift and persisted gate/permission drift. The runtime still publishes these disposable fixture tasks before the external guard is called. This is compatibility/negative-control evidence only, not atomic staging, runtime enforcement or permission to execute. No runner is invoked. Keep the original #97 inventory/scope snapshot fixed; newer receipt/history modules are outside this test's scope. Lead must retest the accepted combined tree and implement the real private transaction.
