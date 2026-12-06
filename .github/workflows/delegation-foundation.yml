@@ -1,0 +1,23 @@
+name: Scoped delegation prototype
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/delegation_foundation/**'
+      - '.github/workflows/delegation-foundation.yml'
+      - 'hermeslab/context.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Synthetic delegation contract tests
+        run: python -B -m unittest discover -s benchmarks/delegation_foundation -p "test_*.py" -v
