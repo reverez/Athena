@@ -111,7 +111,10 @@ measurement:
 The live metrics, engine policy and budget come only from this receipt; there are no bare command-line metric
 flags. The receipt must name the exact SHA-256 of the evaluated trace file, so a measurement cannot be paired
 with a different or relabelled trace. The calibration verdict records the receipt's own SHA-256 next to the
-trace hash. The evaluation trace must come from that run's measured
+trace hash. The simulator hashes each raw JSONL line as it parses it (including CRLF and blank lines),
+and hashes the exact measurement JSON bytes it decodes. Summary trace and profile digests therefore describe
+what was actually consumed even if a path is replaced during the sweep. Capture-tool provenance, profile binding
+in the live receipt, and independent custody still require separate verification; this is not a live calibration. The evaluation trace must come from that run's measured
 Strata routing dump and declare `source: "strata-route-dump"` and `synthetic: false`. With `static+lru`, use
 `--profile-trace` with a separate measured profile matching the engine's model and pinning configuration.
 Record live hit rate and wall-clock ms/token for the same decode interval and apply the same

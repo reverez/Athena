@@ -393,5 +393,55 @@ r = subprocess.run(exe + calibration_args + ["--profile-trace", str(profile_path
 gate = json.loads(rp.read_text(encoding="utf-8"))["calibration"]
 check("T12 different model profile cannot calibrate", r.returncode == 0 and not gate["ok"], gate)
 
+
+# --------------------------------------------------------------------------- T13 exact-byte evidence binding
+# Simulate replacement after the parse but before the sweep returns. The
+# receipt must describe the original parsed data, never a later file version.
+from unittest.mock import patch
+import hashlib
+
+binding_trace = TMP / "binding-trace.jsonl"
+binding_profile = TMP / "binding-profile.jsonl"
+binding_live = TMP / "binding-live.json"
+binding_output = TMP / "binding-output.json"
+# Use CRLF and a blank line to ensure the digest includes all original bytes.
+trace_bytes = ecs.dump_trace(measured_trace).replace("\n", "\r\n").encode("utf-8") + b"\r\n"
+profile_bytes = ecs.dump_trace(measured_trace).encode("utf-8")
+binding_trace.write_bytes(trace_bytes)
+binding_profile.write_bytes(profile_bytes)
+parsed, pinned = ecs.load_trace_bound(binding_trace)
+check("T13 raw CRLF and blank lines included in parsed trace digest",
+      parsed.rows == measured_trace.rows and pinned == hashlib.sha256(trace_bytes).hexdigest())
+original_sweep = ecs.run_sweep
+replacement = b"replacement after parse"
+replacement_sha = hashlib.sha256(replacement).hexdigest()
+binding_live.write_text(json.dumps({"kind": "strata-decode-measurement", "trace_sha256": replacement_sha,
+                                    "engine_policy": "lru", "budget_gib": 1,
+                                    "decode_hit_rate": 1.0, "decode_ms_per_token": 10.0}), encoding="utf-8")
+
+def replacing_sweep(*args, **kwargs):
+    binding_trace.write_bytes(replacement)
+    binding_profile.write_bytes(replacement)
+    return original_sweep(*args, **kwargs)
+
+with patch.object(ecs, "run_sweep", side_effect=replacing_sweep):
+    rc = ecs.main(["run", "--trace", str(binding_trace), "--profile-trace", str(binding_profile),
+                   "--out", str(binding_output), "--budgets-gib", "1", "--policies", "lru",
+                   "--bootstrap", "0", "--live-receipt", str(binding_live)])
+bound_result = json.loads(binding_output.read_text(encoding="utf-8"))
+check("T13 CLI output hashes match bytes actually simulated despite path replacement",
+      rc == 0 and bound_result["trace"]["sha256"] == hashlib.sha256(trace_bytes).hexdigest()
+      and bound_result["profile_trace"]["sha256"] == hashlib.sha256(profile_bytes).hexdigest())
+check("T13 replacement trace cannot qualify calibration",
+      not bound_result["calibration"]["use_for_decisions"]
+      and any("SHA-256" in p for p in bound_result["calibration"]["problems"]))
+
+# A receipt changed after reading must still be hashed as the bytes parsed.
+receipt_bytes = binding_live.read_bytes()
+with patch.object(Path, "read_bytes", side_effect=lambda: receipt_bytes) as reader:
+    bound_live = ecs.load_live_receipt(binding_live, replacement_sha)
+check("T13 receipt binding hashes the one parsed read",
+      reader.call_count == 1 and bound_live["binding"]["receipt_sha256"] == hashlib.sha256(receipt_bytes).hexdigest())
+
 print(f"\n{'FAILED' if failures else 'OK'}: {len(failures)} failure(s)")
 sys.exit(1 if failures else 0)
