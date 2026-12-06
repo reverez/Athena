@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "id": "stockroom",
+  "version": 1,
+  "title": "stockroom: workshop inventory CLI (first end-to-end software factory pilot)",
+  "issue": 16,
+  "start": {
+    "blueprint": "python-cli",
+    "name": "stockroom",
+    "description": "Workshop inventory"
+  },
+  "public_files": [
+    "REQUIREMENTS.md",
+    "specs/_templates/check_docs.py"
+  ],
+  "held_out": {
+    "checker": "acceptance/checks.py",
+    "reference": "reference/",
+    "mutants": "reference-mutants.json",
+    "never_copied": [
+      "acceptance/",
+      "reference/",
+      "reference-mutants.json",
+      "pilot.json"
+    ],
+    "runtime_mutant": "count-absolute"
+  },
+  "visible_acceptance": [
+    "python -B scripts/check.py"
+  ],
+  "budget": {
+    "max_agent_turns_per_step": 14,
+    "max_wall_hours": 6,
+    "max_runner_starts": 6,
+    "max_manual_interventions": 3
+  },
+  "lifecycle": [
+    "requirements",
+    "technical specification",
+    "architecture and plan",
+    "task decomposition",
+    "multi-file implementation",
+    "automated tests",
+    "independent verification",
+    "documentation",
+    "packaging and reproducible execution",
+    "delivery and evidence"
+  ],
+  "spec_templates": "specs/_templates",
+  "spec_folder": "specs/001-stockroom",
+  "stage_a_acceptance": [
+    "python -B specs/_templates/check_docs.py specs/001-stockroom"
+  ]
+}

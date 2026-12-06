@@ -5,6 +5,8 @@
     python -m factory assess FEATURE_DIR          lightweight-vs-comprehensive and size estimate
     python -m factory blueprint NAME DEST --name N  render a project blueprint into an empty folder
     python -m factory templates DEST              copy the lightweight spec/plan/tasks templates
+    python -m factory pilot-prepare PILOT DEST    starting project for a held-out pilot (public files only)
+    python -m factory pilot-report --stage-a A --stage-b B  read-only scorecard of a pilot run
 """
 import argparse
 import json
@@ -12,7 +14,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import blueprint, mapping, speckit
+from . import blueprint, mapping, pilot, speckit
 
 TEMPLATES = Path(__file__).with_name("templates")
 
@@ -78,6 +80,34 @@ def cmd_templates(a):
     return 0
 
 
+def cmd_pilot_prepare(a):
+    try:
+        written = pilot.prepare(a.pilot, a.dest)
+    except (pilot.PilotError, blueprint.BlueprintError) as e:
+        print(f"pilot-prepare: {e}", file=sys.stderr)
+        return 1
+    print(f"prepared pilot {a.pilot} in {Path(a.dest).resolve()} ({len(written)} files; held-out checks not copied)")
+    return 0
+
+
+def cmd_pilot_report(a):
+    try:
+        if a.stage_b:
+            card = pilot.combined(a.stage_a, a.stage_b, operator_log=a.operator_log, verifier=a.verifier,
+                                  spec_folder=a.spec_folder)
+        elif a.task_folder:
+            card = pilot.scorecard(a.task_folder, operator_log=a.operator_log, verifier=a.verifier)
+        else:
+            print("pilot-report: give TASK_FOLDER, or --stage-b (with --stage-a) for a whole pilot run",
+                  file=sys.stderr)
+            return 2
+    except (pilot.PilotError, OSError, ValueError) as e:
+        print(f"pilot-report: {e}", file=sys.stderr)
+        return 1
+    _dump(card, a.out)
+    return 0
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="python -m factory", description="Athena software factory (offline)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -107,6 +137,19 @@ def build_parser():
     t = sub.add_parser("templates", help="copy the lightweight spec/plan/tasks templates")
     t.add_argument("dest")
     t.set_defaults(func=cmd_templates)
+    pp = sub.add_parser("pilot-prepare", help="render a held-out pilot's starting project (public files only)")
+    pp.add_argument("pilot")
+    pp.add_argument("dest")
+    pp.set_defaults(func=cmd_pilot_prepare)
+    pr = sub.add_parser("pilot-report", help="read-only scorecard of a pilot task folder")
+    pr.add_argument("task_folder", nargs="?", help="one state/tasks/<id> folder (only read)")
+    pr.add_argument("--stage-a", help="specification task folder of a pilot run")
+    pr.add_argument("--stage-b", help="build task folder of a pilot run (submitted with --draft)")
+    pr.add_argument("--spec-folder", default=pilot.DEFAULT_SPEC_FOLDER, help="Spec Kit folder stage A must deliver")
+    pr.add_argument("--verifier", help="pinned verifier copy to recheck (default: the runtime's held-out path)")
+    pr.add_argument("--operator-log", help="JSON list of manual interventions [{utc, kind, note}]")
+    pr.add_argument("--out", help="write the scorecard here instead of stdout")
+    pr.set_defaults(func=cmd_pilot_report)
     return p
 
 
