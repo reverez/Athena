@@ -675,12 +675,44 @@ def _finite_in_range(value, minimum, maximum=math.inf):
     return type(value) in (int, float) and math.isfinite(value) and minimum <= value <= maximum
 
 
+LIVE_RECEIPT_KIND = "strata-decode-measurement"
+LIVE_RECEIPT_KEYS = ("kind", "trace_sha256", "engine_policy", "budget_gib", "decode_hit_rate", "decode_ms_per_token")
+
+
+def load_live_receipt(receipt_path, trace_path):
+    """Read an EXP-04 live decode measurement and bind it to the evaluated trace file by SHA-256.
+
+    Returns {"metrics": {...}, "binding": {...} or None, "problems": [...]}. The binding is only set when the
+    receipt names this exact trace file, so live metrics can never be paired with a different (or relabelled)
+    trace. Malformed files raise TraceError."""
+    try:
+        data = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise TraceError(f"live receipt unreadable: {e}") from None
+    if not isinstance(data, dict) or any(k not in data for k in LIVE_RECEIPT_KEYS):
+        raise TraceError(f"live receipt must be a JSON object with {', '.join(LIVE_RECEIPT_KEYS)}")
+    problems = []
+    if data["kind"] != LIVE_RECEIPT_KIND:
+        problems.append(f"live receipt kind must be {LIVE_RECEIPT_KIND!r}")
+    trace_sha = sha256_file(trace_path)
+    if not isinstance(data["trace_sha256"], str) or data["trace_sha256"].lower() != trace_sha:
+        problems.append("live receipt does not name this trace's SHA-256")
+    binding = None if problems else {"receipt_sha256": sha256_file(receipt_path), "trace_sha256": trace_sha}
+    metrics = {k: data[k] for k in ("engine_policy", "budget_gib", "decode_hit_rate", "decode_ms_per_token")}
+    return {"metrics": metrics, "binding": binding, "problems": problems}
+
+
 def calibrate(sim_hit_rate, live_hit_rate, sim_ms_per_token=None, live_ms_per_token=None,
-              hit_pp=CAL_HIT_PP, ms_rel=CAL_MS_REL, *, trace=None):
-    """Compare matched, undrafted decode observations from EXP-04."""
+              hit_pp=CAL_HIT_PP, ms_rel=CAL_MS_REL, *, trace=None, binding=None):
+    """Compare matched, undrafted decode observations from EXP-04.
+
+    binding: the verified receipt binding from load_live_receipt; without one the verdict is never usable."""
     problems = []
     out = {"scope": "decode", "hit_delta_pp": None, "ms_rel_error": None, "hit_tolerance_pp": hit_pp,
-           "ms_tolerance_rel": ms_rel, "problems": problems}
+           "ms_tolerance_rel": ms_rel, "live_receipt": binding, "problems": problems}
+    if not (isinstance(binding, dict) and all(isinstance(binding.get(k), str) and len(binding[k]) == 64
+                                              for k in ("receipt_sha256", "trace_sha256"))):
+        problems.append("calibration requires a live run receipt bound to the trace SHA-256 (--live-receipt)")
     if not _measured_strata_trace(trace):
         problems.append("calibration requires a measured Strata routing trace")
     else:
@@ -842,7 +874,7 @@ def _cmd_run(a):
         # Hot-set stability (R03 question 3): overlap of the keys that fit the smallest budget, by frequency.
         top_n = int(min(float(x) for x in a.budgets_gib.split(",")) * GIB // max(trace.size(0), 1))
         receipt["profile_hot_set_jaccard"] = {"top_n": top_n, "jaccard": hot_set_jaccard(profile_trace, trace, top_n)}
-    if any(value is not None for value in (a.live_hit_rate, a.live_ms_per_token, a.live_budget_gib)):
+    if a.live_receipt:
         receipt["calibration"] = _calibrate_run(a, trace, profile_trace, profile, budgets, policies)
     out = json.dumps(receipt, indent=2, sort_keys=True, default=str, allow_nan=False)
     if a.out:
@@ -857,17 +889,26 @@ def _cmd_run(a):
 
 
 def _calibrate_run(a, trace, profile_trace, profile, budgets, policies):
-    if a.live_budget_gib not in budgets or a.engine_policy not in policies:
-        raise TraceError("calibration needs --live-budget-gib among the budgets and --engine-policy among the policies")
-    policy, prefetch = build(a.engine_policy, trace, profile, a.pin_fraction, a.half_life)
-    stats = simulate(trace, policy, int(a.live_budget_gib * GIB), prefetch, a.warmup_tokens, measure_phase="decode")
+    live = load_live_receipt(a.live_receipt, a.trace)
+    engine_policy, budget_gib = live["metrics"]["engine_policy"], live["metrics"]["budget_gib"]
+    if (not isinstance(budget_gib, (int, float)) or isinstance(budget_gib, bool) or budget_gib not in budgets
+            or engine_policy not in policies):
+        raise TraceError("calibration needs the live receipt's budget_gib among the budgets and its engine_policy "
+                         "among the policies")
+    policy, prefetch = build(engine_policy, trace, profile, a.pin_fraction, a.half_life)
+    stats = simulate(trace, policy, int(budget_gib * GIB), prefetch, a.warmup_tokens, measure_phase="decode")
     ms_per_token = predicted_ms_per_token(stats["demand_bytes_per_token"], a.drive_gbps * 1e9,
                                           a.compute_ms_per_token)
-    verdict = calibrate(stats["hit_rate"], a.live_hit_rate, ms_per_token, a.live_ms_per_token, trace=trace)
-    if a.engine_policy in ("belady", "lru+prefetch-oracle", "lru+prefetch-prev"):
+    verdict = calibrate(stats["hit_rate"], live["metrics"]["decode_hit_rate"], ms_per_token,
+                        live["metrics"]["decode_ms_per_token"], trace=trace, binding=live["binding"])
+    verdict["problems"][:0] = live["problems"]
+    verdict["ok"] = verdict["use_for_decisions"] = not verdict["problems"]
+    verdict["live_metrics"] = {k: (v if not isinstance(v, float) or math.isfinite(v) else str(v))
+                               for k, v in live["metrics"].items()}
+    if engine_policy in ("belady", "lru+prefetch-oracle", "lru+prefetch-prev"):
         verdict["problems"].append("calibration requires a non-oracle demand policy; prefetch timing is not modelled")
         verdict["ok"] = verdict["use_for_decisions"] = False
-    if a.engine_policy == "static+lru" and (
+    if engine_policy == "static+lru" and (
         not _measured_strata_trace(profile_trace) or profile_trace.rows == trace.rows
         or not _same_geometry(trace, profile_trace) or profile_trace.header.get("model") != trace.header.get("model")
         or not _complete_decode(profile_trace)
@@ -887,7 +928,7 @@ def _portable_args(a):
             continue
         if isinstance(v, float) and not math.isfinite(v):
             v = str(v)
-        out[k] = Path(v).name if k in ("trace", "profile_trace", "out") and v else v
+        out[k] = Path(v).name if k in ("trace", "profile_trace", "out", "live_receipt") and v else v
     return out
 
 
@@ -948,10 +989,8 @@ def main(argv=None):
     r.add_argument("--half-life", type=float, default=64)
     r.add_argument("--bootstrap", type=int, default=200)
     r.add_argument("--seed", type=int, default=0)
-    r.add_argument("--live-hit-rate", type=float, help="engine-reported decode hit rate (0..1) for calibration")
-    r.add_argument("--live-ms-per-token", type=float, help="engine-reported decode ms/token for calibration")
-    r.add_argument("--live-budget-gib", type=float)
-    r.add_argument("--engine-policy", default="static+lru")
+    r.add_argument("--live-receipt", help="EXP-04 live decode measurement JSON naming this trace's SHA-256; "
+                   "supplies the engine policy, budget and live metrics for the calibration gate")
     r.set_defaults(func=_cmd_run)
     a = ap.parse_args(argv)
     try:

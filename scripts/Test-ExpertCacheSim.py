@@ -10,7 +10,7 @@ Portable: standard library only, no engine, no model, no lease, temporary files.
   T7 byte accounting: misses x size = demand bytes; bypass when an expert exceeds the budget; per-layer quota
   T8 static pinning: preloaded keys never evicted, warm start flagged as not comparable to Belady
   T9 MoE-Infinity [layers][seq][topk] import
-  T10 calibration gate (+-5 pp hit rate, +-20 % ms/token; missing evidence fails) and analysis helpers
+  T10 calibration gate (+-5 pp hit rate, +-20 % ms/token; missing evidence or an unbound live receipt fails) and analysis helpers
   T11 CLI: synth -> run writes a receipt labelled synthetic; a malformed trace exits 2
 """
 import json
@@ -212,26 +212,30 @@ check("T9 out-of-range expert refused", raises(lambda: ecs.from_moe_infinity([[[
 
 measured_header = ecs.make_header(1, 4, 1, 1024, False, "m", "strata-route-dump")
 measured_trace = ecs.Trace(measured_header, [(0, 0, (0, 1, 2), "prefill"), (1, 0, (0,), "decode")])
-ok = ecs.calibrate(0.65, 0.60, 120.0, 100.0, trace=measured_trace)
+BOUND = {"receipt_sha256": "a" * 64, "trace_sha256": "b" * 64}  # what load_live_receipt returns once verified
+ok = ecs.calibrate(0.65, 0.60, 120.0, 100.0, trace=measured_trace, binding=BOUND)
 check("T10 exactly 5 pp and 20 % off is usable", ok["ok"] and ok["use_for_decisions"], ok)
 check("T10 hit rate 6 pp off -> not usable",
-      not ecs.calibrate(0.66, 0.60, 100.0, 100.0, trace=measured_trace)["ok"])
+      not ecs.calibrate(0.66, 0.60, 100.0, 100.0, trace=measured_trace, binding=BOUND)["ok"])
 check("T10 ms/token 25 % off -> not usable",
-      not ecs.calibrate(0.60, 0.60, 125.0, 100.0, trace=measured_trace)["ok"])
+      not ecs.calibrate(0.60, 0.60, 125.0, 100.0, trace=measured_trace, binding=BOUND)["ok"])
 check("T10 missing live ms/token -> not usable",
-      not ecs.calibrate(0.60, 0.60, 100.0, None, trace=measured_trace)["ok"])
+      not ecs.calibrate(0.60, 0.60, 100.0, None, trace=measured_trace, binding=BOUND)["ok"])
 for label, metrics in (
     ("non-finite", (0.60, math.nan, 100.0, math.inf)),
     ("out of range", (1.01, 1.01, -1.0, -1.0)),
     ("missing simulated hit rate", (None, 0.60, 100.0, 100.0)),
 ):
-    rejected = ecs.calibrate(*metrics, trace=measured_trace)
+    rejected = ecs.calibrate(*metrics, trace=measured_trace, binding=BOUND)
     check(f"T10 {label} metrics fail closed", not rejected["use_for_decisions"], rejected)
+check("T10 a numeric match on a measured trace without a bound live receipt is not usable",
+      not ecs.calibrate(0.60, 0.60, 100.0, 100.0, trace=measured_trace)["ok"]
+      and not ecs.calibrate(0.60, 0.60, 100.0, 100.0, trace=measured_trace, binding={"receipt_sha256": "x"})["ok"])
 check("T10 synthetic or imported trace cannot calibrate even with a numeric match",
-      all(not ecs.calibrate(0.60, 0.60, 100.0, 100.0, trace=trace)["ok"] for trace in (small, mi)))
+      all(not ecs.calibrate(0.60, 0.60, 100.0, 100.0, trace=trace, binding=BOUND)["ok"] for trace in (small, mi)))
 drafted = ecs.Trace(measured_header, measured_trace.rows + [(2, 0, (1,), "verify")])
 check("T10 verify rows cannot qualify an undrafted decode comparison",
-      not ecs.calibrate(0.60, 0.60, 100.0, 100.0, trace=drafted)["ok"])
+      not ecs.calibrate(0.60, 0.60, 100.0, 100.0, trace=drafted, binding=BOUND)["ok"])
 g = ecs.gap_to_belady(0.72, 0.80)
 check("T10 gap 10 % is not a lever; above is", not g["policy_is_lever"] and ecs.gap_to_belady(0.70, 0.80)[
     "policy_is_lever"], g)
@@ -251,13 +255,22 @@ check("T10 unknown policy name refused", raises(lambda: ecs.build("fifo", tr), V
 # --------------------------------------------------------------------------- T11 CLI
 
 exe = [sys.executable, "-B", str(HERE / "expert_cache_sim.py")]
+lr = TMP / "live-receipt.json"
+
+
+def live_receipt(trace_path, policy="lru", budget=1, hit=1, ms=10, **override):
+    """Write an EXP-04 live decode measurement naming trace_path's SHA-256; returns the CLI flag pair."""
+    body = {"kind": ecs.LIVE_RECEIPT_KIND, "trace_sha256": ecs.sha256_file(trace_path), "engine_policy": policy,
+            "budget_gib": budget, "decode_hit_rate": hit, "decode_ms_per_token": ms, **override}
+    lr.write_text(json.dumps(body), encoding="utf-8")
+    return ["--live-receipt", str(lr)]
+
 tp, rp = TMP / "cli.jsonl", TMP / "cli-receipt.json"
 r = subprocess.run(exe + ["synth", "--out", str(tp), "--layers", "4", "--experts", "32", "--topk", "3",
                           "--tokens", "30"], capture_output=True, text=True)
 check("T11 synth exits 0", r.returncode == 0, r.stderr[-300:])
 r = subprocess.run(exe + ["run", "--trace", str(tp), "--out", str(rp), "--budgets-gib", "0.00001,0.00002",
-                          "--bootstrap", "20", "--live-hit-rate", "0.5", "--live-ms-per-token", "1",
-                          "--live-budget-gib", "0.00001", "--engine-policy", "lru"],
+                          "--bootstrap", "20"] + live_receipt(tp, budget=0.00001, hit=0.5, ms=1),
                    capture_output=True, text=True)
 rec = json.loads(rp.read_text(encoding="utf-8")) if rp.exists() else {}
 check("T11 run exits 0 and writes a receipt", r.returncode == 0 and rec.get("tool_version") == ecs.TOOL_VERSION,
@@ -270,8 +283,8 @@ check("T11 receipt carries a negative calibration verdict for a synthetic trace"
 measured_path = TMP / "measured-shape.jsonl"
 ecs.write_trace(measured_path, measured_trace)
 calibration_args = ["run", "--trace", str(measured_path), "--out", str(rp), "--budgets-gib", "1", "--bootstrap", "0",
-                    "--compute-ms-per-token", "10", "--live-budget-gib", "1", "--engine-policy", "lru"]
-r = subprocess.run(exe + calibration_args + ["--live-hit-rate", "1", "--live-ms-per-token", "10"],
+                    "--compute-ms-per-token", "10"]
+r = subprocess.run(exe + calibration_args + live_receipt(measured_path),
                    capture_output=True, text=True)
 receipt = json.loads(rp.read_text(encoding="utf-8"))
 decode_gate = receipt["calibration"]
@@ -280,15 +293,41 @@ check("T11 calibration measures decode only and lets prefill warm the cache",
       r.returncode == 0 and decode_gate["use_for_decisions"] and decode_gate["scope"] == "decode"
       and decode_gate["sim_decode_tokens"] == 1 and decode_gate["sim_decode_hit_rate"] == 1.0
       and decode_gate["sim_decode_ms_per_token"] == 10.0
-      and overall["hit_rate"] == 0.25 and overall["predicted_io_ms_per_token"] > 10.0, decode_gate)
-r = subprocess.run(exe + calibration_args + ["--live-hit-rate", "nan", "--live-ms-per-token", "10"],
+      and overall["hit_rate"] == 0.25 and overall["predicted_io_ms_per_token"] > 10.0
+      and decode_gate["live_receipt"]["trace_sha256"] == ecs.sha256_file(measured_path)
+      and decode_gate["live_receipt"]["receipt_sha256"] == ecs.sha256_file(lr), decode_gate)
+# QA M2: live metrics must be bound to this exact trace file, not to header labels or free-floating numbers.
+relabelled = TMP / "relabelled.jsonl"
+ecs.write_trace(relabelled, ecs.Trace({**measured_header, "note": "relabelled"}, measured_trace.rows))
+for label, flags in (
+    ("a receipt for a different trace file", live_receipt(relabelled)),
+    ("a receipt with the wrong kind", live_receipt(measured_path, kind="hand-typed")),
+    ("a receipt with an upper-case foreign hash", live_receipt(measured_path, trace_sha256="F" * 64)),
+):
+    r = subprocess.run(exe + calibration_args + flags, capture_output=True, text=True)
+    gate = json.loads(rp.read_text(encoding="utf-8"))["calibration"]
+    check(f"T11 {label} cannot calibrate", r.returncode == 0 and not gate["use_for_decisions"]
+          and gate["live_receipt"] is None, gate)
+r = subprocess.run(exe + calibration_args + ["--live-hit-rate", "1", "--live-ms-per-token", "10"],
                    capture_output=True, text=True)
+check("T11 bare live-metric flags are no longer accepted", r.returncode == 2, r.stderr[-300:])
+for label, text in (("not JSON", "{"), ("missing keys", json.dumps({"kind": ecs.LIVE_RECEIPT_KIND}))):
+    lr.write_text(text, encoding="utf-8")
+    r = subprocess.run(exe + calibration_args + ["--live-receipt", str(lr)], capture_output=True, text=True)
+    check(f"T11 malformed live receipt ({label}) exits 2", r.returncode == 2 and "live receipt" in r.stderr, r.stderr)
+r = subprocess.run(exe + calibration_args + live_receipt(measured_path, budget=2), capture_output=True, text=True)
+check("T11 live receipt budget outside the sweep is refused", r.returncode == 2 and "budget_gib" in r.stderr, r.stderr)
+lr.write_text(json.dumps({"kind": ecs.LIVE_RECEIPT_KIND, "trace_sha256": ecs.sha256_file(measured_path),
+                          "engine_policy": "lru", "budget_gib": 1, "decode_hit_rate": math.nan,
+                          "decode_ms_per_token": 10}), encoding="utf-8")
+r = subprocess.run(exe + calibration_args + ["--live-receipt", str(lr)], capture_output=True, text=True)
 receipt = json.loads(rp.read_text(encoding="utf-8"))
-check("T11 CLI non-finite values fail closed and leave a portable receipt",
+check("T11 non-finite live values fail closed and leave a portable receipt",
       r.returncode == 0 and not receipt["calibration"]["use_for_decisions"]
-      and isinstance(receipt["args"]["live_hit_rate"], str), receipt.get("calibration"))
-r = subprocess.run(exe + calibration_args + ["--engine-policy", "static+lru", "--live-hit-rate", "1",
-                                            "--live-ms-per-token", "10"], capture_output=True, text=True)
+      and receipt["calibration"]["live_metrics"]["decode_hit_rate"] == "nan"
+      and receipt["args"]["live_receipt"] == lr.name, receipt.get("calibration"))
+r = subprocess.run(exe + calibration_args + live_receipt(measured_path, policy="static+lru"),
+                   capture_output=True, text=True)
 receipt = json.loads(rp.read_text(encoding="utf-8"))
 check("T11 a static self-profile cannot qualify for calibration",
       r.returncode == 0 and any("separate measured" in problem for problem in receipt["calibration"]["problems"]),
@@ -316,7 +355,7 @@ for kwargs in ({"tokens": 0}, {"prefill_tokens": 300}, {"zipf_s": math.nan},
                {"shared_fraction": 2}, {"repeat_p": -1}):
     check(f"T12 rejects invalid synthetic parameters {kwargs}", raises(lambda: ecs.synth_trace(**kwargs)))
 check("T12 boolean metric cannot qualify as live evidence",
-      not ecs.calibrate(1, True, 10, 10, trace=measured_trace)["ok"])
+      not ecs.calibrate(1, True, 10, 10, trace=measured_trace, binding=BOUND)["ok"])
 header2 = ecs.make_header(2, 4, 2, 1024, False, "m", "strata-route-dump")
 valid_rows = [(t, l, (0, 1), "decode") for t in (1, 2) for l in (0, 1)]
 for label, rows in (
@@ -327,14 +366,14 @@ for label, rows in (
     ("mixed phase", [(1, 0, (0,), "prefill"), *valid_rows]),
     ("prefill after decode", valid_rows + [(3, 0, (0,), "prefill")]),
 ):
-    verdict = ecs.calibrate(1, 1, 10, 10, trace=ecs.Trace(header2, rows))
+    verdict = ecs.calibrate(1, 1, 10, 10, trace=ecs.Trace(header2, rows), binding=BOUND)
     check(f"T12 incomplete decode evidence fails: {label}", not verdict["ok"], verdict)
 check("T12 full contiguous decode trace can pass numerical gate",
-      ecs.calibrate(1, 1, 10, 10, trace=ecs.Trace(header2, valid_rows))["ok"])
+      ecs.calibrate(1, 1, 10, 10, trace=ecs.Trace(header2, valid_rows), binding=BOUND)["ok"])
 
 for policy in ("belady", "lru+prefetch-oracle", "lru+prefetch-prev"):
-    r = subprocess.run(exe + calibration_args + ["--engine-policy", policy, "--live-hit-rate", "1",
-                                                "--live-ms-per-token", "10"], capture_output=True, text=True)
+    r = subprocess.run(exe + calibration_args + live_receipt(measured_path, policy=policy),
+                       capture_output=True, text=True)
     gate = json.loads(rp.read_text(encoding="utf-8"))["calibration"]
     check(f"T12 {policy} cannot calibrate a demand-only engine", r.returncode == 0 and not gate["ok"], gate)
 for name, value in (("--budgets-gib", "1,1"), ("--budgets-gib", "2,1"), ("--budgets-gib", "nan"),
@@ -344,14 +383,13 @@ for name, value in (("--budgets-gib", "1,1"), ("--budgets-gib", "2,1"), ("--budg
     check(f"T12 invalid CLI option {name} {value} refused", r.returncode == 2 and "trace error" in r.stderr, r.stderr)
 profile_path = TMP / "profile-shape.jsonl"
 ecs.write_trace(profile_path, ecs.Trace(header2, valid_rows))
-r = subprocess.run(exe + calibration_args + ["--profile-trace", str(profile_path), "--live-hit-rate", "1",
-                                            "--live-ms-per-token", "10"], capture_output=True, text=True)
+r = subprocess.run(exe + calibration_args + ["--profile-trace", str(profile_path)] + live_receipt(measured_path),
+                   capture_output=True, text=True)
 check("T12 incompatible profile geometry refused before simulation", r.returncode == 2 and "geometry" in r.stderr, r.stderr)
 profile_rows = [(0, 0, (1,), "decode")]
 ecs.write_trace(profile_path, ecs.Trace({**measured_header, "model": "different-model"}, profile_rows))
-r = subprocess.run(exe + calibration_args + ["--profile-trace", str(profile_path), "--engine-policy", "static+lru",
-                                            "--live-hit-rate", "1", "--live-ms-per-token", "10"],
-                   capture_output=True, text=True)
+r = subprocess.run(exe + calibration_args + ["--profile-trace", str(profile_path)]
+                   + live_receipt(measured_path, policy="static+lru"), capture_output=True, text=True)
 gate = json.loads(rp.read_text(encoding="utf-8"))["calibration"]
 check("T12 different model profile cannot calibrate", r.returncode == 0 and not gate["ok"], gate)
 

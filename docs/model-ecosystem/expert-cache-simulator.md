@@ -100,8 +100,18 @@ and layer indices, duplicate experts, the decode row limit and JSON syntax. The 
 
 ## Calibration gate (EXP-04 acceptance)
 
-`run --live-hit-rate H --live-ms-per-token M --live-budget-gib B --engine-policy P` compares the simulated policy
-`P` at budget `B` with an undrafted decode run. The evaluation trace must come from that run's measured
+`run --live-receipt R` compares the simulated policy with an undrafted decode run. `R` is a JSON live decode
+measurement:
+
+```json
+{"kind": "strata-decode-measurement", "trace_sha256": "<SHA-256 of the --trace file>",
+ "engine_policy": "static+lru", "budget_gib": 8, "decode_hit_rate": 0.61, "decode_ms_per_token": 412.0}
+```
+
+The live metrics, engine policy and budget come only from this receipt; there are no bare command-line metric
+flags. The receipt must name the exact SHA-256 of the evaluated trace file, so a measurement cannot be paired
+with a different or relabelled trace. The calibration verdict records the receipt's own SHA-256 next to the
+trace hash. The evaluation trace must come from that run's measured
 Strata routing dump and declare `source: "strata-route-dump"` and `synthetic: false`. With `static+lru`, use
 `--profile-trace` with a separate measured profile matching the engine's model and pinning configuration.
 Record live hit rate and wall-clock ms/token for the same decode interval and apply the same
