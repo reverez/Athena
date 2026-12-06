@@ -1,0 +1,42 @@
+name: Research cross-PR contract
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/research_contract_integration/**'
+      - '.github/workflows/research-contract-integration.yml'
+permissions:
+  contents: read
+jobs:
+  pinned-contract:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c32312a3bcd6bcab57d46ae22242c6824d3872fb
+          path: .research-contract-inputs/evidence
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b8bdc6632259929d95588b4cfb6adbe83edf3693
+          path: .research-contract-inputs/store
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check exact input heads and execute trusted fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C .research-contract-inputs/evidence rev-parse HEAD) -ne 'c32312a3bcd6bcab57d46ae22242c6824d3872fb') { throw 'Evidence SHA mismatch' }
+          if ((git -C .research-contract-inputs/store rev-parse HEAD) -ne 'b8bdc6632259929d95588b4cfb6adbe83edf3693') { throw 'Store SHA mismatch' }
+          $env:ATHENA_EVIDENCE_ROOT = (Resolve-Path .research-contract-inputs/evidence).Path
+          $env:ATHENA_STORE_ROOT = (Resolve-Path .research-contract-inputs/store).Path
+          python -B -m unittest discover -s benchmarks/research_contract_integration -p "test_*.py" -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
