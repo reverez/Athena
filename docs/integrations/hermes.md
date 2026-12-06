@@ -52,9 +52,17 @@ launch, so without this the first-run offer appeared on every `agent` launch (P0
 
 ### Interactive agent lifecycle
 
-- For a registered interactive client, sampled session-store writes and active tool descendants
-  can reset the idle timer. An idle interactive client can still time out. Explicit stop, supervisor
-  abort and maximum lifetime take precedence over client activity.
+- For a registered interactive client, the wrapper resolves the managed Hermes process to its active
+  conversation. It reads a bounded message tail and the current turn lease from SQLite in read-only
+  mode. New active user, assistant and tool rows count as progress. Background database writes and
+  idle heartbeats leave the timer alone. A recent, unexpired turn lease owned by Hermes can protect
+  prefill or other periods with little engine I/O for up to 15 minutes from turn start. Visible tool
+  descendants and engine activity also feed the idle timer. Explicit stop, supervisor abort and
+  maximum lifetime take precedence over activity.
+- The 30-second probe samples the latest 32 message rows and baselines existing history on
+  registration, reattachment and conversation change. Short events can fall between samples.
+  Persistent read or schema failures produce an advisory warning with managed relaunch instructions.
+  Unavailable metadata contributes no conversation activity.
 - After session loss, the wrapper can register with a ready replacement that matches the original
   endpoint, model and context. It checks the daemon, machine lease, Hermes child, stop marker and
   recovery barrier, then starts fresh activity accounting. The registration message reports the
