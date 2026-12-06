@@ -1,4 +1,5 @@
 """Offline tests against actual temporary SQLite databases."""
+from contextlib import closing
 import hashlib
 import sqlite3
 import sys
@@ -113,7 +114,7 @@ class StoreTests(unittest.TestCase):
         with SourceStore(self.path) as db:
             rev = self.put(db)
             self.excerpt_row(db, rev)
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("UPDATE revisions SET content=? WHERE source_id=?", (b"tampered", "s1"))
         with SourceStore(self.path) as db:
             with self.assertRaisesRegex(StoreError, "source byte digest mismatch"):
@@ -125,21 +126,21 @@ class StoreTests(unittest.TestCase):
         with SourceStore(self.path) as db:
             rev = self.put(db)
             self.excerpt_row(db, rev)
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("UPDATE excerpts SET excerpt_sha256=? WHERE id=?", ("0"*64, "e1"))
         with SourceStore(self.path) as db:
             with self.assertRaisesRegex(StoreError, "excerpt byte digest mismatch"):
                 db.verify_excerpt("e1")
 
     def test_unknown_database_and_version_refused(self):
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("CREATE TABLE unrelated (x TEXT)")
         with self.assertRaisesRegex(StoreError, "unrecognized database"):
             SourceStore(self.path)
         other = Path(self.tmp.name) / "other.sqlite3"
         with SourceStore(other):
             pass
-        with sqlite3.connect(other) as conn:
+        with closing(sqlite3.connect(other)) as conn, conn:
             conn.execute("PRAGMA user_version=99")
         with self.assertRaisesRegex(StoreError, "unsupported schema"):
             SourceStore(other)
