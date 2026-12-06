@@ -1,0 +1,27 @@
+name: Spec review controls
+on:
+  pull_request:
+    paths:
+      - 'factory/spec_review.py'
+      - 'benchmarks/spec_review/**'
+      - '.github/workflows/spec-review.yml'
+      - 'factory/speckit.py'
+      - 'factory/mapping.py'
+      - 'factory/contract.py'
+  push:
+    paths:
+      - 'factory/spec_review.py'
+      - 'benchmarks/spec_review/**'
+      - '.github/workflows/spec-review.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/spec_review -p "test_*.py" -v
