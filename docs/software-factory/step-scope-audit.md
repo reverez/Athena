@@ -52,3 +52,30 @@ report = audit(scope, before["inventory"], after["inventory"])
 The caller must ensure quiescence and protect the root, policy and receipt custody. Double capture is not atomic or safe against a hostile concurrent writer; there are still path race windows. Empty directories are checked for stability within capture but are not included in the file-content manifest. ACLs, alternate data streams, directory-only changes, restored transient edits and outside-tree writes are not detected. The helper does not enforce isolation or execute, repair, delete, or promote anything. Existing task/approval and independent verifier authority remains unchanged.
 
 Ten additional portable tests use temporary directories to check real file hashing, protected metadata, limits, hard links, symlink/reparse rejection, drift and incomplete reads. Symlink/hard-link creation controls may skip if the host disallows creation; the reparse-attribute control is mandatory. The existing Factory CI discovers them.
+
+## Attempt receipt persistence
+
+`factory.scope_receipts` now provides an offline, write-once receipt API for the trusted task coordinator. Use a separately approved, existing receipt directory outside the writable workspace. Retain the returned digests in trusted coordinator state; do not reconstruct expected pins from potentially modified files.
+
+```python
+from factory.inventory import capture
+from factory.scope_receipts import begin, finish, review
+
+key = {"task_id": task["id"], "step_id": step["id"], "attempt": attempt}
+before = capture(approved_workspace)["inventory"]
+start_pin = begin(receipt_directory, **key, allowed_files=reviewed_files, before=before)
+# Persist start_pin in coordinator state BEFORE starting the agent.
+# Existing coordinator executes and confirms process settlement.
+after = capture(approved_workspace)["inventory"]
+end_pin = finish(receipt_directory, **key, start_sha256=start_pin,
+                 after=after, outcome=settled_outcome)
+# Persist end_pin in coordinator state; independently recapture before review.
+result = review(receipt_directory, **key, start_sha256=start_pin,
+                finish_sha256=end_pin, current=capture(approved_workspace)["inventory"])
+```
+
+Start records bind exact task, step and attempt identity, the reviewed scope, and the full before inventory. Finish records bind the start receipt digest, full after inventory, settled outcome and recomputable audit. Each file is exclusively created, flushed and fsynced, never overwritten. If writing fails, a partial file may remain: preserve it and block retry. On resume, require externally retained start and finish pins, verify both receipt bytes and recompute the audit. Missing, partial, stale or tampered receipts require operator review; a fresh baseline must not legitimize an unfinished attempt. Successful completion within scope is only eligible for existing independent verification, not retry or delivery authorization. Failed/cancelled/interrupted outcomes or violations require review.
+
+This helper does not implement the runner state transaction, exclusive writer ownership, durable external pin persistence, discovery of historical attempts, or process-settlement verification. The coordinator must serialize attempts and reject any unfinished prior attempt before opening a new one. File fsync is not a Windows power-loss durability qualification; same-user modification of receipts and external pins remains outside this trust boundary. No runtime launch, task submission, cleanup, rollback or source apply is performed. The receipt directory, receipt files and inventories may disclose source paths and must remain local under approved retention/permissions.
+
+Ten additional tests use temporary actual receipt files for exclusive creation, round trip, incomplete attempts, cancellation, stale state, corruption and scope violations. Existing Factory CI discovers them.
