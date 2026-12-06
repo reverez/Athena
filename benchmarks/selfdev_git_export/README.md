@@ -1,0 +1,13 @@
+# Pinned Git source capture for supervised self-development
+
+Refs #29, #102, #104. An isolated read-only prototype for trusted operators: retrieve an exact approved subset of regular UTF-8 files directly from a pinned full SHA-1 commit in a complete trusted local Git object database. Does not copy the worktree, use Git archive filters, follow checkout links, resolve relative revisions, change the index, materialize files, or submit a task. The caller supplies the trusted absolute Git executable and repository path, exact commit SHA and explicit source path allowlist. No runtime or validator changes.
+
+The adapter checks regular blob mode, exact path, bounded blob length and total export size, Git blob object digest, and text decoding. It returns the in-memory byte map, per-file SHA-256 map, and a deterministic receipt including Git object IDs, mode, lengths and source revision. The receipt must be retained by the trusted reviewer, not the candidate. Git replacement objects and inherited Git overrides are disabled; lazy fetch is discouraged and protocols forbidden in the invoked command. Use only a complete local trusted repository, not a partial clone or untrusted repository/configuration. These flags do not constitute an enforced network/security boundary. Per-call timeout is ten seconds; subprocess output bounds rely on the trusted object database (blob size is checked before reading).
+
+Path and filename restrictions are conservative preliminaries; they do not replace the consolidated task-pack policy, manual source rights/secret review or independent source custody. No source content scan can be inferred. The reviewer must approve each path and supply the exact manifest to the consolidated #104/#102 validator; keep evaluator metadata and checks outside candidate custody. Do not call against the canonical live installation during a task. The operator must independently approve the stable/candidate separation, actual export contents and materialization into a disposable workspace. No activation before accepted Release A/T0.
+
+Run tests from the repository root:
+
+    python -B -m unittest discover -s benchmarks/selfdev_git_export -p "test_*.py" -v
+
+Eight tests create synthetic temporary Git repositories in hosted Windows CI, checking pinned old bytes despite dirty/staged/untracked files and newer HEAD, exact path/digest and refusal of symlink/gitlink modes, oversized/binary blobs, non-commit references and inherited overrides. No actual Athena source capture, laptop work, inference or promotion. The module deliberately does not include a materializer, credential handling, Git writes or command execution beyond the trusted read-only Git queries.
