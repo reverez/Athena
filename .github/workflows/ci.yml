@@ -90,6 +90,9 @@ jobs:
       - name: Supervised experiment safety (abort, cancellation, admission, identity)
         run: python -B scripts/Test-SupervisedRun.py
 
+      - name: Session lifecycle analysis (synthetic receipts)
+        run: python -B scripts/Test-SessionLifecycle.py
+
       - name: Benchmark fixture validity
         run: python -B scripts/Test-MultiFileTask.py --task all
 
