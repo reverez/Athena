@@ -63,5 +63,8 @@ jobs:
       - name: Benchmark fixture validity
         run: python -B scripts/Test-MultiFileTask.py --task all
 
+      - name: Offline experiment integrity and recovery
+        run: python -B scripts/Test-ExperimentEngine.py
+
       - name: Documentation links (advisory)
         run: python -B scripts/Check-DocLinks.py --warn-only

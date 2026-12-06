@@ -13,6 +13,7 @@ Baseline: 3 December 2026. Architecture is an evolving prototype, not a frozen m
 | [Runtime interfaces](runtime-interfaces.md) | State files, lease, session and task schemas, file ownership between agents |
 | [Release readiness](release-readiness.md) | v0.1 acceptance gates, tests, honest limits and next steps |
 | [Evaluation](evaluation.md) | RIEF, quality gates and controlled experiments |
+| [Offline experiment engine](experiment-engine.md) | Pinned evaluator, candidate ledger and deterministic replay |
 | [Evidence](evidence.md) | Raw run references and measured results |
 | [Research](research.md) | Prior findings, external references and candidates |
 | [Roadmap](roadmap.md) | Ranked workstreams and milestone gates |
