@@ -7,7 +7,8 @@ import urllib.error
 import urllib.request
 
 from . import activity, lease, ownership, recovery, registry
-from .engine import engines_running, port_free
+from .broker import client_base_url
+from .engine import engines_running, loopback_opener, port_free
 from .paths import (DEFAULT_PORT, ROOT, SESSION, SESSION_ACTIVITY, STATE, ensure_state, read_json,
                     write_json, utc)
 
@@ -257,12 +258,13 @@ def chat(messages, max_tokens=1024, temperature=0.2, timeout=900, session=None):
     s = session or ready()
     if not s:
         raise RuntimeError("no ready session\n" + recovery_text())
+    endpoint = client_base_url(s)
     touch()
     body = json.dumps({"model": s["model_id"], "messages": messages, "max_tokens": max_tokens,
                        "temperature": temperature, "stream": False}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{s['port']}/v1/chat/completions", data=body,
+    req = urllib.request.Request(f"{endpoint}/chat/completions", data=body,
                                  headers={"Content-Type": "application/json"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = loopback_opener()
     t = time.monotonic()
     try:
         with activity.Client(s, "request", in_request=True, deadline_s=timeout + 60):

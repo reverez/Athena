@@ -63,6 +63,27 @@ attempting release. Read the per-session receipt for the settlement result and t
 current ownership and recovery status. A failed cleanup or settlement exits with code 3. Clients talk to `http://127.0.0.1:<port>/v1`
 (OpenAI-compatible) only when `status == ready`, and touch `session.activity` on use.
 
+## Inference broker preview
+
+`hermeslab.broker.Broker` forwards to one fixed IPv4 loopback upstream. Its loopback listener
+exposes `GET /v1/models`, `POST /v1/chat/completions`, and `GET /health` or `GET /running`.
+Health reports admission readiness, queued requests, in-flight activity and monotonic
+heartbeat timestamps. Requests receive a broker-generated `X-Request-Id`. Payloads pass
+through as request bodies or streaming events, with no payload logging.
+
+One slot serves the upstream. A bounded FIFO queue rejects overflow and expiration with HTTP
+503. A queued client disconnect removes its request. During a forwarded request, the broker
+holds the slot while it consumes the upstream response, including after a downstream disconnect.
+An upstream transport failure blocks further admission in that broker instance. The engine
+owner verifies cleanup before replacement. Redirects and proxy discovery are disabled for
+Athena's fixed loopback requests.
+
+Session clients accept an optional `broker_port` from the owning session. Sessions without this
+field use the engine `port`. The current daemon publishes the engine port. Portable coverage
+uses a loopback stub, including streaming tools, bounded admission, disconnects, and generated
+Hermes routing. Daemon activation, experimental launcher migration and real-model overhead
+remain on [issue #17](https://github.com/reverez/Athena/issues/17).
+
 ## Task (`state/tasks/<id>/task.json`)
 `{schema, id, created, updated, objective, workflow, mode: plan|supervised|autonomous, source,
 workspace, acceptance: [{kind: command, command: [...], description}], criteria: [text],
