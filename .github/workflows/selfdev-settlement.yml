@@ -1,0 +1,22 @@
+name: Self-development settlement review
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/selfdev_settlement/**'
+      - '.github/workflows/selfdev-settlement.yml'
+      - 'hermeslab/daemon.py'
+      - 'hermeslab/runner.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/selfdev_settlement -p "test_*.py" -v
