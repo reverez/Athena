@@ -1,0 +1,18 @@
+{
+  "id": "stock-reorder",
+  "version": 1,
+  "created": "2026-12-06",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark",
+  "split": "held-out",
+  "kind": "new module",
+  "summary": "Add stock/reorder.py (exact ceiling target over lead plus safety days, back-orders, pack rounding up, discontinued items, cover ordering with infinite cover for zero demand) and export it; existing modules are correct",
+  "package": "stock",
+  "public_test_file": "test_stock.py",
+  "editable": ["stock/reorder.py", "stock/__init__.py", "stock/catalog.py", "stock/demand.py"],
+  "protected": ["test_stock.py", "TASK.md"],
+  "public_tests": "python -B -m unittest -v",
+  "hidden_checks": 15,
+  "files_needing_change": 2,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}
