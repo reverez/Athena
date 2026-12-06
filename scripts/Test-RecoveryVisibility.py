@@ -49,9 +49,14 @@ BARRIER = lease.recovery_path()
 def exited_record(name):
     """An ownership record for a throwaway child that has already exited: a real pid and create time that can never
     match a live process again (Windows may reuse the pid, never with the same create time). Never a system pid."""
-    child = subprocess.Popen([sys.executable, "-c", "pass"], creationflags=subprocess.CREATE_NO_WINDOW)
-    rec = {"pid": child.pid, "create_time": psutil.Process(child.pid).create_time(), "name": name}
-    child.wait(30)
+    # The child blocks on stdin until its create time has been read, so it cannot exit first (that raced).
+    child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        rec = {"pid": child.pid, "create_time": psutil.Process(child.pid).create_time(), "name": name}
+    finally:
+        child.stdin.close()
+        child.wait(30)
     return rec
 
 

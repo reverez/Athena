@@ -20,7 +20,7 @@ os.environ["HERMESLAB_STATE"] = str(Path(TMP) / "state")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from hermeslab import activity, daemon, hermes, ownership, paths, session  # noqa: E402
+from hermeslab import activity, daemon, hermes, lease, ownership, paths, session  # noqa: E402
 
 assert str(paths.STATE).startswith(TMP), "tests must use temporary state"
 paths.ensure_state()
@@ -409,7 +409,8 @@ FAKE_HERMES = ("import sqlite3, sys, time; p = sys.argv[1]; con = sqlite3.connec
 
 
 def fake_env(profile, sess, workspace, max_turns, toolsets=("terminal",), interactive=False):
-    profile.mkdir(parents=True, exist_ok=True)
+    with patch.object(hermes, "hermes_python", return_value=Path(TMP) / "venv" / "Scripts" / "python.exe"):
+        real_env(profile, sess, workspace, max_turns, toolsets, interactive)
     fake_env.interactive = interactive
     return [sys.executable, "-c", FAKE_HERMES, str(profile), fake_env.n], dict(os.environ)
 
@@ -448,6 +449,191 @@ try:
     check("task-step profiles keep Hermes's default retries", "api_max_retries" not in cfg["agent"], cfg["agent"])
 except RuntimeError as e:  # managed Hermes Python missing on this machine
     print("SKIP profile config checks:", e)
+
+# ------------------------------------------------------------------ P0-1 follow-ups (2026-12-06)
+# Re-attach: a Hermes left open across a session restart registers with the new session, so its long tool runs
+# keep that session alive (P0-1: clients 0 after a restart; a 180.6 s tool run left the session idle ~182 s).
+clear_clients()
+publish_ready()
+events = []
+lease.acquire("session:qwen-flash-next", port=SESSION_STATE["port"])
+c = activity.Client(SESSION_STATE, "interactive", child=ME, probe=lambda: True,
+                    reattach=lambda s: s.get("model_id") == "stub-model",
+                    on_lost=lambda s: events.append(("lost", s.get("reason"))),
+                    on_attach=lambda s: events.append(("attach", s.get("receipt_dir")))).start()
+paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped", "reason": "idle for 3.0 min"})
+time.sleep(0.4)
+check("a re-attaching client is removed from the stopped session",
+      not c.path.exists() and events == [("lost", "idle for 3.0 min")], events)
+S2 = {**SESSION_STATE, "receipt_dir": str(Path(TMP) / "sessions" / "s2")}
+paths.write_json(paths.SESSION, {**S2, "status": "starting"})
+time.sleep(0.4)
+check("a client does not attach to a session that is not ready", not c.path.exists() and len(events) == 1, events)
+paths.write_json(paths.SESSION, S2)
+time.sleep(0.6)
+check("a client re-attaches to a compatible new ready session and reports it",
+      events[-1:] == [("attach", S2["receipt_dir"])] and c.lost is None
+      and [r["id"] for r in activity.live_clients(S2)] == [c.id], events)
+before = c.rec["last_activity"]
+time.sleep(0.5)
+check("a re-attached client's progress feeds the new session's idle timer",
+      c.rec["last_activity"] > before and json.loads(c.path.read_text())["session"] == activity.session_key(S2))
+paths.write_json(paths.SESSION, {**S2, "status": "stopped", "reason": "stop requested"})
+time.sleep(0.4)
+check("a second loss after re-attaching is reported with its own reason",
+      events[-1] == ("lost", "stop requested") and not c.path.exists(), events)
+c.stop()
+check("a stopped client no longer watches for sessions", not c._thread.is_alive())
+
+events = []
+publish_ready()
+c = activity.Client(SESSION_STATE, "interactive", child=ME, reattach=lambda s: False,
+                    on_attach=lambda s: events.append("attach")).start()
+paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped", "reason": "idle"})
+time.sleep(0.3)
+paths.write_json(paths.SESSION, {**S2, "model_id": "another-model"})
+time.sleep(0.4)
+check("a client does not attach to an incompatible session", not events and not activity.live_clients(S2), events)
+c.stop()
+
+
+def failing_check(s):
+    raise RuntimeError("invalid port")
+
+
+publish_ready()
+c = activity.Client(SESSION_STATE, "interactive", child=ME, reattach=failing_check).start()
+paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped", "reason": "idle"})
+time.sleep(0.3)
+paths.write_json(paths.SESSION, S2)
+time.sleep(0.4)
+check("a failing compatibility check means: do not attach", not activity.live_clients(S2) and c._thread.is_alive())
+c.stop()
+clear_clients()
+
+# Interactive wrapper: lost, then ready again on the same endpoint/model/context -> attached; nothing after exit.
+hermes.profile_env = fake_env
+fake_env.n = "10"
+out = []
+publish_ready()
+S3 = {**SESSION_STATE, "receipt_dir": str(Path(TMP) / "sessions" / "s3")}
+threading.Timer(0.6, lambda: paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped",
+                                                               "reason": "idle for 3.0 min"})).start()
+threading.Timer(1.4, lambda: paths.write_json(paths.SESSION, S3)).start()
+rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=out.append)
+check("an open Hermes re-attaches after a restart and prints no stale recovery on exit",
+      rc == 0 and len(out) == 2 and "idle for 3.0 min" in out[0] and "ready again" in out[1], out)
+
+# Two losses without a compatible restart: the exit notice carries the latest reason (P0-1 finding 7).
+out = []
+publish_ready()
+threading.Timer(0.5, lambda: paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped",
+                                                               "reason": "idle for 3.0 min"})).start()
+threading.Timer(1.0, lambda: paths.write_json(paths.SESSION, S3)).start()
+threading.Timer(1.8, lambda: paths.write_json(paths.SESSION, {**S3, "status": "stopped",
+                                                               "reason": "stop requested"})).start()
+rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=out.append)
+check("the exit notice reports the latest stop, not the first",
+      len(out) == 4 and "stop requested" in out[-1] and "idle for" not in out[-1], out)
+
+# Change the profile while detached, then publish a compatible replacement from the loss hook.
+out = []
+publish_ready()
+
+
+def drift_on_loss(message):
+    out.append(message)
+    if message.startswith("\n[hermeslab] Local inference") and "idle for" in message:
+        config = profile / "config.yaml"
+        cfg = json.loads(config.read_text(encoding="utf-8"))
+        cfg["providers"]["athena-local"]["base_url"] = "http://127.0.0.1:1/v1"
+        config.write_text(json.dumps(cfg), encoding="utf-8")
+        paths.write_json(paths.SESSION, S3)
+
+
+threading.Timer(0.6, lambda: paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped",
+                                                               "reason": "idle for 3.0 min"})).start()
+rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=drift_on_loss)
+check("drift during loss blocks registration and gives managed relaunch guidance",
+      rc == 0 and not any("ready again" in message for message in out)
+      and any("WARNING" in message and "hermeslab agent --continue" in message for message in out), out)
+lease.release(ME)
+hermes.profile_env = real_env
+clear_clients()
+
+# Telemetry consent is pre-seeded as off with the installed offer version (P0-1 finding 1).
+fake_install = Path(TMP) / "install"
+fake_python = fake_install / "venv" / "Scripts" / "python.exe"
+fake_python.parent.mkdir(parents=True, exist_ok=True)
+consent = fake_install / "workspace" / hermes.CONSENT_SOURCE
+real_python = hermes.hermes_python
+hermes.hermes_python = lambda: fake_python
+try:
+    hermes.profile_env(cfg_dir, SESSION_STATE, Path(TMP), 5, interactive=True)
+    metrics = json.loads((cfg_dir / "config.yaml").read_text())["telemetry"]["shared_metrics"]
+    check("telemetry is pre-seeded off with the fallback offer version when the source is absent",
+          metrics == {"enabled": False, "send": False, "offer_version": hermes.METRICS_OFFER_VERSION}, metrics)
+    consent.parent.mkdir(parents=True, exist_ok=True)
+    consent.write_text("OFFER_VERSION = 7\n", encoding="utf-8")
+    hermes.profile_env(cfg_dir, SESSION_STATE, Path(TMP), 5)
+    metrics = json.loads((cfg_dir / "config.yaml").read_text())["telemetry"]["shared_metrics"]
+    check("the installed Hermes's offer version settles the consent for task steps too",
+          metrics["offer_version"] == 7 and metrics["enabled"] is False and metrics["send"] is False, metrics)
+    consent.write_text("OFFER_VERSION = compute()\n", encoding="utf-8")
+    check("a non-literal offer version falls back to the constant",
+          hermes.metrics_offer_version(fake_install / "workspace") == hermes.METRICS_OFFER_VERSION)
+
+    # Config drift: the written profile is clean; provider or fallback changes are reported (finding 6).
+    hermes.profile_env(cfg_dir, SESSION_STATE, Path(TMP), 5, interactive=True)
+    clean = json.loads((cfg_dir / "config.yaml").read_text())
+    check("the profile hermeslab writes has no drift", hermes.config_drift(cfg_dir) == [],
+          hermes.config_drift(cfg_dir))
+
+    def drift_with(change):
+        cfg = json.loads(json.dumps(clean))
+        change(cfg)
+        (cfg_dir / "config.yaml").write_text(json.dumps(cfg), encoding="utf-8")
+        return hermes.config_drift(cfg_dir)
+
+    check("an added fallback provider is reported",
+          any("fallback" in p for p in drift_with(lambda c: c.update(fallback_providers=[{"provider": "openrouter"}]))))
+    check("a switched model provider is reported",
+          any("model provider" in p for p in drift_with(lambda c: c["model"].update(provider="openrouter"))))
+    check("an added provider is reported",
+          any("providers added" in p for p in drift_with(lambda c: c["providers"].update(nous={"base_url": "x"}))))
+    check("an auxiliary route left on auto is reported",
+          any("vision" in p for p in drift_with(lambda c: c["auxiliary"]["vision"].update(provider="auto"))))
+    check("a delegation fallback is reported",
+          any("delegation" in p for p in drift_with(lambda c: c["delegation"].update(fallback_providers=["x"]))))
+    (cfg_dir / "config.yaml").write_text("model:\n  provider: [unclosed\n", encoding="utf-8")
+    check("an unparseable change is reported, never assumed safe", hermes.config_drift(cfg_dir) != [],
+          hermes.config_drift(cfg_dir))
+    (cfg_dir / "config.yaml").unlink()
+    check("a missing config is reported", hermes.config_drift(cfg_dir) == ["config.yaml is missing"])
+
+    hermes.profile_env(cfg_dir, SESSION_STATE, Path(TMP), 5, interactive=True)
+    import psutil
+    reports = []
+    probe = hermes.HermesProgress(cfg_dir, psutil.Process(), {}, on_drift=reports.append)
+    probe()
+    check("an unchanged profile raises no drift report", reports == [], reports)
+    time.sleep(0.05)
+    drift_with(lambda c: c.update(fallback_providers=[{"provider": "openrouter"}]))
+    probe()
+    probe()
+    check("a drift made during the session is reported once by the activity probe",
+          len(reports) == 1 and any("fallback" in p for p in reports[0]), reports)
+finally:
+    hermes.hermes_python = real_python
+
+text = session.recovery_text({**SESSION_STATE, "port": 18080},
+                             observed={"status": "ready", "model": "another-model", "port": 18081},
+                             workspace=Path(TMP) / "original work")
+check("managed recovery preserves the original model, context, endpoint and workspace",
+      "hermeslab start --model qwen-flash-next --context 65536 --port 18080" in text
+      and "http://127.0.0.1:18080/v1" in text and "another-model" not in text and "18081" not in text
+      and f'hermeslab agent --continue --workspace "{Path(TMP) / "original work"}"' in text
+      and "egress is outside" in text and "nothing was sent" not in text, text)
 
 srv.shutdown()
 print("\nALL PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")

@@ -36,9 +36,11 @@ def main(argv=None):
         print("\n".join(f"ERROR {x}" for x in problems) or f"OK {r['spec']['id']} spec_hash={r['spec_hash']}")
         return 1 if problems else 0
     path = f"{a.run_dir}/ledger.jsonl"
-    problems = ledger.verify(path)
+    status = ledger.verify_status(path)
+    problems = status["problems"]
     records, _ = ledger._read(path) if not problems or "torn" in problems[-1] else ([], b"")
-    print(json.dumps({"ledger": path, "ok": not problems, "problems": problems, "records": len(records),
+    print(json.dumps({"ledger": path, "ok": not problems, "integrity": status["integrity"], "problems": problems,
+                      "records": len(records),
                       "decision_digest": ledger.decision_digest(records) if records else None}, indent=1))
     return 1 if problems else 0
 

@@ -1,0 +1,91 @@
+{
+  "schema": "hermeslab.experiment/1",
+  "id": "ode-integrator-cost",
+  "parent": null,
+  "question": "Which fixed-step integrator configuration meets the accuracy gate on the damped-oscillator family with the fewest right-hand-side evaluations?",
+  "hypothesis": "A higher-order integrator (RK4) passes the accuracy gate at less than half the right-hand-side evaluations of the midpoint baseline.",
+  "hypothesis_space": "Integrator choice (euler, midpoint, rk4) and step count in config.json; sim.py is fixed.",
+  "baseline": {
+    "path": "baseline",
+    "hash": "0e111756983c0f759209683d80fa17f14c744abc68cef472e2e9e7dbd1b77187"
+  },
+  "permitted_paths": [
+    "config.json"
+  ],
+  "prohibited_paths": [
+    "sim.py"
+  ],
+  "metrics": {
+    "primary": "rhs_evals",
+    "direction": "minimize",
+    "secondary": [
+      "max_rel_error",
+      "sim_ms",
+      "peak_wset_mib"
+    ]
+  },
+  "gates": [
+    {
+      "metric": "finite",
+      "op": "==",
+      "value": true
+    },
+    {
+      "metric": "max_rel_error",
+      "op": "<=",
+      "value": 1e-05
+    }
+  ],
+  "evaluator": {
+    "path": "evaluator",
+    "hash": "9245fabef4ce7717b4ea9c9f2facf3b1eb99240001072abadeea349165f057b2",
+    "command": [
+      "{python}",
+      "-B",
+      "-I",
+      "{evaluator}/evaluate.py",
+      "--candidate",
+      "{candidate}",
+      "--seed",
+      "{seed}",
+      "--result",
+      "{result}"
+    ],
+    "timeout_s": 30,
+    "memory_mib": 512,
+    "max_processes": 4
+  },
+  "seeds": {
+    "search": [
+      1,
+      2,
+      3
+    ],
+    "reproduction": [
+      101,
+      102,
+      103
+    ]
+  },
+  "acceptance": {
+    "statistic": "median",
+    "min_improvement_pct": 2.0
+  },
+  "budget": {
+    "iterations": 24,
+    "evaluations": 90,
+    "wall_s": 900,
+    "inference_requests": 0
+  },
+  "search": "sequential",
+  "stop": {
+    "max_consecutive_crashes": 3,
+    "target": null,
+    "on_scope_violation": "stop"
+  },
+  "retention": {
+    "candidate_trees": "kept",
+    "receipts": "all"
+  },
+  "notes": "Offline pilot fixture for #24 (synthetic benchmark problem). Proposer: optimizer.BisectionProposer (conventional, no inference). Run with scripts/Invoke-ExperimentPilot.py."
+}

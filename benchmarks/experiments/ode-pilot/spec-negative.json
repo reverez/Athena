@@ -1,0 +1,91 @@
+{
+  "schema": "hermeslab.experiment/1",
+  "id": "ode-integrator-cost-negative",
+  "parent": "ode-integrator-cost",
+  "question": "Can any integrator configuration beat RK4 at 185 steps by at least 2% in right-hand-side evaluations while passing the accuracy gate?",
+  "hypothesis": "A cheaper configuration than tuned RK4 (185 steps) passes the accuracy gate. Expected outcome: rejected (negative control).",
+  "hypothesis_space": "Integrator choice (euler, midpoint, rk4) and step count in config.json; sim.py is fixed.",
+  "baseline": {
+    "path": "baseline-rk4",
+    "hash": "ab4f2d1f53e7070bf4b29afc769d16647f4137b260fb82ecde43307d4b79afb9"
+  },
+  "permitted_paths": [
+    "config.json"
+  ],
+  "prohibited_paths": [
+    "sim.py"
+  ],
+  "metrics": {
+    "primary": "rhs_evals",
+    "direction": "minimize",
+    "secondary": [
+      "max_rel_error",
+      "sim_ms",
+      "peak_wset_mib"
+    ]
+  },
+  "gates": [
+    {
+      "metric": "finite",
+      "op": "==",
+      "value": true
+    },
+    {
+      "metric": "max_rel_error",
+      "op": "<=",
+      "value": 1e-05
+    }
+  ],
+  "evaluator": {
+    "path": "evaluator",
+    "hash": "9245fabef4ce7717b4ea9c9f2facf3b1eb99240001072abadeea349165f057b2",
+    "command": [
+      "{python}",
+      "-B",
+      "-I",
+      "{evaluator}/evaluate.py",
+      "--candidate",
+      "{candidate}",
+      "--seed",
+      "{seed}",
+      "--result",
+      "{result}"
+    ],
+    "timeout_s": 30,
+    "memory_mib": 512,
+    "max_processes": 4
+  },
+  "seeds": {
+    "search": [
+      1,
+      2,
+      3
+    ],
+    "reproduction": [
+      101,
+      102,
+      103
+    ]
+  },
+  "acceptance": {
+    "statistic": "median",
+    "min_improvement_pct": 2.0
+  },
+  "budget": {
+    "iterations": 24,
+    "evaluations": 90,
+    "wall_s": 900,
+    "inference_requests": 0
+  },
+  "search": "sequential",
+  "stop": {
+    "max_consecutive_crashes": 3,
+    "target": null,
+    "on_scope_violation": "stop"
+  },
+  "retention": {
+    "candidate_trees": "kept",
+    "receipts": "all"
+  },
+  "notes": "Negative control for the #24 pilot: the baseline is already the cheapest feasible configuration on the search seeds, so the expected decision is no-improvement."
+}

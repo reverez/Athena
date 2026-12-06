@@ -15,7 +15,8 @@ and the [operational alpha review](https://github.com/reverez/Athena/issues/12).
   are gone and capture the released-lease receipt. Track evidence in [issue #10](https://github.com/reverez/Athena/issues/10).
 - Record the native Windows execution boundary before authorizing an operational alpha.
   Portable job containment bounds resources and process lifetime. The remaining isolation work is
-  tracked in [issue #11](https://github.com/reverez/Athena/issues/11).
+  tracked in [issue #11](https://github.com/reverez/Athena/issues/11); the proposed boundary and its Release A
+  conditions are in [execution boundary](execution-boundary.md).
 
 ## 5 December baseline
 
