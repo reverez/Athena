@@ -1,0 +1,39 @@
+name: Factory handoff integration
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/factory_handoff_integration/**'
+      - '.github/workflows/factory-handoff-integration.yml'
+  push:
+    paths:
+      - 'benchmarks/factory_handoff_integration/**'
+      - '.github/workflows/factory-handoff-integration.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 8f8a72175bfdbfeaab2be44635356418bf7e8189
+          path: pinned-g2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: e1ad60faacfbb3480aaab1e3fb86c509a6bae221
+          path: pinned-g1
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify and overlay pinned implementation files in disposable checkout
+        shell: pwsh
+        run: |
+          if ((git -C pinned-g2 rev-parse HEAD) -ne '8f8a72175bfdbfeaab2be44635356418bf7e8189') { throw 'G2 pin mismatch' }
+          if ((git -C pinned-g1 rev-parse HEAD) -ne 'e1ad60faacfbb3480aaab1e3fb86c509a6bae221') { throw 'G1 pin mismatch' }
+          Copy-Item pinned-g2/factory/inventory.py,pinned-g2/factory/scope_audit.py -Destination factory
+          Copy-Item pinned-g1/factory/spec_review.py,pinned-g1/factory/spec_submission.py -Destination factory
+      - run: python -B -m unittest discover -s benchmarks/factory_handoff_integration -p "test_*.py" -v
