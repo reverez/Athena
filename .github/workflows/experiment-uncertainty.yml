@@ -1,0 +1,22 @@
+name: E02 synthetic paired uncertainty
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/experiment_uncertainty/**'
+      - '.github/workflows/experiment-uncertainty.yml'
+  push:
+    paths:
+      - 'benchmarks/experiment_uncertainty/**'
+      - '.github/workflows/experiment-uncertainty.yml'
+permissions:
+  contents: read
+jobs:
+  paired-uncertainty:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/experiment_uncertainty -p "test_*.py" -v
