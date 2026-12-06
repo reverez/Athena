@@ -25,6 +25,11 @@ Authoritative recorded state: [manifest](../manifest.json), [development journal
 
 New developer: charter -> status -> operations -> roadmap. Performance researcher: evidence -> evaluation -> research -> ideas. Agent developer: architecture -> evaluation -> decisions. Returning after a limit: status, recent journal, next roadmap item, exact relevant code. Do not load the entire documentation tree every turn.
 
+## Software Factory and reviewed verification
+
+[Software Factory](software-factory/README.md) - offline Spec Kit mapping, Python CLI blueprint,
+supervised draft submission and independent requirement checks. The attended Build-mode pilot is pending.
+
 ## Additional research workstream
 
 [Local model ecosystem](model-ecosystem/README.md) — reviewed candidate registry, five-tier architecture proposal, local evidence corrections and staged model-selection experiments. This is a proposed parallel workstream, not a replacement for the current roadmap.

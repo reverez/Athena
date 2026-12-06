@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "project": "GitHub Spec Kit (specify-cli)",
+  "repository": "https://github.com/github/spec-kit",
+  "version": "1.4.8",
+  "tag": "v1.4.8",
+  "tag_object": "c205618db54b2b99ede5395386bc093dc430177b",
+  "commit": "4ffb98d96e958f51492544e31a6edeee2f029cfd",
+  "published": "2026-12-04T19:52:36Z",
+  "license": "MIT",
+  "license_holder": "GitHub, Inc.",
+  "requires_python": ">=3.11",
+  "runtime_dependencies": ["typer>=0.24.0", "click>=8.2.1", "rich", "readchar", "pyyaml>=6.0", "packaging>=23.0",
+                           "pathspec>=0.12.0", "json5>=0.13.0", "mcp>=2.2.0,<3.0.0", "pydantic>=2.13.0,<3.0.0",
+                           "lark>=1.3.1,<2.0.0"],
+  "template_sizes_chars": {"spec-template.md": 4556, "plan-template.md": 3770, "tasks-template.md": 9182},
+  "reviewed": "2026-12-06",
+  "review_sources": "upstream tag metadata, LICENSE, pyproject.toml, templates/*.md and docs/integrations/{hermes,generic}.md read via the GitHub API at the tag; nothing installed or executed",
+  "status": "format-compatible, not installed",
+  "integration_recommendation": "generic with a project-local --commands-dir (if a trial is approved); not hermes",
+  "install_requires_approval": true
+}

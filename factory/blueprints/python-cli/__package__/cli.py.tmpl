@@ -1,0 +1,56 @@
+"""Command-line interface. Errors go to stderr with a non-zero exit code; results go to stdout."""
+import argparse
+import json
+import sys
+
+from . import __version__
+from .core import combine, stats
+
+EXIT_OK, EXIT_ERROR, EXIT_USAGE = 0, 1, 2
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="{{name}}", description="{{description}}")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = p.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("stats", help="count lines, words and characters")
+    s.add_argument("files", nargs="*", help="UTF-8 text files (default: standard input)")
+    s.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    s.set_defaults(func=cmd_stats)
+    return p
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def cmd_stats(args, out, err):
+    rows = []
+    try:
+        if args.files:
+            rows = [(f, stats(_read(f))) for f in args.files]
+        else:
+            rows = [("-", stats(sys.stdin.read()))]
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"error: {e}", file=err)
+        return EXIT_ERROR
+    if len(rows) > 1:
+        rows.append(("total", combine(s for _, s in rows)))
+    if args.json:
+        json.dump([{"file": n, **s.as_dict()} for n, s in rows], out)
+        out.write("\n")
+    else:
+        for n, s in rows:
+            out.write(f"{s.lines:>8} {s.words:>8} {s.chars:>8} {n}\n")
+    return EXIT_OK
+
+
+def main(argv=None, out=None, err=None):
+    out, err = out or sys.stdout, err or sys.stderr
+    parser = build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as e:  # argparse exits 2 on usage errors and 0 for --help/--version
+        return int(e.code or 0)
+    return args.func(args, out, err)
