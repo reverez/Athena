@@ -56,10 +56,50 @@ class MatrixSafetyTests(unittest.TestCase):
 
     def test_clean_settlement_allows_next_arm(self):
         code, launches, entries = self.run_matrix(
-            lambda index: (0, {"cleanup_ok": True, "lease_released": True}))
+            lambda index: (0, {"cleanup_ok": True, "lease_released": True, "warnings": []}))
         self.assertEqual(code, 0)
         self.assertEqual(len(set(launches)), 2)
         self.assertEqual([entry["status"] for entry in entries], ["ok", "ok"])
+
+    def test_supervisor_warning_stops_before_the_next_arm(self):
+        # #70: a warned arm that exited 0 with verified cleanup used to be followed by the next arm.
+        reasons = ["available RAM 3.1 GiB < 3.5 GiB", "page writes 210 MiB/s"]
+        code, launches, entries = self.run_matrix(
+            lambda index: (0, {"cleanup_ok": True, "lease_released": True, "warnings": reasons}))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(len(launches), 1)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["status"], "stopped: supervisor warning: " + "; ".join(reasons))
+        self.assertEqual(entries[0]["supervisor"]["warnings"], reasons)
+
+    def test_warning_on_a_later_arm_stops_there(self):
+        code, launches, entries = self.run_matrix(
+            lambda index: (0, {"cleanup_ok": True, "lease_released": True,
+                               "warnings": [] if index == 1 else ["GPU 88 C"]}))
+        self.assertNotEqual(code, 0)
+        self.assertEqual(len(launches), 2)
+        self.assertEqual([entry["status"] for entry in entries], ["ok", "stopped: supervisor warning: GPU 88 C"])
+
+    def test_missing_or_malformed_warnings_fail_closed(self):
+        for warnings in (None, "low RAM", {"reason": "x"}, [1], ["ok", None]):
+            receipt = {"cleanup_ok": True, "lease_released": True}
+            if warnings is not None:
+                receipt["warnings"] = warnings
+            with self.subTest(warnings=warnings):
+                code, launches, entries = self.run_matrix(lambda index: (0, receipt))
+                self.assertNotEqual(code, 0)
+                self.assertEqual(len(launches), 1)
+                self.assertEqual(entries[0]["status"], "stopped: supervisor warnings missing or malformed")
+
+    def test_abort_and_settlement_stops_keep_their_status(self):
+        # The cleanup and lease checks still decide first; the warning check is an additional stop.
+        for receipt in ({"abort": {"reason": "stub"}, "cleanup_ok": True, "lease_released": True, "warnings": ["x"]},
+                        {"cleanup_ok": False, "lease_released": True, "warnings": []}):
+            with self.subTest(receipt=receipt):
+                code, launches, entries = self.run_matrix(lambda index: (0, receipt))
+                self.assertEqual(code, 3)
+                self.assertEqual(len(launches), 1)
+                self.assertEqual(entries[0]["status"], "stopped: cleanup or lease settlement unverified")
 
     def test_recovery_refuses_before_first_launch(self):
         code, launches, entries = self.run_matrix(None, {"barrier": {"reason": "fixture"}, "stale": False})

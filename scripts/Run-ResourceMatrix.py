@@ -75,6 +75,20 @@ def arm_row(arm_dir):
     return row
 
 
+def warning_stop(supervision):
+    """The stop status for an arm's supervisor warnings, or None when the record proves there were none (#70).
+
+    The performance protocol stops on any supervisor warning, not only on an abort. The supervisor records its
+    reasons as a list of strings; a missing or malformed field cannot prove a clean arm, so it stops the matrix
+    the same way a missing supervisor record does."""
+    warnings = supervision.get("warnings")
+    if not isinstance(warnings, list) or not all(isinstance(w, str) for w in warnings):
+        return "stopped: supervisor warnings missing or malformed"
+    if warnings:
+        return "stopped: supervisor warning: " + "; ".join(warnings)
+    return None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan", required=True, type=Path)
@@ -146,6 +160,9 @@ def main(argv=None):
         elif (supervision.get("abort") or supervision.get("cleanup_ok") is not True
               or supervision.get("lease_released") is not True):
             rec["status"] = "stopped: cleanup or lease settlement unverified"
+            exit_result = 3
+        elif (warning := warning_stop(supervision)) is not None:
+            rec["status"] = warning
             exit_result = 3
         else:
             rec["status"] = "ok"
