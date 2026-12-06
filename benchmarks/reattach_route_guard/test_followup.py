@@ -1,6 +1,7 @@
 """Offline tests: no engine, subprocess, real lease, or real session."""
 import copy
 import json
+import os
 import tempfile
 import unittest
 from contextlib import nullcontext
@@ -62,6 +63,44 @@ class RouteGuardTests(unittest.TestCase):
         result = self.check(lambda c: c["providers"]["athena-local"].update(base_url=secret))
         self.assertTrue(result)
         self.assertNotIn(secret, str(result))
+
+    def test_same_timestamp_drift_is_observed(self):
+        reports = []
+        root = Mock()
+        root.children.return_value = []
+        probe = hermes.HermesProgress(self.profile, root, {},
+                                     on_drift=reports.append, expected_route=self.expected)
+        probe.check_config()
+        self.assertEqual(reports, [])
+        before = self.path.stat()
+        cfg = copy.deepcopy(self.clean)
+        cfg["model"]["base_url"] = "http://127.0.0.1:18081/v1"
+        self.path.write_text(json.dumps(cfg), encoding="utf-8")
+        os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(self.path.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertTrue(probe.check_config())
+        probe.check_config()
+        self.assertEqual(len(reports), 1)
+
+    def test_first_check_observes_drift(self):
+        cfg = copy.deepcopy(self.clean)
+        cfg["auxiliary"].pop("vision")
+        self.path.write_text(json.dumps(cfg), encoding="utf-8")
+        reports = []
+        probe = hermes.HermesProgress(self.profile, Mock(), {},
+                                     on_drift=reports.append, expected_route=self.expected)
+        self.assertTrue(probe.check_config())
+        self.assertEqual(len(reports), 1)
+
+    def test_yaml_duplicate_keys_and_oversize(self):
+        for raw in (b"model: {}\nmodel: {}\n",
+                    b"x" * (hermes.MAX_CONFIG_BYTES + 1)):
+            self.path.write_bytes(raw)
+            self.assertTrue(hermes.config_drift(self.profile, self.expected))
+        # Check that a valid YAML rewrite still works when PyYAML is installed.
+        import yaml
+        self.path.write_text(yaml.safe_dump(self.clean), encoding="utf-8")
+        self.assertEqual(hermes.config_drift(self.profile, self.expected), [])
 
     def test_duplicate_json_and_invalid_utf8(self):
         for raw in (b'{"model": {}, "model": {}}', b'\xff'):
