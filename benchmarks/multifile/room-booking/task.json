@@ -1,0 +1,18 @@
+{
+  "id": "room-booking",
+  "version": 1,
+  "created": "2026-12-06",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark",
+  "split": "held-out",
+  "kind": "API contract change across callers + interacting bugs",
+  "summary": "Replace the tuple span with a frozen Span dataclass (parsing rules, exact errors, str, half-open overlap) and update every caller; fix the ledger (capacity, exact errors, overlap order, cancel frees the slot, Span or text) and the sorted, zero-padded, singular-aware report",
+  "package": "booking",
+  "public_test_file": "test_booking.py",
+  "editable": ["booking/__init__.py", "booking/times.py", "booking/book.py", "booking/report.py"],
+  "protected": ["test_booking.py", "TASK.md", "booking/rooms.py"],
+  "public_tests": "python -B -m unittest -v",
+  "hidden_checks": 18,
+  "files_needing_change": 4,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}
