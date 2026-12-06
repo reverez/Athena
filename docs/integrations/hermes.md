@@ -38,6 +38,15 @@ Class 2 and 5 cannot be assessed until an upstream comparison is done. No genuin
 3. **Goal judge fails open.** A judge error continues the loop. Hermes-Lab acceptance commands remain the only completion authority.
 4. **Self-approval.** Keep `subagent_auto_approve: false`. Never enable `approval_yolo` in benchmark or task profiles.
 
+## Generated local profiles
+
+The generated profile pins the main route, the installed Hermes version's built-in auxiliary
+tasks, the goal judge and delegation to the session's loopback endpoint. It sets empty fallback
+lists, limits delegation to one child and disables Kanban's gateway dispatcher. The profile
+uses the shared scrubbed process environment and retains Hermes's approval controls.
+Tool processes run with the current user's filesystem and network permissions.
+The attended canary supplies egress evidence.
+
 ## Integration boundary (proposed, ADR-015)
 - **Hermes owns:** conversation, objective intake, memory, skills, context compression, tool use, delegation mechanics, worktree isolation of children, checkpoints, and optionally Kanban/goal state for long projects.
 - **Hermes-Lab owns:** the exclusive inference lease, admission, supervisor and receipts, engine/model lifecycle and switching, the inference broker endpoint Hermes points at, independent acceptance (commands outside the candidate's control, hidden checks), sandbox job objects, task deliverables and the evidence trail.

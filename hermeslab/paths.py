@@ -8,6 +8,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STATE = Path(os.environ["HERMESLAB_STATE"]) if os.environ.get("HERMESLAB_STATE") else ROOT / "state"  # tests only
 TASKS = STATE / "tasks"
+# Reviewed verifiers are held out of the task tree, so an agent working in state/tasks/<id>/workspace cannot reach
+# them by a relative path. Same-user access is still possible: this is not a security boundary (issue #11).
+HELD_OUT = ((STATE.parent / (STATE.name + "-held-out")) if os.environ.get("HERMESLAB_STATE")
+            else Path(os.environ.get("LOCALAPPDATA") or (ROOT / "state")) / "Athena" / "held-out")
 SESSIONS = STATE / "sessions"
 SESSION = STATE / "session.json"
 SESSION_STOP = STATE / "session.stop"

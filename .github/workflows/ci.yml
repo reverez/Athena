@@ -51,6 +51,9 @@ jobs:
       - name: Session activity and idle shutdown
         run: python -B scripts/Test-SessionActivity.py
 
+      - name: Loopback inference broker and Hermes profile
+        run: python -B scripts/Test-InferenceBroker.py
+
       - name: Daemon shutdown, verified cleanup and recovery barrier
         run: python -B scripts/Test-DaemonCleanup.py
 
@@ -59,6 +62,9 @@ jobs:
 
       - name: Recovery barrier visibility and guarded clear
         run: python -B scripts/Test-RecoveryVisibility.py
+
+      - name: Expert-cache simulator (offline, synthetic traces)
+        run: python -B scripts/Test-ExpertCacheSim.py
 
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
@@ -80,6 +86,15 @@ jobs:
 
       - name: Benchmark fixture validity
         run: python -B scripts/Test-MultiFileTask.py --task all
+
+      - name: Software Factory and Spec Kit draft submission
+        run: python -B -m unittest discover -s factory/tests -t .
+
+      - name: Reviewed requirement verification
+        run: python -B scripts/Test-IndependentVerification.py
+
+      - name: Offline experiment integrity and recovery
+        run: python -B scripts/Test-ExperimentEngine.py
 
       - name: Documentation links (advisory)
         run: python -B scripts/Check-DocLinks.py --warn-only
