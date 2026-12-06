@@ -203,4 +203,4 @@ The exact root LICENSE fetch for sqlite-vec and Hypothesis was unavailable; reso
 
 ## Summary
 
-Retain installed/runtime sources. Strong immediate investigations: independent property/spec verification, embedded lexical retrieval, scoped deterministic tools, stable prompt sections and low-overhead extraction. Defer full alternative frameworks, memory services, graph databases, external benchmarking infrastructure, complex evolutionary search and weight training. The screening set is not a claim that all listed repos have been source-audited; next agent should expand only candidates selected for a specific trial. 
+Retain installed/runtime sources. Strong immediate investigations: independent property/spec verification, embedded lexical retrieval, scoped deterministic tools, stable prompt sections and low-overhead extraction. Defer full alternative frameworks, memory services, graph databases, external benchmarking infrastructure, complex evolutionary search and weight training. The screening set is not a claim that all listed repos have been source-audited; next agent should expand only candidates selected for a specific trial.

@@ -64,7 +64,10 @@ launch, so without this the first-run offer appeared on every `agent` launch (P0
   when Hermes exits, the steps are printed again with the latest stop reason.
 - Hermes's own error text suggests `hermes fallback add`, and its exit text suggests
   `hermes --resume`. hermeslab's banner and recovery steps say not to add a backup provider or
-  switch models, and to resume with `hermeslab agent --continue`. During registered heartbeat sampling,
+  switch models, and to resume with `hermeslab agent --continue`. For supervised recovery, pass
+  `--workspace` with the exact original disposable directory and verify the resumed conversation and
+  workspace before issuing work; the bare command uses the default workspace. The runtime's recovery
+  and reattachment assurances do not prove effective routing or network egress. During registered heartbeat sampling,
   the wrapper checks selected provider names and fallback configuration and may warn. It does not compare
   every effective endpoint/model/API field or require complete auxiliary route coverage; changes during
   loss or malformed configuration may evade detection. The next managed launch rewrites the profile.

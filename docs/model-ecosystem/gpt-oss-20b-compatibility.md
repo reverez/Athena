@@ -17,7 +17,7 @@ revision, **C** publisher or third-party documentation, **D** derived estimate (
 | Does the bundled engine code implement gpt-oss? | Yes: architecture, MXFP4 (CPU and CUDA), attention sinks, sliding window and the GPT-OSS Harmony chat parser are all in InferSSD 261203.454's llama.cpp | B |
 | Does `inferssd serve` (Hermes-Lab's launch path) accept it? | **Probably not.** The launcher refuses any MoE GGUF whose architecture has no InferSSD profile; gpt-oss has none | B (upstream source at the installed revision), not run |
 | Does Strata 0.2.24 accept it? | **No.** Only `qwen4exp`/`qwen35moe` (plus Hy/Inkling) are installable; other architectures are `unsupported_architecture` | B |
-| Would Harmony tool calls reach Hermes as OpenAI `tool_calls`? | Very likely, through the server's GPT-OSS parser; Hermes replays `reasoning_content` on local routes | B; tool-call path itself A for Qwen3.6 |
+| Would Harmony tool calls reach Hermes as OpenAI `tool_calls`? | Very likely, through the server's GPT-OSS parser; Hermes replays `reasoning_content` on local routes | B; Qwen3.6 tool-call observation reported by the prior operator, not independently rechecked |
 | Does it fit AC-Laptop without SSD expert streaming? | Very likely: 11.28 GiB file, about 2 GiB dense plus about 10 GB experts, split across 8 GiB VRAM and RAM | C + D |
 | Worth a download? | **Yes, conditionally**: one attended trial after Phase 0, *and* after an ADR for a native-graph launch path (below) | judgement |
 
@@ -56,7 +56,7 @@ revision, **C** publisher or third-party documentation, **D** derived estimate (
 - `inferssd-server.exe` is a llama-server derivative:
   - It has `parse_tool_calls`, `reasoning_format`, `reasoning_content` and `chat_template_kwargs`.
   - It has the flags `--n-cpu-moe`, `--cpu-moe`, `--override-tensor`, `--no-mmap`, `--swa-full`, `--reasoning-format`, `--chat-template-kwargs` and `--no-jinja`.
-  - `--no-jinja` exists and no standalone `--jinja` was found, which points to Jinja being on by default. A Qwen3.6 receipt agrees: tool calls were parsed although the launcher passed no Jinja flag (§3).
+  - `--no-jinja` exists and no standalone `--jinja` was found, which points to Jinja being on by default. The earlier Qwen3.6 canary author reported parsed tool calls although the launcher passed no Jinja flag (§3); the raw receipt is local-only.
 
 **The launcher rejects models it classifies as routed-expert architectures if no profile exists.**
 - Upstream `framework/src/inferssd/launch/typed.py` at the installed revision, function `_resolve` (B, read via GitHub, not run):
@@ -87,7 +87,7 @@ The path is Hermes `custom` provider → `chat_completions` → `http://127.0.0.
    - the `final` channel into `content`.
 
    Hermes never sees Harmony tokens if parsing succeeds.
-2. **The tool-call path was observed for Qwen3.6 through InferSSD (A), not GPT-OSS.** In `experiments/qwen36-canary-20261205-191730/canary.json`, probe P4 (the Hermes run) made 2 parsed tool calls and passed through this same provider. The direct P3 miss was the model answering without calling the tool, not a parser failure.
+2. **Earlier Qwen3.6 canary: reported local observation, not independently verified in this review.** The original [WP-13 report (#35)](https://github.com/reverez/Athena/pull/35) cites the owner's canonical checkout receipt `experiments/qwen36-canary-20261205-191730/canary.json` (local-only, not tracked). Its author reported two parsed tool calls on P4 (Hermes) and a P3 text answer without a tool call. This does not independently establish parser correctness. The distinct [6 December P0-8 canary record](https://github.com/reverez/Athena/issues/10#issuecomment-7457734395) reports an operational pass but a model-negative P3, with Hermes skipped; it cannot verify the earlier P4. Neither run establishes GPT-OSS compatibility.
 3. **Reasoning is replayed.** In the Hermes install under `config/hermes-home/installs/…/agent/message_sanitization.py`, `route_reasoning_carriers()` classifies a loopback `custom` endpoint as a local server, and `_LOCAL_CARRIERS = {reasoning_content, reasoning}`. So assistant tool-call turns keep `reasoning_content`, which the gpt-oss template expects on multi-turn tool use.
 4. **Reasoning effort:** set it with `--chat-template-kwargs '{"reasoning_effort":"low|medium|high"}'`. The flag is present (B). Start with `low` or `medium` for latency.
 
@@ -107,7 +107,7 @@ Derived estimate (D):
 - This matches llama.cpp's published 0.2 GB of KV per 8,192 tokens (C).
 - **Placement:** dense weights, KV and about 2–2.5 GB of compute buffers on the GPU leave room for roughly 5–8 layers of experts in VRAM. Illustratively, `--n-cpu-moe` might be about 16–19, putting about 7–8 GiB of experts in host RAM; placement and buffers must be measured. llama.cpp's guide gives 16–22 for 8 GB GPUs (C).
 - **Estimated total host need:** about 9–11 GiB, not a measured peak or admission verdict. Apply the actual current supervisor/admission rules (including reserve and overhead) to a future approved run.
-- **Comparison:** Qwen3.6-35B-A3B on InferSSD streams about 19.7 GB of experts from SSD. Measured in the canary above (A): **3.6 tokens/s prefill and 6.1 tokens/s decode** on a 27-token prompt.
+- **Comparison:** Qwen3.6-35B-A3B on InferSSD streams about 19.7 GB of experts from SSD. The earlier canary author reported **3.6 tokens/s prefill and 6.1 tokens/s decode** on a 27-token prompt (local-only 5 December receipt cited in §3, not independently rechecked). Treat these as reported historical observations, not verified comparison data or a prediction.
 - Proposed native in-memory placement aims to keep every expert in RAM or VRAM; actual residency and page faults remain unmeasured. Its active parameters are 3.6B against 3B, but each token touches far fewer bytes. **Hypothesis, not evidence:** prefill and decode should be several times faster. That is the latency case for the trial.
 - **Memory mapping:** with mmap (the default), experts are file-backed pages and may be re-read under memory pressure. `--no-mmap` makes them resident and visible to the resource supervisor's commit accounting. The trial should record both choices explicitly.
 
