@@ -33,3 +33,9 @@ python -B -m unittest discover -s benchmarks/optimization_review -p "test_*.py" 
 Eight test methods exercise material gain over sequential, minimize/maximize, correctness failures, incomplete or over-budget arms, pin drift, invalid seeds/scores, lineage and declared cost checks. All example scores are invented. The test helper always returns no promotion authority; incomplete results carry no eligibility recommendation.
 
 No live trials, candidate modification, download, third-party dependency, additional scheduler or milestone closure are authorized.
+
+## Executable synthetic O02 packet review
+
+`promotion_packet.review_packet` exercises the proposed promotion review fields without implementing promotion. It checks declared exact baseline/candidate/evaluator/spec/scope/rollback pins, explicit changed paths in a deliberately narrow benign fixture namespace, budget ceilings, regression/reproduction receipts, settled recovery and rollback rehearsal. A separate synthetic owner decision binds the exact packet digest and candidate/baseline/scope. A changed packet, stale baseline, missing decision or unresolved recovery blocks the fixture. A consistent result is **review required** and always reports `promotion_authorized: false`.
+
+The eight added tests use invented declarations only. No actual Git diff, receipt bytes, human identity, expiry, approval authenticity, evaluator execution, durable budget history or recovery state is verified. The helper is not a permission check, state machine, path sandbox, production policy or authorization mechanism; do not wire it to apply or release. The existing integrator, owner-controlled Git process and #28 prerequisite gates remain authoritative.
