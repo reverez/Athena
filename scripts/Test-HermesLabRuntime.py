@@ -56,7 +56,13 @@ check("release by non-owner does nothing", lease.release(path=lp) is False and l
 rep = ownership.terminate_owned([child_rec])
 check("terminate_owned stops a verified child", child.pid in rep["terminated"] + rep["killed"])
 child.wait()
-check("stale lease is replaced", lease.acquire("me", path=lp)["purpose"] == "me")
+try:
+    lease.acquire("me", path=lp)
+    check("stale lease requires verified recovery", False)
+except lease.RecoveryRequired:
+    check("stale lease requires verified recovery", True)
+lease.clear_stale(path=lp, engines_fn=lambda: [], port_free_fn=lambda p: True)
+check("owner can acquire after explicit clearing", lease.acquire("me", path=lp)["purpose"] == "me")
 check("owner releases", lease.release(path=lp) and not lp.exists())
 fake = {"pid": os.getpid(), "create_time": 1.0, "name": "python.exe"}
 check("terminate_owned skips a mismatched record", ownership.terminate_owned([fake])["skipped_not_ours"] == [os.getpid()])

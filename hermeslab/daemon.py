@@ -39,7 +39,6 @@ def shutdown(engine, port, owner, run_dir, write_receipt, cleanup_fn=None, path=
        failed write also keeps the lease and writes the barrier.
     4. Finalize shared state before attempting to release the lease.
     Returns the outcome: cleanup, cleanup_ok, lease_released, recovery_required and any errors."""
-    path = path or lease.LEASE
     launched = engine is not None and getattr(engine, "launcher", None) is not None
     try:
         cleanup = (cleanup_fn or stop_and_verify_engine)(engine if launched else None, port)
@@ -147,7 +146,7 @@ def main(argv=None):
         write_json(SESSION, state)
 
     try:
-        lease.acquire(f"session:{a.model}")
+        lease.acquire(f"session:{a.model}", port=a.port)
     except lease.LeaseBusy as e:
         print(f"Session launch refused: {e}", file=sys.stderr)
         return 2

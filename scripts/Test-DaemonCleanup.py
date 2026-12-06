@@ -155,19 +155,19 @@ out, d, lp, seen = run_shutdown("receipt-fails-dirty", StubEngine(stop=boom), re
 check("receipt write fails after a failed stop: lease kept, barrier already written, no exception",
       kept_with_barrier(out, lp) and seen["barrier_before_receipt"] and out["receipt_written"] is False, out)
 
-# barrier write failure: a directory where the barrier file must go makes os.replace fail
+# Both barrier locations are denied. Settlement still retains the lease.
 d = Path(TMP) / "barrier-unwritable"
 d.mkdir()
 lp = d / "lease.json"
 lease.acquire("test:barrier", path=lp)
-lease.recovery_path(lp).mkdir()
 try:
-    out = daemon.shutdown(StubEngine(stop=boom), 1, ME, d, lambda o: None, cleanup_fn=quiet_cleanup, path=lp)
+    with patch.object(lease, "_atomic_write", side_effect=PermissionError("barrier locations denied")):
+        out = daemon.shutdown(StubEngine(stop=boom), 1, ME, d, lambda o: None, cleanup_fn=quiet_cleanup, path=lp)
     ok = (out["lease_released"] is False and lp.exists() and "recovery_barrier_error" in out
           and out["recovery_required"] is True)
 except Exception as e:  # noqa: BLE001
     ok, out = False, repr(e)
-check("barrier write fails: no exception, lease kept, error reported (residual risk is issue #8 / P0-5)", ok, out)
+check("both barrier writes fail: lease kept and write errors recorded", ok, out)
 
 eng = StubEngine(stop=boom, launched=False)
 out, d, lp, seen = run_shutdown("not-launched", eng, cleanup_fn=lambda e, p: sr.stop_and_verify_engine(e, p, **QUIET))
@@ -183,13 +183,15 @@ try:
     marker = lease.recovery_required(lp)
     check("surviving owned process: lease kept, barrier records it",
           kept_with_barrier(out, lp) and any(r.get("pid") == child.pid for r in marker.get("processes", [])), out)
+    lease.release(path=lp)
     check("clear_recovery refuses while the recorded survivor lives",
           raises(lambda: lease.clear_recovery(path=lp, engines_fn=lambda: []), RuntimeError))
 finally:
     child.kill()
     child.wait(10)
 check("clear_recovery succeeds once the survivor is gone and keeps the record",
-      lease.clear_recovery(path=lp, engines_fn=lambda: []) is not None and lease.recovery_required(lp) is None
+      lease.clear_recovery(path=lp, engines_fn=lambda: [], port_free_fn=lambda p: True) is not None
+      and lease.recovery_required(lp) is None
       and any(p.name.startswith("recovery-cleared-") for p in d.iterdir()))
 
 # hermeslab.engine.Engine.stop() must not raise when start() refused before launching (it used to: _stop_cmd unset)

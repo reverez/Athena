@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from hermeslab import lease, ownership  # noqa: E402
 from hermeslab.engine import engines_running  # noqa: E402
-from hermeslab.paths import LEASE, stamp, utc  # noqa: E402
+from hermeslab.paths import stamp, utc  # noqa: E402
 import resource_supervisor as rs  # noqa: E402
 import supervised_run as sr  # noqa: E402
 
@@ -70,13 +70,16 @@ def wait_for_room(min_free, wait_max_s, log, avail_fn=sr.available_gib, sleep=ti
     t0, ok = time.monotonic(), 0
     while time.monotonic() - t0 < wait_max_s:
         free = avail_fn()
-        if not LEASE.exists() and not engines_running() and free >= min_free:
+        authority = lease.inspect()
+        blocked = bool(authority["holder"] or authority["stale"] or authority["barrier"])
+        engines = engines_running()
+        if not blocked and not engines and free >= min_free:
             ok += 1
             if ok >= 3:
                 return round(time.monotonic() - t0), free
         else:
             ok = 0
-        log(f"waiting: lease={LEASE.exists()} engines={len(engines_running())} available={free:.2f} GiB")
+        log(f"waiting: inference authority blocked={blocked} engines={len(engines)} available={free:.2f} GiB")
         sleep(20)
     return None, avail_fn()
 
@@ -215,7 +218,7 @@ def main(argv=None):
     if barrier is not None:
         return refuse(f"recovery required (previous cleanup not proven): {barrier.get('reason')}")
     try:
-        lease.acquire("bench:qwen36-prefill", owner=me)
+        lease.acquire("bench:qwen36-prefill", owner=me, port=a.port)
     except lease.LeaseBusy as e:
         return refuse(f"lease busy: {e}")
 

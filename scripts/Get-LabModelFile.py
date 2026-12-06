@@ -2,7 +2,7 @@
 
 Same verification rules as Get-LabModel.ps1 (pinned repo revision, exact size, SHA-256, 256 MiB range chunks with
 Content-Range checks, .partial resume, >= 30 GiB disk headroom), plus one rule for sharing the SSD with inference:
-before every chunk and every hashing block it waits while an inference lease (state/lease.json) is held or an engine
+before every chunk and every hashing block it waits while the inference lease is held or an engine
 process is running, so download writes never land inside a supervised session's write budget.
 
 Usage: python scripts/Get-LabModelFile.py --meta config/model-X.json --folder models/x [--file name]
@@ -22,7 +22,9 @@ from pathlib import Path
 import psutil
 
 ROOT = Path(__file__).resolve().parents[1]
-LEASE = ROOT / "state" / "lease.json"
+sys.path.insert(0, str(ROOT))
+from hermeslab import lease  # noqa: E402
+
 ENGINES = {"strata.exe", "inferssd-server.exe"}
 CHUNK = 256 * 1024 * 1024
 HASH_BLOCK = 64 * 1024 * 1024
@@ -39,8 +41,9 @@ def log(msg):
 
 
 def busy():
-    if LEASE.exists():
-        return "inference lease held"
+    authority = lease.inspect()
+    if authority["holder"] or authority["stale"] or authority["barrier"]:
+        return "inference authority busy or requires inspection"
     for p in psutil.process_iter(["name"]):
         if (p.info.get("name") or "").lower() in ENGINES:
             return f"engine running ({p.info['name']} pid {p.pid})"

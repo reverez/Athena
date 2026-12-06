@@ -172,7 +172,7 @@ def main():
     sys.path.insert(0, str(root))
     from hermeslab import lease as lab_lease  # shared inference lease with hermeslab sessions
     try:
-        lab_lease.acquire(f"bench:{label}")
+        lab_lease.acquire(f"bench:{label}", port=args.port)
     except lab_lease.LeaseBusy as e:
         raise SystemExit(f"Not overlapping inference: {e}")
     policy = rs.Policy.load(args.policy)

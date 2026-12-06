@@ -426,13 +426,13 @@ def cleanup_verdict(sup, engine_cleanups):
     return {"ok": not problems, "problems": problems}
 
 
-def settle_lease(verdict, owner, rec, run_dir, sup=None, engines=(), path=lease.LEASE):
+def settle_lease(verdict, owner, rec, run_dir, sup=None, engines=(), path=None):
     """Release the lease on a clean verdict; otherwise keep it and write the durable recovery barrier."""
     if verdict["ok"]:
         try:
             released = lease.release(owner, path=path)
             release_error = None if released else "lease owner could not be confirmed"
-        except OSError as e:
+        except (OSError, lease.LeaseBusy) as e:
             release_error = repr(e)[:300]
         if release_error is None:
             rec.update(cleanup=verdict, cleanup_ok=True, lease_released=True)
@@ -444,9 +444,9 @@ def settle_lease(verdict, owner, rec, run_dir, sup=None, engines=(), path=lease.
     for e in engines:
         procs += list((getattr(e, "owned", None) or {}).values())
     try:
-        lease.require_recovery("cleanup not proven: " + "; ".join(verdict["problems"])[:500], run=run_dir,
-                               processes=procs, path=path)
-        rec["recovery_barrier"] = str(lease.recovery_path(path))
+        marker = lease.require_recovery("cleanup not proven: " + "; ".join(verdict["problems"])[:500], run=run_dir,
+                                        processes=procs, path=path)
+        rec["recovery_barrier"] = marker["path"]
     except Exception as e:  # noqa: BLE001 - the lease is still kept; report loudly
         rec["recovery_barrier_error"] = repr(e)[:300]
         print(f"WARNING: could not write the recovery barrier: {e!r}; the lease is kept", file=sys.stderr)

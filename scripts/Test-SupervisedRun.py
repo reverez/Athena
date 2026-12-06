@@ -416,7 +416,8 @@ check("R1 acquire refuses after the writer exited (stale lease does not unlock)"
 check("R1 RecoveryRequired is a LeaseBusy (existing callers such as the daemon refuse)",
       isinstance(got, lease.LeaseBusy))
 check("R1 clear_stale removes the stale lease but never the barrier",
-      lease.clear_stale(path=lp) is not None and lease.recovery_required(lp) is not None)
+      lease.clear_stale(path=lp, engines_fn=lambda: [], port_free_fn=lambda p: True) is not None
+      and lease.recovery_required(lp) is not None)
 check("R1 acquire still refuses with no lease file at all", raises(lambda: lease.acquire("next", path=lp),
                                                                      lease.RecoveryRequired))
 lease.recovery_path(lp).write_text("{not json")
@@ -431,7 +432,7 @@ check("R1 clear refuses while any engine runs",
       raises(lambda: lease.clear_recovery(lp, alive_fn=lambda r: False,
                                           engines_fn=lambda: [{"pid": 1, "name": "inferssd-server.exe"}]),
              RuntimeError) and lease.recovery_required(lp) is not None)
-cleared = lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [])
+cleared = lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [], port_free_fn=lambda p: True)
 check("R1 clear after inspection removes the barrier and keeps a record",
       cleared and lease.recovery_required(lp) is None and list(rdir.glob("recovery-cleared-*.json")))
 check("R1 acquire works again after clearing", lease.acquire("next", path=lp)["purpose"] == "next")
@@ -450,7 +451,7 @@ check("R1 unclean verdict keeps the lease and writes the barrier",
 lease.release(me, path=lp)
 check("R1 barrier still blocks after the lease is gone", raises(lambda: lease.acquire("x", path=lp),
                                                                 lease.RecoveryRequired))
-lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [])
+lease.clear_recovery(lp, alive_fn=lambda r: False, engines_fn=lambda: [], port_free_fn=lambda p: True)
 
 # --------------------------------------------------------------------------- R2 cleanup exceptions and evidence
 
@@ -632,7 +633,7 @@ try:
     lease.release(me)
     check("R5 barrier blocks even after the lease is released", raises(lambda: lease.acquire("x"),
                                                                         lease.RecoveryRequired))
-    lease.clear_recovery(alive_fn=lambda r: False, engines_fn=lambda: [])
+    lease.clear_recovery(alive_fn=lambda r: False, engines_fn=lambda: [], port_free_fn=lambda p: True)
 
     fake_p = TMP / "prefill-root"
     for d in ("docs/evaluation.md", "docs/architecture.md", "docs/safety-policy.md"):
@@ -657,7 +658,7 @@ try:
     finally:
         prefill.ROOT, prefill.wait_for_room, prefill.canary.InferSSDEngine, prefill.canary.post = saved_p
         lease.release(me)
-        lease.clear_recovery(alive_fn=lambda r: False, engines_fn=lambda: [])
+        lease.clear_recovery(alive_fn=lambda r: False, engines_fn=lambda: [], port_free_fn=lambda p: True)
 finally:
     sr.Supervision, sr.available_gib, sr.verify_model = real_sup, real_avail, real_verify
     sr.engines_running, sr.port_free = real_engines, real_port

@@ -5,11 +5,10 @@ changing one side of a contract updates this file first. File ownership for para
 the end.
 
 ## State directory
-All runtime state lives under `state/` (git-ignored, inside Hermes-Lab):
+Session and task state live under `state/` (git-ignored, inside Hermes-Lab).
 
 | Path | Writer | Purpose |
 |---|---|---|
-| `state/lease.json` | lease holder only | exclusive inference lease |
 | `state/session.json` | session daemon only | live session status |
 | `state/session.stop` | anyone | request the daemon to stop |
 | `state/session.activity` | clients (touch) | last-use time for the idle timeout |
@@ -20,14 +19,31 @@ All runtime state lives under `state/` (git-ignored, inside Hermes-Lab):
 | `state/tasks/<id>/workspace/` | task steps | disposable copy of the source |
 | `state/tasks/<id>/deliverables/` | task steps | reports, plans, `changes.patch` |
 
-## Lease (`state/lease.json`)
-Created with an exclusive create (O_EXCL). Holds `{purpose, owner: {pid, create_time, name}, acquired}`.
-A lease is stale only when its owner record no longer matches a live process (pid, create time and name).
-Every inference user takes it: the session daemon (`session:<model>`) and the benchmark launcher
-(`bench:<label>`). Nobody deletes a live lease.
-The session daemon releases its lease only after `stop_and_verify_engine` proves the engine, its owned processes
-and the port are gone and the session receipt is written; otherwise it keeps the lease and writes the recovery
-barrier `state/recovery-required.json` first (issue #5). `acquire()` refuses while the barrier exists.
+## Inference lease
+
+The authority lives at `%ProgramData%\Athena\inference\lease.json`. It records the launch
+purpose, owner identity (PID, creation time and image name), acquisition time and known ports.
+The lease API also checks legacy records in the checkout and registered Git worktrees. Use the
+upgraded canonical checkout for inference during migration. A Windows account without access to
+the authority cannot launch inference. `ATHENA_LEASE_DIR` and `HERMESLAB_STATE` redirect
+offline tests to temporary state.
+
+`lease.inspect()` reports the authority path, verified holder, stale or unknown owner,
+recovery barrier, corruption and checked locations. It is advisory. A Windows file lock serializes
+`acquire`, `transfer`, `release` and recovery writes and clears. A stale or unreadable owner
+blocks acquisition.
+
+The daemon releases ownership after the shared cleanup contract verifies processes, engines and
+ports, writes the session receipt and finishes shared session state. If cleanup or settlement
+fails, the lease is retained and recovery is recorded in `recovery-required.json`, with a
+separate `recovery-fallback` directory if the primary marker cannot be written. If both writes
+fail, the durable lease still blocks acquisition after its owner exits.
+
+Run `python -B scripts/Clear-InferenceRecovery.py` from the canonical checkout to inspect recovery.
+After inspecting the listed records and processes, run the same command with `--clear`.
+Clearing requires no active holder, recorded survivor, running inference engine or occupied
+recorded port. An unreadable record requires manual inspection. Successful barrier clears archive
+the record beside its original location.
 
 ## Session (`state/session.json`)
 `{schema, status: starting|ready|stopping|stopped|failed, model, model_id, engine, port, context,

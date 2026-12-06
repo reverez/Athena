@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from hermeslab import hermes, lease, ownership  # noqa: E402
 from hermeslab.engine import Engine, engines_running, port_free  # noqa: E402
-from hermeslab.paths import LEASE, stamp, utc  # noqa: E402
+from hermeslab.paths import stamp, utc  # noqa: E402
 import resource_supervisor as rs  # noqa: E402
 import supervised_run as sr  # noqa: E402
 
@@ -202,11 +202,12 @@ def preflight(a, rec, avail_fn=sr.available_gib):
     rec["model_identity"] = ident
     if not ident["ok"]:
         return f"model identity: {ident['reason']}"
-    barrier = lease.recovery_required()
+    authority = lease.inspect()
+    barrier = authority["barrier"]
     if barrier is not None:
         return f"recovery required (previous cleanup not proven): {barrier.get('reason')}"
-    if LEASE.exists():
-        return f"inference lease held: {lease.holder()}"
+    if authority["holder"] or authority["stale"]:
+        return f"inference authority busy or requires inspection: {authority['path']}"
     if engines_running():
         return f"engine already running: {engines_running()}"
     if not port_free(a.port):
@@ -244,7 +245,7 @@ def main(argv=None):
     refusal = preflight(a, rec)
     if refusal is None:
         try:
-            lease.acquire("canary:qwen3.6-35b-a3b", owner=me)
+            lease.acquire("canary:qwen3.6-35b-a3b", owner=me, port=a.port)
         except lease.LeaseBusy as e:
             refusal = f"lease busy: {e}"
     if refusal is not None:

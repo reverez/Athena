@@ -54,6 +54,9 @@ jobs:
       - name: Daemon shutdown, verified cleanup and recovery barrier
         run: python -B scripts/Test-DaemonCleanup.py
 
+      - name: Machine-wide inference lease and recovery
+        run: python -B scripts/Test-InferenceLease.py
+
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
 
