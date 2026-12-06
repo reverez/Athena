@@ -1,17 +1,17 @@
 <div align="center">
 
-<img src="docs/assets/athena-banner.svg" alt="ATHENA — Local intelligence. Verified engineering." width="100%">
+<img src="docs/assets/athena-banner.svg" alt="Athena — Wisdom through evidence. A classical owl and olive-branch emblem." width="100%">
 
 # Athena
 
-**A native-Windows research platform for resource-aware local AI, verified software engineering and reproducible computational experimentation.**
+**A research platform for resource-aware local intelligence, verified engineering and reproducible experimentation.**
 
 [![CI](https://github.com/reverez/Athena/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/reverez/Athena/actions/workflows/ci.yml)
-![Platform: Windows 11](https://img.shields.io/badge/platform-Windows%2011-17649a)
-![Python: 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
-![Inference: local only](https://img.shields.io/badge/inference-local%20only-237b70)
-![Maturity: supervised prototype](https://img.shields.io/badge/maturity-supervised%20prototype-b98e45)
-![Licence: all rights reserved](https://img.shields.io/badge/licence-all%20rights%20reserved-68788a)
+![Native Windows](https://img.shields.io/badge/platform-Windows%2011-88343e?style=flat-square)
+![Python 3.12](https://img.shields.io/badge/python-3.12-88343e?style=flat-square)
+![Local inference](https://img.shields.io/badge/inference-local%20only-88343e?style=flat-square)
+![Supervised prototype](https://img.shields.io/badge/stage-supervised%20prototype-765b58?style=flat-square)
+![All rights reserved](https://img.shields.io/badge/licence-all%20rights%20reserved-514649?style=flat-square)
 
 [Overview](#overview) · [Architecture](#architecture) · [Benchmarks](#benchmarks) · [Reproducibility](#reproducibility) · [Getting started](#getting-started) · [Roadmap](#roadmap) · [Documentation](#documentation)
 
@@ -21,21 +21,21 @@
 
 ## Overview
 
-Athena investigates a systems question: **how much independently verified technical work can a local AI system complete per unit of elapsed time on consumer hardware?**
+Named after Athena, the Greek goddess of wisdom, craft and strategic warfare, the project takes its identity from the owl and the olive branch: careful observation, disciplined judgment and deliberate action. The name expresses a design principle, not a claim of artificial wisdom.
+
+**Research question:** How much independently verified technical work can a local AI system complete per unit of elapsed time on consumer hardware?
 
 Rather than treating model size or token throughput as a proxy for capability, Athena combines memory-aware inference, native agent tooling, deterministic execution, persistent task state and independent acceptance checks. It preserves all routed experts in its primary MoE model and prioritises measured, reversible improvements over speculative architecture changes.
 
-<table>
-<tr>
-<td width="33%"><strong>Local inference</strong><br>Native engines, loopback APIs, sequential model ownership and bounded resource consumption.</td>
-<td width="33%"><strong>Verified engineering</strong><br>Workspace copies, task contracts, deterministic tests, recorded failures and explicit patch application.</td>
-<td width="33%"><strong>Reproducible science</strong><br>Pinned artifacts, controlled experiments, independent scoring, receipts and negative results.</td>
-</tr>
-</table>
+| Research pillar | Engineering principle |
+|:--|:--|
+| **Observation** — local inference | Measure real model behaviour, resource consumption and elapsed time on consumer hardware. |
+| **Judgment** — verification | Judge proposed changes against explicit contracts and deterministic acceptance checks, preserving failures. |
+| **Method** — reproducible experimentation | Pin artifacts and baselines; test controlled changes, repeat measurements and retain evidence. |
 
 **Naming.** Athena is the platform. Hermes-Lab is its existing runtime layer, Python package (`hermeslab`), local directory and CLI entry point (`hermeslab.ps1`). Hermes Agent supplies native agent interaction and tools; Athena owns durable task state, resource admission and acceptance. The proposed deeper Hermes executive integration is separate from the existing implementation.
 
-### Capability matrix
+### Current capabilities
 
 | Capability | Evidence / maturity |
 |:--|:--|
@@ -49,7 +49,7 @@ Rather than treating model size or token throughput as a proxy for capability, A
 | Experiment Engine and cache-policy simulator | Offline integration candidate; real calibration and model-driven trials pending |
 | Literature claim ledger, scientific reproduction and controlled self-optimisation | Research roadmap |
 
-Sources: [runtime interfaces](docs/runtime-interfaces.md), [release readiness](docs/release-readiness.md), [combined preview #58](https://github.com/reverez/Athena/pull/58) and [master tracker #29](https://github.com/reverez/Athena/issues/29).
+Evidence: [runtime interfaces](docs/runtime-interfaces.md), [release readiness](docs/release-readiness.md), [combined preview #58](https://github.com/reverez/Athena/pull/58) and [master tracker #29](https://github.com/reverez/Athena/issues/29).
 
 ## Architecture
 
@@ -76,9 +76,9 @@ flowchart TB
     V -->|"Fail"| F["Bounded correction / escalation"]
     F --> R
     P --> O["Explicit owner apply"]
-    classDef control fill:#183d51,stroke:#63b8c2,color:#ffffff
-    classDef compute fill:#253952,stroke:#8faac5,color:#ffffff
-    classDef evidence fill:#314b3e,stroke:#7fba9d,color:#ffffff
+    classDef control fill:#652832,stroke:#bd8c80,color:#ffffff
+    classDef compute fill:#302428,stroke:#a98782,color:#ffffff
+    classDef evidence fill:#51413a,stroke:#ccb398,color:#ffffff
     class T,R,S control
     class H,A,E,Q,G,D compute
     class V,P,O evidence
@@ -98,7 +98,7 @@ flowchart LR
     R -->|"Miss"| S["SSD-backed expert weights"]
     S --> V
     G --> K["Native InferSSD runtime"]
-    classDef tier fill:#183d51,stroke:#63b8c2,color:#ffffff
+    classDef tier fill:#652832,stroke:#bd8c80,color:#ffffff
     class V,R,S tier
 ```
 
@@ -106,11 +106,13 @@ The primary model is Qwen3.8-Flash-Next GSQ-RCO IQ3_XXS with full routed experts
 
 ### Research direction
 
-The target architecture adds a single shared inference broker, specification and experiment contracts, independent verification as a cross-cutting service, and controlled reuse of Hermes skills and delegation. Deterministic workers bypass inference entirely. The broker is implemented offline in [#52–53](https://github.com/reverez/Athena/pull/53) and included in [#58](https://github.com/reverez/Athena/pull/58); daemon activation and real overhead validation remain pending.
+The target architecture adds a single shared inference broker, specification and experiment contracts, independent verification as a cross-cutting service, and controlled reuse of Hermes skills and delegation. Deterministic workers bypass inference entirely. The broker is implemented offline in [#52](https://github.com/reverez/Athena/pull/52) and [#53](https://github.com/reverez/Athena/pull/53) and included in [#58](https://github.com/reverez/Athena/pull/58); daemon activation and real overhead validation remain pending.
 
 Read [architecture and contracts](docs/architecture.md), [target architecture](docs/strategy/target-architecture.md), [model ecosystem](docs/model-ecosystem/README.md) and [architecture optimisation research](docs/research/architecture-optimisation/README.md).
 
 ## Benchmarks
+
+The primary performance objective is quality-adjusted end-to-end productivity, not a peak generation rate. The table records representative measurements with the scope of each result.
 
 All values below are **historical measurements**, not guarantees or estimates for arbitrary workloads. Different tasks, models, context configurations and sampling conditions are not interchangeable.
 
@@ -149,7 +151,7 @@ Sources: [registered Strata short-chat benchmark](benchmarks/results/strata-regi
 |:--|:--|:--|
 | Expert-cache simulator ([#57](https://github.com/reverez/Athena/pull/57)) | 103 targeted checks; 32 synthetic policy/budget arms replayed exactly | Offline/synthetic; live calibration pending |
 | Software Factory pilot fixture ([#64](https://github.com/reverez/Athena/pull/64)) | Reference 29/29 black-box checks; all 9 mutants detected | Fixture validation, not model-generated application success |
-| Numerical optimisation pilot ([#59](https://github.com/reverez/Athena/pull/59)) | 128,000 → 5,920 right-hand-side calls; fresh-seed reproduction; negative control correctly rejected | Offline CPU-only deterministic optimiser, no LLM |
+| Numerical optimisation pilot ([#59](https://github.com/reverez/Athena/pull/59)) | 128,000 → 5,920 right-hand-side calls; fresh-seed reproduction; no improvement in the negative control | Offline CPU-only deterministic optimiser, no LLM |
 | Combined integration ([#58](https://github.com/reverez/Athena/pull/58)) | Portable CI passed on reviewed candidate | Offline integration evidence, not release approval |
 
 ## Evaluation methodology
@@ -173,7 +175,7 @@ flowchart LR
     G --> H["Reviewed decision and receipt"]
     F --> H
     H --> I["Owner-approved promotion or rejection"]
-    classDef evidence fill:#314b3e,stroke:#7fba9d,color:#ffffff
+    classDef evidence fill:#51413a,stroke:#ccb398,color:#ffffff
     class D,E,H evidence
 ```
 
@@ -290,7 +292,7 @@ No licence has been chosen for Athena; all rights are reserved by the owner. Thi
 
 <div align="center">
 
-**ATHENA** · Local systems research · Evidence before promotion
+**ATHENA** · Wisdom through evidence · Local systems research
 
 [Master tracker](https://github.com/reverez/Athena/issues/29) · [Documentation](docs/README.md) · [Manifest](manifest.json) · [Benchmarks](benchmarks/)
 
