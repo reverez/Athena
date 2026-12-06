@@ -45,6 +45,12 @@ uses about 0.9% of a 65,536-token context. These are chars/4 estimates, not toke
 
 ## 2. Mapping to the task contract
 
+From the Athena checkout, queue an existing feature with
+`python -B -m hermeslab task submit --draft "C:\work\project\specs\001-feature" --source "C:\work\project"`.
+The adapter reads the three Spec Kit Markdown files and creates a supervised task in a disposable
+copy of the project. Run the task to collect context and reach the decomposition approval gate.
+The task keeps the feature's relative document paths and the plan's acceptance commands.
+
 The factory produces a **task draft**: the exact arguments of the runtime's
 `tasks.create(objective, workflow, steps, mode, source, acceptance, criteria, permissions)`. It never
 writes `state/tasks`. The step shape is the same as `hermeslab.workflows._s`, and a test compares the two.
@@ -108,11 +114,9 @@ names, and package names that shadow the standard library or project directories
   needs that approval and an attended inference run, so it is still open.
 - The Spec Kit review uses upstream files read through the GitHub API at the tag. The generated
   Hermes skills and the PowerShell scripts were not executed.
-- The runtime does not yet have a `submit --draft` entry point. Submitting a draft needs a small
-  `hermeslab/__main__.py` change, which is a shared file: it should be proposed to the Runtime owner and
-  is not done here. `allowed_files` is not enforced by the runner yet.
-- These tests are not yet in `.github/workflows/ci.yml`, which belongs to the integrator. The proposed
-  step is `python -B -m unittest discover -s factory/tests -t . -v`.
+- The mapped `allowed_files` list serves as agent instructions. Submission uses the existing
+  copied-workspace controls and decomposition approval gate.
+- Portable CI runs `python -B -m unittest discover -s factory/tests -t .`.
 - CI uses Python 3.12. The adapter and blueprint require Python 3.11 or later.
 - `assess` only counts the signals it can read from the documents. Time estimates and "user-facing
   interface" are left to the reviewer.

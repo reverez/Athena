@@ -65,7 +65,7 @@ def _title(t):
 
 
 def to_draft(feature, accept=(), mode="supervised", include_done=False, self_check=False,
-             allow_unresolved=False, max_agent_turns=14):
+             allow_unresolved=False, max_agent_turns=14, spec_prefix=""):
     if feature.placeholders:
         raise MappingError("unfilled template placeholders: " + "; ".join(feature.placeholders))
     if feature.unresolved and not allow_unresolved:
@@ -95,6 +95,7 @@ def to_draft(feature, accept=(), mode="supervised", include_done=False, self_che
     deps = _prune(deps)
     done_ids = {t.id for t in feature.tasks if t.done and not include_done}
     sid = {t.id: t.id.lower() for t in feature.tasks}
+    documents = f"{spec_prefix}/" if spec_prefix and spec_prefix != "." else ""
     steps = [contract.step("inspect", "Collect context", "inspect")]
     for t in open_tasks:
         # Completed tasks are already satisfied: depend on whatever they depended on instead.
@@ -108,7 +109,8 @@ def to_draft(feature, accept=(), mode="supervised", include_done=False, self_che
         story = f", story {t.story}" if t.story else ""
         files = f" Files named by the task: {', '.join(t.files)}." if t.files else ""
         instructions = (f"Spec Kit task {t.id} ({t.phase}{story}{', parallel-safe' if t.parallel else ''}): "
-                        f"{t.description}.{files} Follow spec.md and plan.md in the workspace; change only what "
+                        f"{t.description}.{files} Follow {documents}spec.md and {documents}plan.md in the workspace. "
+                        "Change only what "
                         "this task needs and keep earlier tasks' work intact.")
         steps.append(contract.step(sid[t.id], _title(t), "agent", resolved or ["inspect"],
                                    instructions=instructions, from_decompose=True, allowed_files=t.files,
