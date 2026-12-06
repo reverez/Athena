@@ -173,9 +173,12 @@ def create(objective, workflow, steps, mode="supervised", source=None, acceptanc
         pinned.parent.mkdir(parents=True)
         pinned.write_bytes(verifier)
         task["independent_check"] = {"sha256": hashlib.sha256(verifier).hexdigest()}
-    write_json(d / "task.json", task)
+    # task.json is the runnable publication marker: load/all_tasks cannot
+    # see a queued task until its baseline and initial event are prepared.
+    # Preserve incomplete directories on error for operator inspection.
     snapshot(task)
     event(task, None, "created", {"workflow": workflow, "mode": mode, "source": task["source"]})
+    write_json(d / "task.json", task)
     return task
 
 
