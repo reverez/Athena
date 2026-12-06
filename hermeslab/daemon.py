@@ -26,7 +26,7 @@ from supervised_run import cleanup_verdict, settle_lease, stop_and_verify_engine
 EXIT_CLEANUP_NOT_PROVEN = 3  # same meaning as supervised_run.EXIT_FAILED: lease kept, recovery barrier written
 
 
-def shutdown(engine, port, owner, run_dir, write_receipt, cleanup_fn=None, path=None):
+def shutdown(engine, port, owner, run_dir, write_receipt, cleanup_fn=None, path=None, finalize_state=None):
     """The only exit path of a daemon that holds the lease. Never raises for an ordinary exception.
 
     Fail-closed order:
@@ -37,7 +37,7 @@ def shutdown(engine, port, owner, run_dir, write_receipt, cleanup_fn=None, path=
        telemetry work that could itself fail.
     3. Write the receipt (write_receipt(outcome)). A run without a receipt has no evidence of its cleanup, so a
        failed write also keeps the lease and writes the barrier.
-    4. Only a proven cleanup with a written receipt releases the lease.
+    4. Finalize shared state before attempting to release the lease.
     Returns the outcome: cleanup, cleanup_ok, lease_released, recovery_required and any errors."""
     path = path or lease.LEASE
     launched = engine is not None and getattr(engine, "launcher", None) is not None
@@ -57,9 +57,20 @@ def shutdown(engine, port, owner, run_dir, write_receipt, cleanup_fn=None, path=
     except Exception as e:  # noqa: BLE001
         out["receipt_written"] = False
         out["receipt_error"] = repr(e)[:300]
+    if verdict["ok"] and not out["receipt_written"]:
+        verdict = {"ok": False, "problems": [f"receipt not written: {out['receipt_error']}"]}
+        settle_lease(verdict, owner, out, run_dir, engines=engines, path=path)
+    if finalize_state is not None:
+        snapshot = {**out, "cleanup": verdict, "cleanup_ok": verdict["ok"],
+                    "lease_released": None if verdict["ok"] else False, "recovery_required": not verdict["ok"]}
+        try:
+            finalize_state(snapshot)
+        except OSError as e:
+            out["session_state_error"] = repr(e)[:300]
+            if verdict["ok"]:
+                verdict = {"ok": False, "problems": [f"session state not finalized: {e!r}"[:300]]}
+                settle_lease(verdict, owner, out, run_dir, engines=engines, path=path)
     if verdict["ok"]:
-        if not out["receipt_written"]:
-            verdict = {"ok": False, "problems": [f"receipt not written: {out['receipt_error']}"]}
         settle_lease(verdict, owner, out, run_dir, engines=engines, path=path)
     out["cleanup_detail"] = cleanup
     out["recovery_required"] = not out["cleanup_ok"]
@@ -138,20 +149,13 @@ def main(argv=None):
     try:
         lease.acquire(f"session:{a.model}")
     except lease.LeaseBusy as e:
-        publish(status="failed", reason=str(e))
+        print(f"Session launch refused: {e}", file=sys.stderr)
         return 2
-    SESSION_STOP.unlink(missing_ok=True)
     engine = None
-    policy = rs.Policy.load(None if not a.policy else __import__("pathlib").Path(a.policy))
-    policy.max_runtime_s = a.max_hours * 3600 + 600
-    sampler = rs.Sampler()
-    first = sampler.sample()
-    sup_state = rs.State(started=first["time"], disk_write_bytes0=first["disk_write_bytes"])
-    telemetry = (receipt_dir / "telemetry.jsonl").open("a", encoding="utf-8")
-    summary = {"samples": 0, "warnings": [], "abort": None, "min_available_gib": first["available_gib"],
-               "max_gpu_temp_c": first.get("gpu_temp_c"), "last": 0.0, "engine": {}}
-    writers0 = rs.top_writers()
-    meter = rs.EngineMeter()
+    policy = sampler = first = telemetry = None
+    summary = {"samples": 0, "warnings": [], "abort": None, "min_available_gib": None,
+               "max_gpu_temp_c": None, "last": 0.0, "engine": {}}
+    writers0 = {}
     engine_activity = activity.EngineActivity()
 
     def engine_metrics():
@@ -203,6 +207,17 @@ def main(argv=None):
     exit_code = 0
     budget = None
     try:
+        SESSION_STOP.unlink(missing_ok=True)
+        publish(status="starting")
+        policy = rs.Policy.load(None if not a.policy else __import__("pathlib").Path(a.policy))
+        policy.max_runtime_s = a.max_hours * 3600 + 600
+        sampler = rs.Sampler()
+        first = sampler.sample()
+        sup_state = rs.State(started=first["time"], disk_write_bytes0=first["disk_write_bytes"])
+        summary.update(min_available_gib=first["available_gib"], max_gpu_temp_c=first.get("gpu_temp_c"))
+        telemetry = (receipt_dir / "telemetry.jsonl").open("a", encoding="utf-8")
+        writers0 = rs.top_writers()
+        meter = rs.EngineMeter()
         if spec["engine"] == "strata":
             avail = psutil.virtual_memory().available / 2**30
             if avail < spec.get("min_free_gib", 12):
@@ -236,13 +251,13 @@ def main(argv=None):
             # Telemetry and accounting are evidence, not gates: a failure here is recorded, never a reason to skip
             # cleanup verification or to release the lease without it.
             base = {"model": a.model, "model_id": state.get("model_id"), "context": context,
-                    "admission": state.get("admission"), "policy": dataclasses.asdict(policy),
+                    "admission": state.get("admission"), "policy": dataclasses.asdict(policy) if policy else None,
                     "started": state["started"], "ready_at": state["ready_at"], "ended": utc(),
                     "reason": state["reason"], "last_activity_check": state.get("activity"),
                     "samples": summary["samples"], "warnings": summary["warnings"], "abort": summary["abort"],
                     "min_available_gib": summary["min_available_gib"], "max_gpu_temp_c": summary["max_gpu_temp_c"],
                     "engine": summary["engine"], "unavailable_sensors": rs.Sampler.UNAVAILABLE, "telemetry_errors": []}
-            for key, fn in (("telemetry_close", telemetry.close),
+            for key, fn in (("telemetry_close", lambda: telemetry.close() if telemetry else None),
                             ("io", lambda: base.update(
                                 system_write_gib=round((end()["disk_write_bytes"] - first["disk_write_bytes"]) / 2**30, 3),
                                 system_read_gib=round((end()["disk_read_bytes"] - first["disk_read_bytes"]) / 2**30, 3))),
@@ -263,19 +278,33 @@ def main(argv=None):
                 end_sample.update(sampler.sample())
             return end_sample
 
-        def write_receipt(outcome):
-            rs.write_atomic(receipt_dir / "receipt.json", {**receipt_base(), "stop": outcome.get("cleanup"), **outcome})
+        receipt_data = {}
 
-        out = shutdown(engine, a.port, me, receipt_dir, write_receipt)
+        def write_receipt(outcome):
+            if not receipt_data:
+                receipt_data.update(receipt_base(), stop=outcome.get("cleanup"))
+            rs.write_atomic(receipt_dir / "receipt.json", {**receipt_data, **outcome})
+
+        def finalize_state(outcome):
+            final = "failed" if state["status"] == "failed" else "stopped"
+            owned = (list(engine.owned.values()) if engine is not None else []) if not outcome["cleanup_ok"] else []
+            SESSION_STOP.unlink(missing_ok=True)
+            publish(status=final, engine_processes=owned, stopped_at=utc(), cleanup_ok=outcome["cleanup_ok"],
+                    lease_released=outcome["lease_released"], recovery_required=outcome["recovery_required"],
+                    cleanup_problems=outcome["cleanup"]["problems"],
+                    recovery_barrier_error=outcome.get("recovery_barrier_error"),
+                    receipt_error=outcome.get("receipt_error"))
+
+        out = shutdown(engine, a.port, me, receipt_dir, write_receipt, finalize_state=finalize_state)
         if not out["cleanup_ok"]:
             exit_code = EXIT_CLEANUP_NOT_PROVEN
-        final = "failed" if exit_code and state["status"] in ("starting", "failed") else "stopped"
-        best_effort(lambda: publish(status=final, engine_processes=[], stopped_at=utc(), cleanup_ok=out["cleanup_ok"],
-                                    lease_released=out["lease_released"], recovery_required=out["recovery_required"],
-                                    cleanup_problems=out["cleanup"]["problems"],
-                                    recovery_barrier_error=out.get("recovery_barrier_error"),
-                                    receipt_error=out.get("receipt_error")))
-        best_effort(lambda: SESSION_STOP.unlink(missing_ok=True))
+        # Only the per-run receipt may be updated after the lease handoff.
+        if out["receipt_written"]:
+            best_effort(lambda: write_receipt({**out, "cleanup": out["cleanup_detail"],
+                                               "cleanup_problems": out["cleanup"]["problems"]}))
+        for key in ("lease_release_error", "session_state_error"):
+            if out.get(key):
+                print(f"WARNING: {key}: {out[key]}", file=sys.stderr)
     return exit_code
 
 

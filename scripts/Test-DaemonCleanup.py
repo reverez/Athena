@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 TMP = tempfile.mkdtemp(prefix="hermeslab-daemon-cleanup-test-")
 os.environ["HERMESLAB_STATE"] = str(Path(TMP) / "state")
@@ -107,6 +108,16 @@ out, d, lp, seen = run_shutdown("clean", StubEngine())
 check("clean stop: lease released after the receipt, no barrier",
       out["cleanup_ok"] and out["lease_released"] is True and not lp.exists() and lease.recovery_required(lp) is None
       and seen["lease_at_receipt"] and out["receipt_written"] and not out["recovery_required"], out)
+
+with patch.object(lease, "release", side_effect=PermissionError("sharing violation")):
+    out, d, lp, _ = run_shutdown("release-denied", StubEngine())
+check("release exception is recorded, with the lease kept and a recovery barrier",
+      kept_with_barrier(out, lp) and "sharing violation" in out["lease_release_error"], out)
+
+with patch.object(lease, "release", return_value=False):
+    out, d, lp, _ = run_shutdown("release-unconfirmed", StubEngine())
+check("an unconfirmed release is a failure with a recovery barrier",
+      kept_with_barrier(out, lp) and "could not be confirmed" in out["lease_release_error"], out)
 
 out, d, lp, seen = run_shutdown("stop-raises", StubEngine(stop=boom))
 check("stop exception: lease kept, barrier written", kept_with_barrier(out, lp), out)
@@ -263,7 +274,31 @@ def run_main(serve, stop=lambda: {"terminated": []}, sample_fail_after=None, rec
 code, s, r = run_main(lambda: "stop requested")
 check("main clean: exit 0, lease released, session stopped with cleanup_ok",
       code == 0 and not paths.LEASE.exists() and s["status"] == "stopped" and s["cleanup_ok"] is True
-      and s["lease_released"] is True and s["recovery_required"] is False and r and r["cleanup_ok"] is True, (code, s))
+      and s["lease_released"] is None and s["recovery_required"] is False
+      and r["lease_released"] is True and r["cleanup_ok"] is True, (code, s))
+
+successor = {"status": "ready", "daemon": OTHER, "receipt_dir": "successor"}
+real_release = lease.release
+
+
+def release_to_successor(*args, **kwargs):
+    released = real_release(*args, **kwargs)
+    paths.write_json(paths.SESSION, successor)
+    paths.SESSION_STOP.touch()
+    return released
+
+
+with patch.object(lease, "release", side_effect=release_to_successor):
+    code, s, _ = run_main(lambda: "stop requested")
+check("old daemon leaves successor state and stop marker intact after handoff",
+      code == 0 and s == successor and paths.SESSION_STOP.exists(), (code, s))
+
+paths.write_json(paths.SESSION, successor)
+lease.acquire("test:owner")
+with patch.object(lease, "acquire", side_effect=lease.LeaseBusy({"purpose": "test:owner"})):
+    code = daemon.main(["--model", "stub", "--port", "18999"])
+check("daemon refused by lease leaves the active owner's state and stop marker intact",
+      code == 2 and paths.read_json(paths.SESSION) == successor and paths.SESSION_STOP.exists())
 
 code, s, r = run_main(lambda: "stop requested", stop=boom)
 check("main stop exception: exit 3, lease kept, barrier, session reports it",
@@ -306,9 +341,9 @@ check("main receipt write fails: exit 3, lease kept, barrier, session reports th
       code == daemon.EXIT_CLEANUP_NOT_PROVEN and r is None and paths.LEASE.exists()
       and lease.recovery_required() is not None and "disk full" in (s.get("receipt_error") or ""), (code, s))
 
-code, s, r = run_main(lambda: "stop requested", keep_barrier=True)
+code = daemon.main(["--model", "stub", "--port", "18999"])
 check("main refuses to start while the barrier exists (exit 2, nothing launched)",
-      code == 2 and "recovery required" in (s.get("reason") or ""), (code, s))
+      code == 2 and paths.read_json(paths.SESSION) == s, (code, s))
 
 print()
 print(f"{len(failures)} FAILED: {failures}" if failures else "ALL PASSED")

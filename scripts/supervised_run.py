@@ -428,15 +428,21 @@ def cleanup_verdict(sup, engine_cleanups):
 
 def settle_lease(verdict, owner, rec, run_dir, sup=None, engines=(), path=lease.LEASE):
     """Release the lease on a clean verdict; otherwise keep it and write the durable recovery barrier."""
-    rec["cleanup"] = verdict
-    rec["cleanup_ok"] = verdict["ok"]
     if verdict["ok"]:
-        rec["lease_released"] = lease.release(owner, path=path)
-        return True
+        try:
+            released = lease.release(owner, path=path)
+            release_error = None if released else "lease owner could not be confirmed"
+        except OSError as e:
+            release_error = repr(e)[:300]
+        if release_error is None:
+            rec.update(cleanup=verdict, cleanup_ok=True, lease_released=True)
+            return True
+        rec["lease_release_error"] = release_error
+        verdict = {"ok": False, "problems": [f"lease release failed: {release_error}"]}
+    rec.update(cleanup=verdict, cleanup_ok=False, lease_released=False)
     procs = [r for r in (sup.owned.values() if sup is not None else [])]
     for e in engines:
         procs += list((getattr(e, "owned", None) or {}).values())
-    rec["lease_released"] = False
     try:
         lease.require_recovery("cleanup not proven: " + "; ".join(verdict["problems"])[:500], run=run_dir,
                                processes=procs, path=path)

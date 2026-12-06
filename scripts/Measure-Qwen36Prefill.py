@@ -274,8 +274,8 @@ def main(argv=None):
         if sup is not None:
             rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
         rec.update(status=status, ended=utc())
-        sr.settle_lease(verdict, me, rec, out, sup, [e for e, _ in holder["launched"]])
-        rec["exit_code"] = sr.exit_code(status, verdict["ok"])
+        settled = sr.settle_lease(verdict, me, rec, out, sup, [e for e, _ in holder["launched"]])
+        rec["exit_code"] = sr.exit_code(status, settled)
         save()
         logf.close()
     print(json.dumps({k: rec.get(k) for k in ("status", "exit_code", "cleanup_ok", "cleanup", "arms", "error", "abort")}, indent=1,

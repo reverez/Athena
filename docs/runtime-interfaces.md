@@ -34,7 +34,9 @@ barrier `state/recovery-required.json` first (issue #5). `acquire()` refuses whi
 ram_budget_gib, admission, daemon: owner-record, engine_processes: [owner-record], started, ready_at,
 idle_timeout_s, max_lifetime_s, reason, receipt_dir}`, plus after shutdown `{stopped_at, cleanup_ok,
 lease_released, recovery_required, cleanup_problems, recovery_barrier_error, receipt_error}` (additive; status
-values unchanged). `recovery_required: true` means the lease was kept and the barrier written; daemon exit code 3. Clients talk to `http://127.0.0.1:<port>/v1`
+values unchanged). `lease_released: null` means the daemon published its final session state before
+attempting release. Read the per-session receipt for the settlement result and the lease API for
+current ownership and recovery status. A failed cleanup or settlement exits with code 3. Clients talk to `http://127.0.0.1:<port>/v1`
 (OpenAI-compatible) only when `status == ready`, and touch `session.activity` on use.
 
 ## Task (`state/tasks/<id>/task.json`)

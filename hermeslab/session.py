@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 
 from . import lease, ownership, registry
+from .activity import same_session
 from .engine import engines_running, port_free
 from .paths import (DEFAULT_PORT, ROOT, SESSION, SESSION_ACTIVITY, SESSION_STOP, STATE, ensure_state, read_json,
                     write_json, utc)
@@ -87,21 +88,30 @@ def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minute
 
 def stop(timeout=90, echo=print):
     s = current()
-    if not s or s["status"] in ("stopped", "failed"):
+    if not s:
         return s
+    final = ("stopped", "failed")
     if s["status"] == "lost":
         return recover(echo=echo)
-    SESSION_STOP.touch()
+    if s["status"] not in final:
+        SESSION_STOP.touch()
+    original = s
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    while True:
+        if s:
+            if not same_session(original, s):
+                return original
+            if s["status"] == "lost":
+                return recover(echo=echo)
+            if s["status"] in final:
+                pending = "lease_released" in s and s["lease_released"] is None
+                if not pending or not ownership.alive(s.get("daemon")):
+                    echo(f"session stopped ({s.get('reason')})")
+                    return s
+        if time.monotonic() >= deadline:
+            raise TimeoutError("session daemon is still finishing shutdown; inspect hermeslab status")
         time.sleep(1)
         s = current()
-        if s["status"] in ("stopped", "failed", "lost"):
-            break
-    if s["status"] == "lost" or s["status"] not in ("stopped", "failed"):
-        return recover(echo=echo)
-    echo(f"session stopped ({s.get('reason')})")
-    return s
 
 
 def recover(echo=print):

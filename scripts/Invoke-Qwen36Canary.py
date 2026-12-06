@@ -318,8 +318,8 @@ def main(argv=None):
         if sup is not None:
             rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
         rec.update(status=status, ended=utc())
-        sr.settle_lease(verdict, me, rec, out, sup, [engine] if engine is not None else [])
-        rec["exit_code"] = sr.exit_code(status, verdict["ok"])
+        settled = sr.settle_lease(verdict, me, rec, out, sup, [engine] if engine is not None else [])
+        rec["exit_code"] = sr.exit_code(status, settled)
         save()
     print(json.dumps({k: rec[k] for k in ("status", "exit_code", "cleanup_ok", "cleanup", "launch_s", "probes", "error", "abort")
                       if k in rec},
