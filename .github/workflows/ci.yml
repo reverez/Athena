@@ -90,6 +90,9 @@ jobs:
       - name: Benchmark fixture validity
         run: python -B scripts/Test-MultiFileTask.py --task all
 
+      - name: Multi-file runner prompt selection
+        run: python -B scripts/Test-MultiFileTaskPrompt.py
+
       - name: Software Factory and Spec Kit draft submission
         run: python -B -m unittest discover -s factory/tests -t .
 

@@ -1,0 +1,19 @@
+{
+  "default_batch": 250,
+  "malformed_line_exception": "IngestError",
+  "write_call_chain": [
+    "pipeline.run",
+    "sink.write_batches"
+  ],
+  "import_cycle": [
+    "pipeline",
+    "sink"
+  ],
+  "dead_functions": [
+    "settings.legacy_settings",
+    "sink.to_tsv",
+    "stages._legacy_upper"
+  ],
+  "duplicate_bug_function": "parse.parse_line",
+  "sample_records_written": 3
+}

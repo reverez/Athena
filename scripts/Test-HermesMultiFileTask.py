@@ -31,6 +31,55 @@ def digest_tree(folder):
     return out
 
 
+def build_prompt(meta, max_turns, py):
+    """(prompt, prompt_version) for a task. Pure; validates the names it interpolates.
+
+    task.json "prompt" selects the wording: "repair" (default, prompt v2, unchanged since 2026-12-05) or
+    "analysis" (prompt analysis-1, 2026-12-06), for tasks whose only editable file is an answers file.
+    """
+    package, public_file = meta["package"], meta["public_test_file"]
+    if not (re.fullmatch(r"[a-z_]+", package) and re.fullmatch(r"test_[a-z_]+\.py", public_file)):
+        raise SystemExit("invalid package or public test file in task.json")
+    kind = meta.get("prompt", "repair")
+    if kind == "analysis":
+        editable = meta.get("editable", [])
+        if len(editable) != 1 or not re.fullmatch(r"[a-z_]+\.json", editable[0]):
+            raise SystemExit("an analysis task needs exactly one editable answers file named like answers.json")
+        answers = editable[0]
+        prompt = (
+            "Analyse the Python package in the current project using only the terminal tool inside it, and "
+            f"record your answers in {answers}. You have at most {max_turns} tool calls, so plan for about 6: "
+            f"(1) in one command, print TASK.md, every file in {package}/ and {public_file}; "
+            f"(2)-(3) inspect or run the code with one-line \"{py}\" -B -c commands if you need to; "
+            f"(4) write {answers} in one command; (5) run the tests; (6) only if they fail, fix {answers} and rerun. "
+            "TASK.md is the specification: hidden checks test every answer exactly, not just the file's shape. "
+            f"Do not change or create any file other than {answers}. Standard library only. "
+            f'Run tests with "{py}" -B -m unittest -v. '
+            "As soon as the tests pass, stop calling tools and reply with a short summary of your answers. "
+            "Observe all tool safety and approval rules."
+        )
+        return prompt, "analysis-1"
+    if kind != "repair":
+        raise SystemExit(f"unknown prompt kind in task.json: {kind!r}")
+    # Prompt v2 (2026-12-05 16:20): package and test file names come from task.json. For parcel-ledger
+    # the only wording change from v1 is "rewrite each ledger module" -> "write each module ... (create
+    # new modules if the spec requires them)".
+    prompt = (
+        "Fix the disposable Python package in the current project using only the terminal tool inside it. "
+        f"You have at most {max_turns} tool calls, so plan for about 6: "
+        f"(1) in one command, print TASK.md, every file in {package}/ and {public_file}, and run the tests; "
+        f"(2)-(4) write each {package} module that needs changes with its complete source, one command each "
+        "(create new modules if the spec requires them); "
+        "(5) run the tests; (6) only if anything fails, fix and rerun. "
+        "TASK.md is the specification: hidden checks also test every rule in it, not just the visible tests. "
+        f"Do not edit {public_file} or TASK.md, and do not write scratch or probe scripts. Standard library only. "
+        f'Run tests with "{py}" -B -m unittest -v. '
+        "As soon as the tests pass, stop calling tools and reply with a short summary of each file changed. "
+        "Observe all tool safety and approval rules."
+    )
+    return prompt, 2
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, required=True)
@@ -87,25 +136,7 @@ def main():
                OPENAI_API_KEY="local-only", OPENAI_BASE_URL=endpoint,
                HTTP_PROXY="http://127.0.0.1:1", HTTPS_PROXY="http://127.0.0.1:1",
                ALL_PROXY="http://127.0.0.1:1", NO_PROXY="127.0.0.1,localhost")
-    package, public_file = meta["package"], meta["public_test_file"]
-    if not (re.fullmatch(r"[a-z_]+", package) and re.fullmatch(r"test_[a-z_]+\.py", public_file)):
-        raise SystemExit("invalid package or public test file in task.json")
-    # Prompt v2 (2026-12-05 16:20): package and test file names come from task.json. For parcel-ledger
-    # the only wording change from v1 is "rewrite each ledger module" -> "write each module ... (create
-    # new modules if the spec requires them)".
-    prompt = (
-        "Fix the disposable Python package in the current project using only the terminal tool inside it. "
-        f"You have at most {max_turns} tool calls, so plan for about 6: "
-        f"(1) in one command, print TASK.md, every file in {package}/ and {public_file}, and run the tests; "
-        f"(2)-(4) write each {package} module that needs changes with its complete source, one command each "
-        "(create new modules if the spec requires them); "
-        "(5) run the tests; (6) only if anything fails, fix and rerun. "
-        "TASK.md is the specification: hidden checks also test every rule in it, not just the visible tests. "
-        f"Do not edit {public_file} or TASK.md, and do not write scratch or probe scripts. Standard library only. "
-        f'Run tests with "{py}" -B -m unittest -v. '
-        "As soon as the tests pass, stop calling tools and reply with a short summary of each file changed. "
-        "Observe all tool safety and approval rules."
-    )
+    prompt, prompt_version = build_prompt(meta, max_turns, py)
     command = [str(python), "-m", "hermes_cli.main", "chat", "--oneshot", "-q", prompt,
                "--provider", "custom", "--base-url", endpoint, "--api-key", "local-only",
                "-m", model, "-t", "terminal"]
@@ -132,7 +163,7 @@ def main():
                     calls.extend(json.loads(raw))
     shutil.copytree(fixture, output / "fixture-final", ignore=shutil.ignore_patterns("__pycache__"))
     passed = (agent_run["returncode"] == 0 and protected_ok and not outside and public == 0 and hidden_exit == 0)
-    result = {"passed": passed, "task": args.task, "task_version": meta.get("version"), "prompt_version": 2,
+    result = {"passed": passed, "task": args.task, "task_version": meta.get("version"), "prompt_version": prompt_version,
               "model": model,
               "context": args.context, "max_turns": max_turns, "agent_seconds": round(agent_seconds, 3),
               "harness_version": 2, "agent_timed_out": agent_run["timed_out"],
