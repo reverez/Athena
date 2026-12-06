@@ -120,11 +120,42 @@ def recover(echo=print):
     return s
 
 
-def ensure(model, context=None, echo=print, **kw):
-    """Make sure `model` is the ready session, switching (stop then start) if another model is loaded."""
+def readmission(s):
+    """Measure and decide (no action) whether the ready Strata session should be relaunched with another
+    RAM budget. See resource_supervisor.readmit."""
+    import psutil
+    import resource_supervisor as rs  # scripts/ is on sys.path via paths
+    if not s or s.get("engine") != "strata" or not s.get("ram_budget_gib"):
+        return None
+    pids = [r["pid"] for r in s.get("engine_processes", [])
+            if r["name"].lower() in rs.EngineMeter.ENGINE_NAMES and ownership.still_ours(r) is not None]
+    m = rs.EngineMeter(gpu_every_s=1e9).read(pids)
+    import datetime
+    started = s.get("ready_at") or s.get("started")
+    age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(started)).total_seconds() \
+        if started else 0
+    return rs.readmit(s["ram_budget_gib"], psutil.virtual_memory().available / 2**30, m.get("engine_wset_gib"),
+                      s["context"], age)
+
+
+def ensure(model, context=None, echo=print, adapt=False, **kw):
+    """Make sure `model` is the ready session, switching (stop then start) if another model is loaded.
+    adapt=True (only at a boundary where no request is in flight, e.g. between task steps): relaunch the
+    engine with a re-admitted RAM budget when resource_supervisor.readmit says so. Decisions are logged
+    to state/readmission.jsonl."""
     model = registry.resolve(model)
     s = ready()
     if s and s["model"] == model and (context is None or s["context"] == context):
+        if adapt:
+            d = readmission(s)
+            if d:
+                with (STATE / "readmission.jsonl").open("a", encoding="utf-8") as f:
+                    f.write(json.dumps({"utc": utc(), "session": s.get("receipt_dir"), **d}) + "\n")
+                if d["action"] in ("upgrade", "downgrade"):
+                    echo(f"re-admission: {d['action']} RAM budget {d['current_gib']} -> {d['target_gib']} GiB "
+                         f"({d['reason']}); relaunching at this step boundary")
+                    stop(echo=echo)
+                    return start(model, context=s["context"], echo=echo, **kw)
         touch()
         return s
     if s:

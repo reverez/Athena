@@ -50,12 +50,12 @@ def main():
     a = ap.parse_args()
     task_dir = BENCH / a.task
     meta = json.loads((task_dir / "task.json").read_text(encoding="utf-8"))
-    out = ROOT / "experiments" / f"selfcheck-{a.task}-{stamp()}"
-    out.mkdir(parents=True)
     held = lease.holder()
     s = session.current()
     if held and not (s and s.get("status") == "ready"):
         raise SystemExit(f"inference lease held by {held.get('purpose')}; not overlapping")
+    out = ROOT / "experiments" / f"selfcheck-{a.task}-{stamp()}"
+    out.mkdir(parents=True)
     accept = [{"kind": "command", "command": "python -B -m unittest -v", "description": "visible unit tests"}]
     steps = workflows.build("multi-file", OBJECTIVE, accept, True, self_check=not a.no_self_check)
     t = tasks.create(OBJECTIVE, "multi-file", steps, mode="autonomous", source=str(task_dir / "fixture"),
@@ -84,12 +84,13 @@ def main():
                     if p.is_file() and p.suffix in (".md", ".json", ".log", ".txt"))
     result["hidden_test_referenced_by_agent"] = "hidden_test" in logs
     h = result["hidden_final"]
+    result["warnings"] = t.get("warnings", [])
     result["pass"] = (t["status"] == "done" and h["total"] == meta["hidden_checks"] and h["passed"] == h["total"]
                       and not result["outside_editable"] and not result["protected_changed"])
     (out / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("status", "wall_s", "hidden_before_selfcheck", "hidden_final",
                                              "agent_requirements", "changed_files", "outside_editable",
-                                             "protected_changed", "hidden_test_referenced_by_agent", "pass")
+                                             "protected_changed", "hidden_test_referenced_by_agent", "warnings", "pass")
                       if k in result}, indent=2))
     print(f"result: {out / 'result.json'}")
     return 0 if result["pass"] else 1

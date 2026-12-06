@@ -201,7 +201,8 @@ def main():
     telemetry.write(json.dumps({**first, "stage": "start", "level": "ok"}) + "\n")
     sup = {"samples": 1, "last": first["time"], "abort": None, "sampler_errors": 0,
            "max_gpu_temp_c": first.get("gpu_temp_c"), "max_page_write_mib_s": first.get("page_write_mib_s"),
-           "max_commit_ratio": first.get("commit_ratio")}
+           "max_commit_ratio": first.get("commit_ratio"), "engine": {}}
+    meter = rs.EngineMeter()
 
     def supervise_tick(stage):
         """Sample about every 2 s, record JSONL telemetry and apply the pure policy."""
@@ -216,6 +217,18 @@ def main():
                       "sampler_error": repr(e)}
         sup["last"] = now
         sup["samples"] += 1
+        try:  # engine-only accounting (owned strata.exe records); never disables supervision
+            pids = [pid for pid, rec in workers.items() if rec[2] == "strata.exe" and _still_ours(rec) is not None]
+            m = meter.read(pids)
+            sample.update(m)
+            for k, v in m.items():
+                if k in ("engine_read_gib", "engine_write_gib"):
+                    sup["engine"].setdefault(stage, {})[k] = v
+                    sup["engine"][k] = v
+                elif v is not None:
+                    sup["engine"]["max_" + k] = max(sup["engine"].get("max_" + k, 0), v)
+        except Exception as e:  # noqa: BLE001
+            sample["engine_meter_error"] = repr(e)
         decision = rs.evaluate(sample, sup_state, policy)
         for key, field in (("max_gpu_temp_c", "gpu_temp_c"), ("max_page_write_mib_s", "page_write_mib_s"),
                            ("max_commit_ratio", "commit_ratio")):
@@ -304,7 +317,10 @@ def main():
             "system_read_gib": round((end["disk_read_bytes"] - first["disk_read_bytes"]) / 2**30, 3),
             "minimum_available_gib": round(minimum / 2**30, 2),
             "max_gpu_temp_c": sup["max_gpu_temp_c"], "max_page_write_mib_s": sup["max_page_write_mib_s"],
-            "max_commit_ratio": sup["max_commit_ratio"],
+            "max_commit_ratio": sup["max_commit_ratio"], "engine": sup["engine"],
+            "memory_accounting": rs.memory_accounting(admission or {"available_gib": round(first["available_gib"], 2)},
+                                                      args.ram_budget_gib or 0,
+                                                      {"min_available_gib": minimum / 2**30, "engine": sup["engine"]}),
             "owned_pids": sorted(workers), "cleanup": cleanup, "strata_processes_after_cleanup": leftover,
             "port_free_after_cleanup": _port_free(args.port),
             "unavailable_sensors": rs.Sampler.UNAVAILABLE,

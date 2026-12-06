@@ -1,0 +1,26 @@
+{
+  "id": "ticket-quote",
+  "version": 1,
+  "created": "2026-12-05",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark; written after the self-check was designed, never used to tune it",
+  "split": "held-out",
+  "kind": "parser bug fix + new pricing module",
+  "summary": "Fix tickets/order.py parsing (comments, case, sums, exact errors) and add tickets/pricing.py (family deal, tuesday senior, group discount with floor rounding, limits); export it",
+  "package": "tickets",
+  "public_test_file": "test_tickets.py",
+  "editable": [
+    "tickets/order.py",
+    "tickets/pricing.py",
+    "tickets/__init__.py",
+    "tickets/catalog.py"
+  ],
+  "protected": [
+    "test_tickets.py",
+    "TASK.md"
+  ],
+  "public_tests": "python -B -m unittest -v",
+  "hidden_checks": 15,
+  "files_needing_change": 3,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}

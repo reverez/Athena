@@ -63,8 +63,23 @@ def main(argv=None):
     sup_state = rs.State(started=first["time"], disk_write_bytes0=first["disk_write_bytes"])
     telemetry = (receipt_dir / "telemetry.jsonl").open("a", encoding="utf-8")
     summary = {"samples": 0, "warnings": [], "abort": None, "min_available_gib": first["available_gib"],
-               "max_gpu_temp_c": first.get("gpu_temp_c"), "last": 0.0}
+               "max_gpu_temp_c": first.get("gpu_temp_c"), "last": 0.0, "engine": {}}
     writers0 = rs.top_writers()
+    meter = rs.EngineMeter()
+
+    def engine_metrics():
+        if engine is None:
+            return {}
+        pids = [r["pid"] for r in engine.owned.values()
+                if r["name"].lower() in rs.EngineMeter.ENGINE_NAMES and ownership.still_ours(r) is not None]
+        m = meter.read(pids)
+        e = summary["engine"]
+        for k, v in m.items():
+            if k == "engine_read_gib" or k == "engine_write_gib":
+                e[k] = v
+            elif v is not None:
+                e["max_" + k] = max(e.get("max_" + k, 0), v)
+        return m
 
     def tick(stage):
         now = time.monotonic()
@@ -75,6 +90,10 @@ def main(argv=None):
             sample = sampler.sample()
         except Exception as e:  # noqa: BLE001
             sample = {"time": now, "available_gib": psutil.virtual_memory().available / 2**30, "sampler_error": repr(e)}
+        try:
+            sample.update(engine_metrics())
+        except Exception as e:  # noqa: BLE001 - accounting must never disable supervision
+            sample["engine_meter_error"] = repr(e)
         decision = rs.evaluate(sample, sup_state, policy)
         summary["samples"] += 1
         if sample.get("available_gib") is not None:
@@ -94,8 +113,8 @@ def main(argv=None):
             state["engine_processes"] = list(engine.owned.values())
 
     exit_code = 0
+    budget = None
     try:
-        budget = None
         if spec["engine"] == "strata":
             avail = psutil.virtual_memory().available / 2**30
             if avail < spec.get("min_free_gib", 12):
@@ -155,6 +174,8 @@ def main(argv=None):
             "max_gpu_temp_c": summary["max_gpu_temp_c"],
             "system_write_gib": round((end["disk_write_bytes"] - first["disk_write_bytes"]) / 2**30, 3),
             "system_read_gib": round((end["disk_read_bytes"] - first["disk_read_bytes"]) / 2**30, 3),
+            "engine": summary["engine"], "memory_accounting": rs.memory_accounting(state.get("admission"), budget,
+                                                                                    summary),
             "stop": stop_report, "top_logical_writers": rs.writer_deltas(writers0, rs.top_writers(), 10),
             "unavailable_sensors": rs.Sampler.UNAVAILABLE})
         final = "failed" if exit_code and state["status"] in ("starting", "failed") else "stopped"

@@ -23,6 +23,7 @@ from hermeslab import (context, lease, ownership, paths, router, runner, sandbox
                        tasks, workflows)
 from hermeslab import hermes as hermes_mod  # noqa: E402
 from hermeslab import __main__ as cli  # noqa: E402
+REAL_RUN_AGENT = hermes_mod.run_agent
 
 assert str(paths.STATE).startswith(TMP), "tests must use temporary state"
 failures = []
@@ -312,7 +313,7 @@ def sc_task(**plan):
     sc_calls.clear()
     sc_plan.clear()
     sc_plan.update(plan)
-    steps = workflows.build("multi-file", "Make double correct for all ints", accept, True)
+    steps = workflows.build("multi-file", "Make double correct for all ints", accept, True, self_check=True)
     t = tasks.create("Make double correct for all ints", "multi-file", steps, mode="autonomous", source=str(src),
                      acceptance=accept)
     return runner.run(t["id"], echo=quiet)
@@ -323,9 +324,10 @@ t = sc_task()
 ids = [s["id"] for s in t["steps"]]
 check("self-check steps follow verify in code workflows", ids == ["inspect", "implement", "verify", "selfcheck", "recheck",
                                                                   "deliver"], ids)
-check("self-check is off when disabled and for report workflows",
-      "selfcheck" not in [s["id"] for s in workflows.build("multi-file", "x", accept, True, self_check=False)]
-      and "selfcheck" not in [s["id"] for s in workflows.build("doc", "x", [], True)])
+check("self-check is opt-in and never added to report workflows",
+      "selfcheck" not in [s["id"] for s in workflows.build("multi-file", "x", accept, True)]
+      and "selfcheck" not in [s["id"] for s in workflows.build("doc", "x", [], True, self_check=True)]
+)
 d = paths.TASKS / t["id"]
 summary = (d / "deliverables" / "summary.md").read_text(encoding="utf-8")
 check("self-check catches a spec gap the visible test missed", t["status"] == "done" and "x * 2\n" in
@@ -342,28 +344,59 @@ check("self-check prompt asks for quoted requirements and executable checks",
       "requirements.md" in sc_calls[0] and "spec_check.py" in sc_calls[0] and "never weaken" in sc_calls[0])
 check("final patch excludes the check files", ".hermeslab" not in (d / "deliverables" / "changes.patch").read_text(encoding="utf-8"))
 
-t = sc_task(fix_on=2)
-scs = next(s for s in t["steps"] if s["id"] == "selfcheck")
-check("failing requirement checks feed back into a second self-check attempt",
-      t["status"] == "done" and len(sc_calls) == 2 and scs["attempts"] == 2 and "REQ 2 FAIL" in sc_calls[1], (t["status"], len(sc_calls)))
+def kept_pre(t):
+    return "x >= 0" in (Path(t["workspace"]) / "pkg" / "calc.py").read_text(encoding="utf-8")
+
 
 t = sc_task(fix_on=9)
-check("requirement failures that persist end in needs-review", t["status"] == "needs-review" and len(sc_calls) == 2, t["status"])
+summary = (paths.TASKS / t["id"] / "deliverables" / "summary.md").read_text(encoding="utf-8")
+check("failing requirement checks: one attempt, pre-check code kept, warning reported, task done",
+      t["status"] == "done" and len(sc_calls) == 1 and kept_pre(t) and t["result"]["warnings"]
+      and "REQ 2 FAIL" in summary and "WARNING" in summary, (t["status"], len(sc_calls), t.get("warnings")))
+check("pre-check fallback keeps the self-check evidence files",
+      (Path(t["workspace"]) / ".hermeslab" / "spec_check.py").exists())
 
 t = sc_task(count=False)
-rc = next(s for s in t["steps"] if s["id"] == "recheck")
-check("a check script that reports no count does not pass", t["status"] == "needs-review"
-      and "did not report" in (rc["result"] or {}).get("reason", ""), rc["result"])
+check("a check script that reports no count does not pass (warning, pre-check code kept)",
+      t["status"] == "done" and kept_pre(t) and "did not report" in " ".join(t["result"]["warnings"]), t.get("warnings"))
 
 t = sc_task(write=False)
-check("self-check without its files needs review", t["status"] == "needs-review", t["status"])
+check("self-check without its files: warning, pre-check code kept", t["status"] == "done" and kept_pre(t)
+      and t["result"]["warnings"], t.get("warnings"))
+
+
+def breaking_agent(prompt, sess, workspace, step_dir, **kw):
+    out = sc_agent(prompt, sess, workspace, step_dir, **kw)
+    if "Independent requirements check" in prompt:
+        (Path(workspace) / "pkg" / "calc.py").write_text("def double(x):\n    return 0\n", encoding="utf-8")
+    return out
+
+
+hermes_mod.run_agent = breaking_agent
+t = sc_task()
+check("a self-check that breaks the acceptance tests is discarded", t["status"] == "done" and kept_pre(t)
+      and t["result"]["warnings"], t.get("warnings"))
+hermes_mod.run_agent = sc_agent
 
 t = sc_task(rc=1)
-check("self-check that used its whole turn budget is still judged by the re-run", t["status"] == "done", t.get("error"))
+check("self-check that used its whole turn budget is still judged by the re-run", t["status"] == "done"
+      and not t["result"]["warnings"] and not kept_pre(t), t.get("warnings"))
 
 # retrieval
 hits =context.retrieve(src, "interval coverage demo")
 check("retrieval finds the README passage", hits and hits[0]["path"] == "README.md", hits[:1])
+
+# leftover Hermes gateway: a grandchild that outlives the one-shot chat is ended at the step's end
+GRANDCHILD = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(90)'], "
+              "creationflags=subprocess.DETACHED_PROCESS); time.sleep(2)")
+real_env = hermes_mod.profile_env
+hermes_mod.profile_env = lambda profile, *a, **k: (profile.mkdir(parents=True, exist_ok=True),
+                                                  ([sys.executable, "-c", GRANDCHILD, "x"], dict(os.environ)))[1]
+out = REAL_RUN_AGENT("p", {"port": 1}, Path(TMP), Path(TMP) / "gw-step", timeout=60)
+hermes_mod.profile_env = real_env
+lc = out.get("leftover_cleanup") or {}
+check("a leftover gateway-like grandchild is terminated after a normal exit",
+      out["returncode"] == 0 and len(lc.get("terminated", [])) == 1 and not lc.get("refused"), out)
 
 server.shutdown()
 print("\nALL PASSED" if not failures else f"\n{len(failures)} FAILED: {failures}")

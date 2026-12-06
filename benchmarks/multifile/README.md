@@ -9,6 +9,7 @@ small Python package with a spec (`TASK.md`) the agent must follow; visible test
 | shift-roster | new module (`roster/conflicts.py`) + export | 2 | 12 | 3 |
 | sensor-refactor | cross-file refactor into new `sensors/convert.py` + fixes | 4 | 13 | 3 |
 | library-fines | bug fix (grace, cap, error message) + new `loans/report.py` (plural, format, tie order) | 3 | 13 | 5 |
+| ticket-quote | parser fix (comments, case, sums, exact errors) + new `tickets/pricing.py` (family deal, day price, floored group discount) | 3 | 15 | 6 |
 
 Layout per task: `fixture/` (copied into the agent's disposable workspace), `hidden_test.py` (never
 copied; reports `N/M hidden checks passed`, every check independent), `reference/` (my solution,
@@ -19,7 +20,7 @@ turn budget).
 `sensor-refactor` verifies the refactor by behaviour: the hidden check replaces `to_celsius` with a
 stand-in and requires both modules to follow it, so leftover conversion arithmetic fails.
 
-Validate without a model (must print `4/4 tasks valid`):
+Validate without a model (must print `5/5 tasks valid`):
 
     python -B scripts/Test-MultiFileTask.py --task all
 
@@ -31,6 +32,6 @@ A pass requires Hermes exit 0, public and hidden green, protected files unchange
 the editable list. Generated code is reviewed manually and hash-recorded in the run's `review.json`.
 Never tune a task on its own results; new variants get a new task id or version.
 
-`library-fines` was written after the requirement self-check was designed and is used to evaluate it; it was never used to tune the self-check prompt. Evaluate through the v0.1 runtime (scores hidden checks before and after the self-check from the same run):
+`library-fines` and `ticket-quote` were written after the requirement self-check was designed and are used to evaluate it; they were never used to tune the self-check prompt. Evaluate through the v0.1 runtime (scores hidden checks before and after the self-check from the same run):
 
     python -B scripts/Eval-SelfCheck.py --task library-fines

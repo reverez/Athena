@@ -102,6 +102,20 @@ def run_agent(prompt, session, workspace: Path, step_dir: Path, max_turns=14, to
             time.sleep(0.5)
         if proc.poll() is None:
             outcome["cleanup"] = ownership.terminate_owned(list(owned.values()))
+        else:
+            # Hermes one-shot chat leaves a detached `gateway run --idle-exit` (~316 MiB) that lives up to
+            # gateway.unmanaged_idle_exit_seconds (600 s) after the chat exits. Its HERMES_HOME is this step's
+            # private profile, so nothing reuses it: end the step's verified-owned leftovers now.
+            left = [r for r in owned.values() if ownership.alive(r)]
+            if left:
+                mib = 0
+                for r in left:
+                    p = ownership.still_ours(r)
+                    try:
+                        mib += p.memory_info().rss / 2**20 if p else 0
+                    except psutil.Error:
+                        pass
+                outcome["leftover_cleanup"] = dict(ownership.terminate_owned(left), rss_mib=round(mib))
     outcome.update(returncode=proc.poll(), seconds=round(time.monotonic() - t, 1), **read_state(profile))
     outcome["tool_call_count"] = len(outcome.pop("tool_calls"))
     return outcome

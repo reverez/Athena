@@ -159,7 +159,7 @@ def cmd_agent(a):
 # ---------------------------------------------------------------------------- tasks
 def cmd_submit(a):
     acceptance = [{"kind": "command", "command": c, "description": c} for c in a.accept or []]
-    steps = workflows.build(a.workflow, a.objective, acceptance, bool(a.source), self_check=not a.no_self_check)
+    steps = workflows.build(a.workflow, a.objective, acceptance, bool(a.source), self_check=a.self_check)
     t = tasks.create(a.objective, a.workflow, steps, mode=a.mode, source=a.source, acceptance=acceptance,
                      criteria=a.criterion or [], permissions={"max_agent_turns": a.max_turns})
     echo(f"created {t['id']} ({a.workflow}, {a.mode}) with {len(steps)} steps")
@@ -210,6 +210,8 @@ def cmd_show(a):
         echo(f"  [{s['status']:8}] {s['id']:12} {s['title']}  " + "  ".join(b for b in bits if b))
     if t.get("error"):
         echo(f"error: {t['error']}")
+    for w in t.get("warnings", []):
+        echo(f"warning: {w}")
     if t.get("awaiting_gate") and t["status"] == "awaiting-approval":
         echo(f"awaiting approval: {t['awaiting_gate']} -> hermeslab task approve {t['id']}")
     d = TASKS / t["id"] / "deliverables"
@@ -386,8 +388,9 @@ def main(argv=None):
     p.add_argument("--criterion", action="append", help="extra acceptance criterion in words")
     p.add_argument("--mode", choices=("plan", "supervised", "autonomous"), default="supervised")
     p.add_argument("--max-turns", type=int, default=14)
-    p.add_argument("--no-self-check", action="store_true",
-                   help="skip the requirement self-check in code-changing workflows")
+    p.add_argument("--self-check", action="store_true",
+                   help="experimental: after verify, an agent step writes one check per written requirement and "
+                        "fixes failures; its changes are kept only if everything then passes")
     p.add_argument("--run", action="store_true")
     p.add_argument("--detach", action="store_true")
     p.add_argument("--stop-after", action="store_true", help="stop the session when the task ends")
