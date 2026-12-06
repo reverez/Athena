@@ -799,5 +799,27 @@
     },
     "notLiveTested": "interactive Hermes TUI (needs a console); wrapper covered by a fake Hermes",
     "backups": "backups/*-20261206-pre-activity.py, backups/manifest-20261206-0310.json"
+  },
+  "p0_1AttendedValidation": {
+    "date": "2026-12-06",
+    "window": "14:04-15:05 UTC",
+    "issue": "#4",
+    "checkout": "3b40d79",
+    "idleMinutes": 3,
+    "result": "L1-L5 passed; cleanup verified in all 5 sessions",
+    "evidence": "https://github.com/reverez/Athena/issues/4#issuecomment-7459548085",
+    "sessions": [
+      "state/sessions/20261206-140543-qwen-flash-next",
+      "state/sessions/20261206-141756-qwen-flash-next",
+      "state/sessions/20261206-142243-qwen-flash-next",
+      "state/sessions/20261206-142646-qwen-flash-next",
+      "state/sessions/20261206-150220-qwen-flash-next"
+    ],
+    "fixes": {
+      "pr": "#103",
+      "merge": "88a8ba5",
+      "integratedCi": "47666659030"
+    },
+    "followUp": "Release A HOLD after the attached-idle check on 1a4dca0; correction #117 (e701521) awaits attended validation"
   }
 }
