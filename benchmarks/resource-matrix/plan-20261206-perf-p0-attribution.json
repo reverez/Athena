@@ -1,0 +1,53 @@
+{
+  "created": "2026-12-06",
+  "status": "NOT AUTHORIZED TO RUN: requires explicit owner approval, the canonical checkout, one attended lease and the resource supervisor. Backlog: docs/research/architecture-optimisation/implementation/performance-backlog.md",
+  "purpose": "PB-1 decode-stage attribution: does STRATA_DECODE_TIMING expose where decode time goes, and what does it cost?",
+  "controls": "same weights, engine 0.1.72, repair suite, 64K, 4 GiB, q4_0, DFlash2; one variable (STRATA_DECODE_TIMING); ABBA",
+  "settle_s": 45,
+  "arms": [
+    {
+      "id": "H1-base",
+      "group": "attribution",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "suite": "repair"
+    },
+    {
+      "id": "H2-timing",
+      "group": "attribution",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "engine_set": [
+        "STRATA_DECODE_TIMING=1"
+      ],
+      "tag": "dtiming",
+      "suite": "repair"
+    },
+    {
+      "id": "H3-timing",
+      "group": "attribution",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "engine_set": [
+        "STRATA_DECODE_TIMING=1"
+      ],
+      "tag": "dtiming",
+      "suite": "repair"
+    },
+    {
+      "id": "H4-base",
+      "group": "attribution",
+      "mode": "dflash2",
+      "max_runtime_s": 1800,
+      "context": 65536,
+      "ram_budget_gib": 4,
+      "suite": "repair"
+    }
+  ]
+}
