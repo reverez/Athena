@@ -1,7 +1,7 @@
 """Append-only, hash-chained experiment ledger (``ledger.jsonl``) and its human view (``results.tsv``).
 
 Every record carries ``seq``, ``prev`` (the previous record's hash) and ``hash`` (sha256 of the canonical record
-without ``hash``). Editing, reordering or deleting any record breaks the chain and ``verify`` reports where.
+without ``hash``). The chain detects changes or missing records within the retained sequence.
 Lines are flushed and fsynced as they are written. On reopen, a torn final line (the process died mid-write) is
 moved to a sidecar file and reported; any other damage refuses to open.
 
@@ -10,6 +10,8 @@ durations, chain hashes), so two runs of the same spec with deterministic stubs 
 """
 import json
 import os
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import hashing
@@ -23,6 +25,10 @@ class LedgerCorrupt(RuntimeError):
     pass
 
 
+class RunBusy(RuntimeError):
+    """Another writer holds the experiment run directory."""
+
+
 def record_hash(rec):
     return hashing.json_hash({k: v for k, v in rec.items() if k != "hash"})
 
@@ -31,6 +37,8 @@ def verify_records(records):
     """List of problems; empty when the chain is intact."""
     problems, prev = [], GENESIS
     for i, rec in enumerate(records):
+        if not isinstance(rec, dict):
+            return [*problems, f"record {i}: expected an object"]
         if rec.get("seq") != i:
             problems.append(f"record {i}: seq {rec.get('seq')} out of order")
         if rec.get("prev") != prev:
@@ -62,7 +70,7 @@ def verify(path):
         records, torn = _read(path)
     except LedgerCorrupt as e:
         return [str(e)]
-    problems = verify_records(records)
+    problems = verify_records(records) if records else [f"{path}: no complete records"]
     if torn:
         problems.append(f"torn final line ({len(torn)} bytes) after record {len(records) - 1}")
     return problems
@@ -86,26 +94,53 @@ class Ledger:
         self.tsv_path = self.run_dir / "results.tsv"
         self.records = []
         self.torn_tail = None
+        self._writable = False
 
     @classmethod
+    @contextmanager
     def open(cls, run_dir):
+        """Hold the exclusive writer lock through replay, evaluation and summary writes."""
         led = cls(run_dir)
         led.run_dir.mkdir(parents=True, exist_ok=True)
-        records, torn = _read(led.path)
-        problems = verify_records(records)
-        if problems:
-            raise LedgerCorrupt(f"{led.path}: " + "; ".join(problems))
-        if torn:
-            # Preserve the evidence, then cut the file back to the last complete record.
-            side = led.run_dir / f"ledger.torn-{len(records)}.bin"
-            side.write_bytes(torn)
-            with open(led.path, "r+b") as f:
-                f.truncate(f.seek(0, os.SEEK_END) - len(torn))
-            led.torn_tail = {"bytes": len(torn), "saved_to": side.name}
-        led.records = records
-        return led
+        with (led.run_dir / "ledger.lock").open("a+b") as guard:
+            guard.seek(0)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise RunBusy(f"cannot acquire exclusive writer lock for {led.run_dir}: {exc}") from exc
+            records, torn = _read(led.path)
+            problems = verify_records(records)
+            if problems:
+                raise LedgerCorrupt(f"{led.path}: " + "; ".join(problems))
+            if torn:
+                # Preserve the evidence before truncating, even after a second interruption at the same offset.
+                with tempfile.NamedTemporaryFile(dir=led.run_dir, prefix=f"ledger.torn-{len(records)}-",
+                                                 suffix=".bin", delete=False) as side:
+                    side.write(torn)
+                    side.flush()
+                    os.fsync(side.fileno())
+                with open(led.path, "r+b") as f:
+                    f.truncate(f.seek(0, os.SEEK_END) - len(torn))
+                    f.flush()
+                    os.fsync(f.fileno())
+                led.torn_tail = {"bytes": len(torn), "saved_to": Path(side.name).name}
+            led.records = records
+            led._writable = True
+            try:
+                yield led
+            finally:
+                led._writable = False
 
     def append(self, kind, **fields):
+        if not self._writable:
+            raise RunBusy("ledger writer lock is not held")
         rec = {"seq": len(self.records), "prev": self.records[-1]["hash"] if self.records else GENESIS,
                "kind": kind, **fields}
         rec["hash"] = record_hash(rec)
@@ -121,6 +156,8 @@ class Ledger:
         return [r for r in self.records if r["kind"] in kinds]
 
     def write_tsv(self):
+        if not self._writable:
+            raise RunBusy("ledger writer lock is not held")
         rows = ["\t".join(TSV_COLUMNS)]
         for r in self.records:
             if r["kind"] not in ("baseline", "candidate", "reproduction", "stop", "final"):

@@ -21,6 +21,7 @@ import tempfile
 import traceback
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -290,12 +291,66 @@ lines2 = (base2 / "run" / "ledger.jsonl").read_text(encoding="utf-8").splitlines
 (tampered / "ledger.jsonl").write_text("\n".join(lines2[:4] + lines2[5:]) + "\n", encoding="utf-8")
 check("deleted record detected", bool(ledger.verify(tampered / "ledger.jsonl")))
 try:
-    ledger.Ledger.open(tampered)
-    check("corrupt ledger refuses to open", False)
+    with ledger.Ledger.open(tampered):
+        check("corrupt ledger refuses to open", False)
 except ledger.LedgerCorrupt:
     check("corrupt ledger refuses to open (no resume on a broken chain)", True)
 with redirect_stdout(io.StringIO()):
     check("CLI verify fails on a tampered ledger", cli.main(["verify", str(tampered)]) == 1)
+
+print("== single writer and resume artifacts")
+check("missing ledger does not verify", bool(ledger.verify(TMP / "ledger-missing.jsonl")))
+check("non-object ledger records are reported as corrupt", bool(ledger.verify_records([[]])))
+lock_dir = TMP / "writer-check"
+with ledger.Ledger.open(lock_dir) as writer:
+    writer.append("header")
+    child = subprocess.run(
+        [sys.executable, "-B", "-c",
+         "from hermeslab.experiments.ledger import Ledger, RunBusy\n"
+         "import sys\n"
+         "try:\n"
+         "    with Ledger.open(sys.argv[1]) as led: led.append('unexpected')\n"
+         "except RunBusy: sys.exit(7)\n",
+         str(lock_dir)], cwd=ROOT, capture_output=True, text=True, timeout=15)
+    check("a second process cannot enter the run writer", child.returncode == 7, child.stderr)
+    check("a refused writer does not change the ledger", len(ledger._read(writer.path)[0]) == 1)
+try:
+    writer.append("unexpected")
+    check("closed writer cannot mutate the ledger", False)
+except ledger.RunBusy:
+    check("closed writer cannot mutate the ledger", True)
+with ledger.Ledger.open(lock_dir) as writer:
+    writer.append("done")
+check("another writer can acquire after the holder closes", not ledger.verify(writer.path))
+
+sidecar = base1 / "run" / "candidates" / "c0004.changes.json"
+original = sidecar.read_bytes()
+data = json.loads(original)
+data["changes"]["solver.py"] += "\n# benign archival discrepancy\n"
+sidecar.write_text(json.dumps(data), encoding="utf-8")
+try:
+    run(r1, base1 / "run", MAIN_SCRIPT)
+    check("resume refuses a retained sidecar with different content", False)
+except loop.ResumeMismatch as exc:
+    check("resume refuses a retained sidecar with different content", "change hash mismatch" in str(exc))
+finally:
+    sidecar.write_bytes(original)
+
+apply_changes = loop._apply
+
+
+def divergent_reconstruction(root, changes):
+    apply_changes(root, changes)
+    with (root / "solver.py").open("a", encoding="utf-8") as file:
+        file.write("\n# benign reconstruction discrepancy\n")
+
+
+try:
+    with patch.object(loop, "_apply", side_effect=divergent_reconstruction):
+        run(r1, base1 / "run", MAIN_SCRIPT)
+    check("resume verifies the reconstructed tree, not only its sidecar", False)
+except loop.ResumeMismatch as exc:
+    check("resume verifies the reconstructed tree, not only its sidecar", "tree hash mismatch" in str(exc))
 
 print("== evaluator integrity")
 r6, base6 = workspace()
@@ -378,6 +433,57 @@ check("seed-overfit candidate kept on search seeds but not reproduced on fresh s
       statuses(s16)[0] == ["keep"] and s16["decision"] == "not-reproduced" and not rep16["passed"]
       and "gates failed" in rep16["reason"])
 check("proposer exhausted is a stop reason", s16["stop_reason"] == "proposer-exhausted")
+
+
+print("== remaining budget checks")
+for invalid_requests in (-1, False, 1.5, "2"):
+    r_invalid, root_invalid = workspace()
+    s_invalid, _ = run(r_invalid, root_invalid / "run",
+                       [sp.solver(sp.LINEAR, "metadata test", inference_requests=invalid_requests)])
+    check(f"reject invalid request count {invalid_requests!r} without debiting it",
+          statuses(s_invalid)[0] == ["invalid"] and s_invalid["stop_reason"] == "invalid-inference-count"
+          and s_invalid["inference_requests"] == 0 and s_invalid["evaluations"] == 3)
+
+
+def metric_executor(command, metrics):
+    result = Path(command[command.index("--result") + 1])
+    result.write_text(json.dumps({"metrics": metrics}), encoding="utf-8")
+    return {"returncode": 0}
+
+
+for phase in ("baseline", "search", "repro"):
+    elapsed, evals = [0.0], []
+
+    def limited_executor(command, cwd, timeout_s, *rest):
+        tree = Path(command[command.index("--candidate") + 1]).name
+        section = "repro" if tree.startswith("repro-") else "baseline" if tree == "baseline" else "search"
+        evals.append((section, timeout_s))
+        if section == phase:
+            elapsed[0] += timeout_s
+        return metric_executor(command, {"correct": 1, "ops": 100 if "baseline" in tree else 50})
+
+    r_wall, root_wall = workspace(lambda s: s["budget"].update(wall_s=0.1, iterations=1))
+    s_wall, _ = run(r_wall, root_wall / "run", [sp.solver(sp.LINEAR, "deadline test")],
+                    executor=limited_executor, clock=lambda: elapsed[0])
+    check(f"wall limit clips every {phase} timeout and prevents another evaluation after expiry",
+          all(0 < timeout <= 0.1 for _, timeout in evals) and
+          [section for section, _ in evals].count(phase) == 1 and s_wall["decision"] != "promote",
+          (evals, s_wall["decision"]))
+
+
+def fresh_baseline_failure(command, *args):
+    tree = Path(command[command.index("--candidate") + 1]).name
+    return metric_executor(command, {"correct": 0 if tree == "repro-baseline" else 1,
+                                     "ops": 100 if "baseline" in tree else 50})
+
+
+r_fresh, root_fresh = workspace(lambda s: s["budget"].update(iterations=1))
+s_fresh, _ = run(r_fresh, root_fresh / "run", [sp.solver(sp.LINEAR, "fresh gate test")],
+                 executor=fresh_baseline_failure)
+repro = next(r for r in statuses(s_fresh)[1] if r["kind"] == "reproduction")
+check("fresh baseline gates must pass before evaluating or promoting the candidate",
+      s_fresh["decision"] == "not-reproduced" and repro["reason"] == "baseline failed gates on fresh seeds"
+      and not repro["repeats"])
 
 
 def crashing_executor(command, cwd, *a):

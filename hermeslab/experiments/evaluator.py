@@ -67,12 +67,14 @@ class Evaluator:
             out.append(part)
         return out
 
-    def evaluate(self, candidate_dir, seed, label):
+    def evaluate(self, candidate_dir, seed, label, remaining_wall):
         """One bounded evaluation. Returns a JSON-safe dict with status ok | crash | tampered.
 
         Paths in the returned record are relative to the run directory so ledgers from different machines or
         directories compare equal.
         """
+        if remaining_wall() <= 0:
+            return None
         before = self.check_pin()
         evals = self.run_dir / "evals"
         scratch = evals / f"scratch-{label}-s{seed}"
@@ -83,8 +85,11 @@ class Evaluator:
         log_path = evals / f"{label}-s{seed}.log"
         result_path.unlink(missing_ok=True)  # never reuse a stale result from an interrupted attempt
         try:
-            r = self.executor(self.command(candidate_dir, seed, result_path), scratch, self.timeout_s,
-                              self.memory_mib, self.max_processes, log_path)
+            command = self.command(candidate_dir, seed, result_path)
+            timeout = min(self.timeout_s, remaining_wall())
+            if timeout <= 0:
+                return None
+            r = self.executor(command, scratch, timeout, self.memory_mib, self.max_processes, log_path)
         except Exception as e:  # an executor failure is a crash of this evaluation, not of the engine
             r = {"returncode": None, "timed_out": False, "cancelled": False, "seconds": None,
                  "error": f"{type(e).__name__}: {e}"}

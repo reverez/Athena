@@ -14,8 +14,10 @@ Candidate trees are rebuilt from the baseline plus each ancestor's recorded chan
 without losing the ability to resume or reproduce.
 """
 import json
+import os
 import shutil
 import statistics
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,14 +27,15 @@ from . import spec as specmod
 from .evaluator import Evaluator, EvaluatorTampered
 from .ledger import Ledger, decision_digest
 
-ABORT_REASONS = {"baseline-hash-mismatch", "baseline-invalid", "evaluator-hash-mismatch", "evaluator-tampered"}
+ABORT_REASONS = {"baseline-hash-mismatch", "baseline-invalid", "evaluator-hash-mismatch", "evaluator-tampered",
+                 "invalid-inference-count"}
 
 
 @dataclass
 class Proposal:
     description: str
     changes: dict  # relative posix path -> full new text, or None to delete the file
-    inference_requests: int = 0
+    inference_requests: int = 0  # reported usage of a trusted proposer; no broker enforcement
 
 
 class ResumeMismatch(RuntimeError):
@@ -112,6 +115,9 @@ class Experiment:
     def wall(self):
         return round(self.wall_offset + (self.clock() - self.t0), 6)
 
+    def remaining_wall(self):
+        return max(0, self.spec["budget"]["wall_s"] - self.wall())
+
     def _append(self, kind, **fields):
         timing = {**fields.pop("timing", {}), "wall_s_used": self.wall()}
         return self.led.append(kind, **fields, timing=timing)
@@ -119,7 +125,7 @@ class Experiment:
     def _replay(self):
         st = {"baseline": None, "best": "baseline", "best_stat": None, "iterations": 0, "evaluations": 0,
               "inference": 0, "crashes": 0, "stop": None, "reproduction": None, "final": None,
-              "parents": {"baseline": None}, "pending": None, "history": [], "wall": 0.0}
+              "kept": {}, "pending": None, "history": [], "wall": 0.0}
         for r in self.led.records:
             st["wall"] = r.get("timing", {}).get("wall_s_used", st["wall"])
             k = r["kind"]
@@ -133,11 +139,14 @@ class Experiment:
                 st["pending"] = None
                 st["iterations"] += 1
                 st["evaluations"] += len(r.get("repeats", []))
-                st["inference"] += r.get("inference_requests", 0)
+                requests = r.get("inference_requests", 0)
+                if type(requests) is not int or requests < 0:
+                    raise ResumeMismatch("ledger contains an invalid inference request count")
+                st["inference"] += requests
                 st["history"].append({key: r.get(key) for key in ("candidate", "parent", "status", "reason", "stat")})
                 if r["status"] == "keep":
                     st["best"], st["best_stat"] = r["candidate"], r["stat"]
-                    st["parents"][r["candidate"]] = r["parent"]
+                    st["kept"][r["candidate"]] = r
                 if r["status"] == "crash":
                     st["crashes"] += 1
                 elif r["status"] in ("keep", "discard"):
@@ -158,12 +167,29 @@ class Experiment:
     def _materialize(self, cid, dest):
         """Baseline plus the recorded changes of every ancestor up to and including cid."""
         chain = []
-        while cid not in (None, "baseline"):
-            chain.append(cid)
-            cid = self.st["parents"][cid]
+        while cid != "baseline":
+            record = self.st["kept"][cid]
+            chain.append(record)
+            cid = record["parent"]
         _copy_tree(self.r["baseline_dir"], dest)
-        for anc in reversed(chain):
-            _apply(dest, json.loads(self._changes_file(anc).read_text(encoding="utf-8"))["changes"])
+        if hashing.tree_hash(dest) != self.spec["baseline"]["hash"]:
+            raise ResumeMismatch("copied baseline does not match the pinned baseline tree")
+        for record in reversed(chain):
+            anc = record["candidate"]
+            try:
+                data = json.loads(self._changes_file(anc).read_text(encoding="utf-8"))
+                changes = data["changes"]
+                if data.get("candidate") != anc or data.get("parent") != record["parent"]:
+                    raise ValueError("candidate or parent mismatch")
+                if check_change_paths(changes, self.spec["permitted_paths"], self.spec.get("prohibited_paths", [])):
+                    raise ValueError("candidate changes are outside the write scope")
+                if hashing.json_hash(changes) != record["changes_hash"]:
+                    raise ValueError("change hash mismatch")
+                _apply(dest, changes)
+                if hashing.tree_hash(dest) != record["tree_hash"]:
+                    raise ValueError("reconstructed tree hash mismatch")
+            except (OSError, TypeError, ValueError, KeyError) as exc:
+                raise ResumeMismatch(f"cannot restore {anc}: {exc}") from exc
         return dest
 
     def _sources(self, root):
@@ -190,14 +216,18 @@ class Experiment:
         repeats = []
         for seed in seeds:
             try:
-                rep = self.evaluator.evaluate(tree, seed, label)
+                rep = self.evaluator.evaluate(tree, seed, label, self.remaining_wall)
             except EvaluatorTampered as e:  # changed between evaluations: nothing ran for this seed
                 repeats.append({"seed": seed, "status": "tampered", "reason": str(e)})
                 return "tampered", str(e), repeats
+            if rep is None:
+                return "budget-wall", "wall budget exhausted before evaluation", repeats
             if rep["status"] == "ok":
                 rep["gates"] = specmod.gate_results(self.spec["gates"], rep["metrics"])
                 rep["gates_passed"] = all(g["passed"] for g in rep["gates"])
             repeats.append(rep)
+            if rep["status"] != "tampered" and self.remaining_wall() <= 0:
+                return "budget-wall", "wall budget exhausted during evaluation", repeats
             if rep["status"] != "ok":
                 return rep["status"], rep.get("reason"), repeats
         return "ok", None, repeats
@@ -222,12 +252,12 @@ class Experiment:
             status, reason = "invalid", f"primary metric {self.spec['metrics']['primary']!r} missing or not numeric"
         elif status == "tampered":
             status = "invalid"
-        rec = self._append("baseline", candidate="baseline", status="ok" if status == "ok" else "invalid",
-                           reason=reason, stat=stat, repeats=repeats, tree_hash=self.r["spec"]["baseline"]["hash"])
-        self.st = self._replay()
-        if rec["status"] != "ok":
-            self._append("stop", reason="evaluator-tampered" if any(rp["status"] == "tampered" for rp in repeats)
-                         else "baseline-invalid", detail=reason)
+        self._append("baseline", candidate="baseline", status="ok" if status == "ok" else "invalid",
+                     reason=reason, stat=stat, repeats=repeats, tree_hash=self.spec["baseline"]["hash"])
+        if status != "ok":
+            stop = ("evaluator-tampered" if any(rp["status"] == "tampered" for rp in repeats)
+                    else "budget-wall" if status == "budget-wall" else "baseline-invalid")
+            self._append("stop", reason=stop, detail=reason)
 
     def _budget_stop(self):
         b, st, seeds = self.spec["budget"], self.st, self.spec["seeds"]
@@ -235,7 +265,7 @@ class Experiment:
             return "budget-iterations"
         if st["evaluations"] + len(seeds["search"]) + 2 * len(seeds["reproduction"]) > b["evaluations"]:
             return "budget-evaluations"  # always keep enough evaluations in reserve for the reproduction gate
-        if self.wall() >= b["wall_s"]:
+        if self.remaining_wall() <= 0:
             return "budget-wall"
         return None
 
@@ -254,6 +284,9 @@ class Experiment:
                "permitted_paths": list(spec["permitted_paths"]),
                "prohibited_paths": list(spec.get("prohibited_paths", []))}
         base = {"candidate": cid, "parent": parent}
+        if self.remaining_wall() <= 0:
+            shutil.rmtree(work, ignore_errors=True)
+            return "budget-wall"
         try:
             proposal = self.proposer.propose(ctx)
         except Exception as e:
@@ -265,7 +298,13 @@ class Experiment:
             shutil.rmtree(work, ignore_errors=True)
             return "proposer-exhausted"
         changes = proposal.changes if isinstance(proposal.changes, dict) else {}
-        req = proposal.inference_requests if isinstance(proposal.inference_requests, int) else 0
+        req = proposal.inference_requests
+        if type(req) is not int or req < 0:
+            self._append("candidate", **base, status="invalid", reason="invalid inference request count",
+                         description=str(proposal.description)[:500], repeats=[], inference_requests=0,
+                         reported_inference_requests=repr(req)[:100])
+            shutil.rmtree(work, ignore_errors=True)
+            return "invalid-inference-count"
         changes_hash = hashing.json_hash(proposal.changes if isinstance(proposal.changes, (dict, list)) else repr(
             proposal.changes))
         base.update(description=str(proposal.description)[:500], changes_hash=changes_hash, inference_requests=req)
@@ -284,9 +323,14 @@ class Experiment:
                           violations=[list(x) for x in bad])
         if st["inference"] + req > spec["budget"]["inference_requests"]:
             return finish("invalid", "inference budget exceeded", stop="budget-inference")
-        self._changes_file(cid).parent.mkdir(parents=True, exist_ok=True)
-        (self._changes_file(cid)).write_text(json.dumps({"candidate": cid, "parent": parent, "changes": changes},
-                                                        indent=1, sort_keys=True), encoding="utf-8")
+        sidecar = self._changes_file(cid)
+        sidecar.parent.mkdir(parents=True, exist_ok=True)
+        pending_sidecar = sidecar.with_suffix(".tmp")
+        with pending_sidecar.open("w", encoding="utf-8") as file:
+            json.dump({"candidate": cid, "parent": parent, "changes": changes}, file, indent=1, sort_keys=True)
+            file.flush()
+            os.fsync(file.fileno())
+        pending_sidecar.replace(sidecar)
         _apply(work, changes)
         after = hashing.tree_files(work)
         changed = _diff(before, after)
@@ -302,6 +346,8 @@ class Experiment:
         status, reason, repeats = self._evaluate_all(work, spec["seeds"]["search"], cid)
         if status == "tampered":
             return finish("invalid", "evaluator tampered: " + str(reason), repeats, stop="evaluator-tampered", **extra)
+        if status == "budget-wall":
+            return finish("crash", reason, repeats, stop="budget-wall", **extra)
         if status == "crash":
             stop = "consecutive-crashes" if st["crashes"] + 1 >= spec["stop"]["max_consecutive_crashes"] else None
             return finish("crash", reason, repeats, stop=stop, **extra)
@@ -328,10 +374,15 @@ class Experiment:
         if best == "baseline":
             return None
         seeds = spec["seeds"]["reproduction"]
+        if self.remaining_wall() <= 0:
+            return self._append("reproduction", candidate=best, seeds=seeds, passed=False,
+                                reason="wall budget exhausted before reproduction", baseline_repeats=[], repeats=[])
         work_b = self._materialize(best, self.run_dir / "work" / f"repro-{best}")
         work_0 = self._materialize("baseline", self.run_dir / "work" / "repro-baseline")
         try:
             s0, r0, base_reps = self._evaluate_all(work_0, seeds, "repro-baseline")
+            if s0 == "ok" and not all(rep["gates_passed"] for rep in base_reps):
+                s0 = "invalid"
             s1, r1, reps = self._evaluate_all(work_b, seeds, f"repro-{best}") if s0 == "ok" else ("skipped", None, [])
         finally:
             shutil.rmtree(work_b, ignore_errors=True)
@@ -339,6 +390,10 @@ class Experiment:
         rec = {"candidate": best, "seeds": seeds, "baseline_repeats": base_reps, "repeats": reps}
         if "tampered" in (s0, s1):
             return self._append("reproduction", **rec, passed=False, reason="evaluator tampered")
+        if "budget-wall" in (s0, s1):
+            return self._append("reproduction", **rec, passed=False, reason="wall budget exhausted during reproduction")
+        if s0 == "invalid":
+            return self._append("reproduction", **rec, passed=False, reason="baseline failed gates on fresh seeds")
         if s0 != "ok" or s1 != "ok":
             return self._append("reproduction", **rec, passed=False, reason=f"crash: {r0 or r1}")
         b_stat, stat = self._stat(base_reps), self._stat(reps)
@@ -354,7 +409,11 @@ class Experiment:
     # ---- driver ------------------------------------------------------------------------------------------------
     def run(self):
         self.t0 = self.clock()
-        self.led = Ledger.open(self.run_dir)
+        self.wall_offset = 0
+        with Ledger.open(self.run_dir) as self.led:
+            return self._run_locked()
+
+    def _run_locked(self):
         spec_hash = self.r["spec_hash"]
         if not self.led.records:
             self.led.append("header", schema=specmod.SCHEMA, engine_version=ENGINE_VERSION, experiment=self.spec["id"],
@@ -366,7 +425,11 @@ class Experiment:
             if hdr.get("kind") != "header" or hdr.get("spec_hash") != spec_hash:
                 raise ResumeMismatch(f"{self.led.path} was written for a different spec; refusing to resume")
             self.st = self._replay()
+            if self.st["best"] != "baseline":
+                with tempfile.TemporaryDirectory(dir=self.run_dir, prefix="verify-") as scratch:
+                    self._materialize(self.st["best"], Path(scratch) / "tree")
             if self.st["final"]:
+                self.led.write_tsv()
                 return self.summary()
             self.wall_offset = self.st["wall"]
             pending = self.st["pending"]
@@ -406,25 +469,28 @@ class Experiment:
             self._reproduce()
             self.st = self._replay()
         repro = self.st["reproduction"]
+        final_hash = self.evaluator.current_hash()
+        unchanged = final_hash == self.spec["evaluator"]["hash"]
+        if not unchanged and stop_reason not in ABORT_REASONS:
+            stop_reason = "evaluator-tampered"
         if stop_reason in ABORT_REASONS:
             decision = "aborted"
         elif self.st["best"] == "baseline":
             decision = "no-improvement"
         else:
             decision = "promote" if repro and repro["passed"] else "not-reproduced"
-        final_hash = self.evaluator.current_hash()
         self._append("final", decision=decision, stop_reason=stop_reason, best=self.st["best"],
                      best_stat=self.st["best_stat"],
                      baseline_stat=self.st["baseline"]["stat"] if self.st["baseline"] else None,
                      iterations=self.st["iterations"], evaluations=self.st["evaluations"],
                      inference_requests=self.st["inference"], evaluator_hash_final=final_hash,
-                     evaluator_unchanged=final_hash == self.spec["evaluator"]["hash"])
+                     evaluator_unchanged=unchanged)
         self.st = self._replay()
         shutil.rmtree(self.run_dir / "work", ignore_errors=True)
+        self.led.write_tsv()
         return self.summary()
 
     def summary(self):
-        self.led.write_tsv()
         f = self.st["final"]
         return {**{k: f[k] for k in ("decision", "stop_reason", "best", "best_stat", "baseline_stat", "iterations",
                                      "evaluations", "inference_requests", "evaluator_unchanged")},
