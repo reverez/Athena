@@ -47,6 +47,26 @@ uses the shared scrubbed process environment and retains Hermes's approval contr
 Tool processes run with the current user's filesystem and network permissions.
 The attended canary supplies egress evidence.
 
+The profile also pre-seeds Hermes's shared-metrics consent as off (`telemetry.shared_metrics`,
+with the offer version read from the installed source). hermeslab rewrites the profile at every
+launch, so without this the first-run offer appeared on every `agent` launch (P0-1, 2026-12-06).
+
+### Interactive agent lifecycle
+
+- An interactive Hermes is a client of the session. Its progress (session-store writes, running tool
+  processes) feeds the idle timer, so a long tool run keeps the session up. An attached but idle
+  Hermes does not.
+- If the session stops, the wrapper prints local recovery steps at once. When a compatible session
+  (same endpoint, model and context) is ready again, the open Hermes re-attaches and is again
+  counted. Before this, a Hermes left open across a restart stayed unregistered, and in P0-1 a
+  180.6 s tool run left the new session idle for about 182 s. If the session is still unavailable
+  when Hermes exits, the steps are printed again with the latest stop reason.
+- Hermes's own error text suggests `hermes fallback add`, and its exit text suggests
+  `hermes --resume`. hermeslab's banner and recovery steps say not to add a backup provider or
+  switch models, and to resume with `hermeslab agent --continue`. While Hermes runs, a provider or
+  fallback change in its profile configuration produces an immediate warning, and the next launch
+  rewrites the local-only configuration. This is detection after the fact, not enforcement (#11).
+
 ## Integration boundary (proposed, ADR-015)
 - **Hermes owns:** conversation, objective intake, memory, skills, context compression, tool use, delegation mechanics, worktree isolation of children, checkpoints, and optionally Kanban/goal state for long projects.
 - **Hermes-Lab owns:** the exclusive inference lease, admission, supervisor and receipts, engine/model lifecycle and switching, the inference broker endpoint Hermes points at, independent acceptance (commands outside the candidate's control, hidden checks), sandbox job objects, task deliverables and the evidence trail.
