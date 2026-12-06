@@ -648,20 +648,28 @@ sr.Supervision = lambda policy, **kw: real_sup(policy, FakeSampler(), None, eval
 sr.available_gib = lambda: 30.0
 sr.verify_model = lambda *a, **k: {"ok": True, "reason": "test"}
 sr.engines_running, sr.port_free = (lambda: []), (lambda p: True)
-saved_c = (canary.ROOT, canary.InferSSDEngine, canary.engines_running, canary.port_free)
+SAME_SECOND = "20261206-000000"  # both runs of each script below share one stamp: their receipts must not collide
+saved_c = (canary.ROOT, canary.InferSSDEngine, canary.engines_running, canary.port_free, canary.stamp)
 canary.ROOT = TMP / "canary-root"
 canary.InferSSDEngine = RaisingEngine
 canary.engines_running, canary.port_free = (lambda: []), (lambda p: True)
+canary.stamp = lambda: SAME_SECOND
 try:
     code = canary.main(["--skip-basic", "--port", "1"])
-    receipt = json.loads(next((TMP / "canary-root" / "experiments").glob("*/canary.json")).read_text())
+    c_exp = TMP / "canary-root" / "experiments"
+    first_c = c_exp / f"qwen36-canary-{SAME_SECOND}" / "canary.json"
+    receipt = json.loads(first_c.read_text())
     check("R5 canary: stop() exception -> exit 3, cleanup not ok", code == 3 and receipt["cleanup_ok"] is False,
           f"code={code} cleanup={receipt.get('cleanup')}")
     check("R5 canary: lease kept and recovery barrier written",
           receipt["lease_released"] is False and paths.LEASE.exists() and lease.recovery_required() is not None)
-    time.sleep(1.1)  # receipt directories are stamped per second
-    code2 = canary.main(["--skip-basic", "--port", "1"])
+    code2 = canary.main(["--skip-basic", "--port", "1"])  # same second: no sleep needed any more (#9)
     check("R5 canary: next run refused by the barrier (exit 2)", code2 == 2)
+    second_c = c_exp / f"qwen36-canary-{SAME_SECOND}-2" / "canary.json"
+    check("R6 canary: same-second rerun gets its own -2 receipt; the first is not overwritten",
+          second_c.exists() and json.loads(second_c.read_text())["status"] == "refused"
+          and json.loads(first_c.read_text())["exit_code"] == 3,
+          f"{sorted(p.name for p in c_exp.iterdir())}")
     lease.release(me)
     check("R5 barrier blocks even after the lease is released", raises(lambda: lease.acquire("x"),
                                                                         lease.RecoveryRequired))
@@ -671,30 +679,105 @@ try:
     for d in ("docs/evaluation.md", "docs/architecture.md", "docs/safety-policy.md"):
         (fake_p / d).parent.mkdir(parents=True, exist_ok=True)
         (fake_p / d).write_text("fixture text\n")
-    saved_p = (prefill.ROOT, prefill.wait_for_room, prefill.canary.InferSSDEngine, prefill.canary.post)
+    saved_p = (prefill.ROOT, prefill.wait_for_room, prefill.canary.InferSSDEngine, prefill.canary.post, prefill.stamp)
     prefill.ROOT = fake_p
     prefill.wait_for_room = lambda *a, **k: (0, 30.0)
     prefill.canary.InferSSDEngine = RaisingEngine
     prefill.canary.post = lambda port, body, timeout=0: ok_request(body)
+    prefill.stamp = lambda: SAME_SECOND
     try:
         code = prefill.main(["--order", "A", "--port", "1"])
-        receipt = json.loads(next((fake_p / "experiments").glob("*/prefill.json")).read_text())
+        p_exp = fake_p / "experiments"
+        first_p = p_exp / f"qwen36-prefill-{SAME_SECOND}" / "prefill.json"
+        receipt = json.loads(first_p.read_text())
         check("R5 prefill: stop() exception -> exit 3, arm failed, lease kept, barrier written",
               code == 3 and receipt["arms"][0]["status"] == "failed" and receipt["lease_released"] is False
               and lease.recovery_required() is not None, f"code={code} {receipt.get('cleanup')}")
         check("R5 prefill: retry evidence recorded for the unproven engine",
               "engine_cleanup_retry" in receipt["arms"][0])
-        time.sleep(1.1)  # receipt directories are stamped per second
-        code2 = prefill.main(["--order", "A", "--port", "1"])
+        code2 = prefill.main(["--order", "A", "--port", "1"])  # same second (#9)
         check("R5 prefill: next run refused by the barrier (exit 2)", code2 == 2)
+        second_p = p_exp / f"qwen36-prefill-{SAME_SECOND}-2" / "prefill.json"
+        check("R6 prefill: same-second rerun gets its own -2 receipt; the first is not overwritten",
+              second_p.exists() and json.loads(second_p.read_text())["status"] == "refused"
+              and json.loads(first_p.read_text())["exit_code"] == 3,
+              f"{sorted(p.name for p in p_exp.iterdir())}")
     finally:
-        prefill.ROOT, prefill.wait_for_room, prefill.canary.InferSSDEngine, prefill.canary.post = saved_p
+        (prefill.ROOT, prefill.wait_for_room, prefill.canary.InferSSDEngine, prefill.canary.post,
+         prefill.stamp) = saved_p
         lease.release(me)
         lease.clear_recovery(alive_fn=lambda r: False, engines_fn=lambda: [], port_free_fn=lambda p: True)
+
+    # receipt directory cannot be created at all: a clean refusal (exit 2) before any lease is taken, not a crash
+    blocked = TMP / "blocked-root"
+    blocked.mkdir()
+    (blocked / "experiments").write_text("a file where the receipt parent should be\n")
+    canary.ROOT = blocked
+    code = canary.main(["--skip-basic", "--port", "1"])
+    check("R6 canary: receipt directory write failure -> exit 2, no lease taken",
+          code == 2 and not paths.LEASE.exists() and lease.recovery_required() is None, f"code={code}")
+    saved_p2 = prefill.ROOT
+    prefill.ROOT = blocked
+    try:
+        code = prefill.main(["--order", "A", "--port", "1"])
+    finally:
+        prefill.ROOT = saved_p2
+    check("R6 prefill: receipt directory write failure -> exit 2, no lease taken",
+          code == 2 and not paths.LEASE.exists(), f"code={code}")
 finally:
     sr.Supervision, sr.available_gib, sr.verify_model = real_sup, real_avail, real_verify
     sr.engines_running, sr.port_free = real_engines, real_port
-    canary.ROOT, canary.InferSSDEngine, canary.engines_running, canary.port_free = saved_c
+    canary.ROOT, canary.InferSSDEngine, canary.engines_running, canary.port_free, canary.stamp = saved_c
+
+# --------------------------------------------------------------------------- R6 unique receipt directories (#9)
+r6 = TMP / "r6"
+fixed = lambda: SAME_SECOND  # noqa: E731
+made = [sr.new_run_dir(r6, "qwen36-canary", fixed) for _ in range(3)]
+check("R6 same-second sequential: base name kept, then -2, -3",
+      [p.name for p in made] == [f"qwen36-canary-{SAME_SECOND}", f"qwen36-canary-{SAME_SECOND}-2",
+                                 f"qwen36-canary-{SAME_SECOND}-3"], f"{[p.name for p in made]}")
+check("R6 replay compatibility: every name still matches qwen36-canary-*",
+      sorted(r6.glob("qwen36-canary-*")) == sorted(made))
+
+import threading as _th  # noqa: E402
+r6t, got, gate = TMP / "r6-threads", [], _th.Barrier(16)
+
+
+def racer():
+    gate.wait()
+    got.append(sr.new_run_dir(r6t, "qwen36-prefill", fixed))
+
+
+ths = [_th.Thread(target=racer) for _ in range(16)]
+for t in ths:
+    t.start()
+for t in ths:
+    t.join(10)
+check("R6 same-second threads: 16 racing runs get 16 distinct directories",
+      len(got) == 16 and len(set(got)) == 16 and len(list(r6t.iterdir())) == 16, f"{len(got)} {len(set(got))}")
+
+# separate processes racing on one stamp: mkdir is exclusive across processes too
+r6p = TMP / "r6-procs"
+racer_src = ("import sys; sys.path[:0] = [sys.argv[1], sys.argv[2]]; import supervised_run as sr; "
+             f"print(sr.new_run_dir(sys.argv[3], 'qwen36-trial', lambda: '{SAME_SECOND}').name)")
+procs = [subprocess.Popen([sys.executable, "-B", "-c", racer_src, str(ROOT), str(HERE), str(r6p)],
+                          stdout=subprocess.PIPE, text=True,
+                          env={**os.environ, "HERMESLAB_STATE": str(TMP / "state")}) for _ in range(6)]
+names = [p.communicate(timeout=60)[0].strip() for p in procs]
+check("R6 same-second processes: 6 racing processes get 6 distinct directories",
+      all(p.returncode == 0 for p in procs) and len(set(names)) == 6 and len(list(r6p.iterdir())) == 6, f"{names}")
+
+# exhaustion: a clean ReceiptDirError, and existing receipts are left untouched
+(made[0] / "canary.json").write_text('{"keep": true}')
+check("R6 exhausted suffixes -> ReceiptDirError, nothing overwritten",
+      raises(lambda: sr.new_run_dir(r6, "qwen36-canary", fixed, max_attempts=3), sr.ReceiptDirError)
+      and json.loads((made[0] / "canary.json").read_text()) == {"keep": True} and len(list(r6.iterdir())) == 3)
+
+# write failure: the parent is a file -> ReceiptDirError (an OSError subclass), not an uncaught FileExistsError
+(TMP / "r6-file").write_text("x")
+check("R6 write failure -> ReceiptDirError",
+      raises(lambda: sr.new_run_dir(TMP / "r6-file", "qwen36-canary", fixed), sr.ReceiptDirError)
+      and raises(lambda: sr.new_run_dir(TMP / "r6-file" / "sub", "qwen36-canary", fixed), sr.ReceiptDirError))
 
 
 print("ALL PASSED" if not failures else f"{len(failures)} FAILED: {failures}")
