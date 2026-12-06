@@ -21,7 +21,7 @@ Safety (scripts/supervised_run.py, PR #1 review):
   which blocks every later lease.acquire() until scripts/Clear-InferenceRecovery.py clears it after inspection.
 
 Status and exit code: completed 0, completed_model_negative 1, refused 2, failed/partial 3, aborted 4.
-Receipt: experiments/qwen36-canary-<stamp>/canary.json (+ telemetry.jsonl, launch.log, hermes step dirs).
+Receipt: experiments/qwen36-canary-<stamp>[-<n>]/canary.json (-n only when the name is taken) (+ telemetry.jsonl, launch.log, hermes step dirs).
 Run: runtimes/strata-0.2.24/control/python/python.exe -B scripts/Invoke-Qwen36Canary.py [--host-budget-mib N]
 """
 import argparse
@@ -231,8 +231,11 @@ def main(argv=None):
     ap.add_argument("--tasks", default="", help="comma-separated benchmarks/multifile tasks via Test-HermesMultiFileTask.py")
     a = ap.parse_args(argv)
 
-    out = ROOT / "experiments" / f"qwen36-{'trial' if a.tasks else 'canary'}-{stamp()}"
-    out.mkdir(parents=True)
+    try:  # unique per run, also for two runs in the same second; refuse cleanly before any lease or engine exists
+        out = sr.new_run_dir(ROOT / "experiments", f"qwen36-{'trial' if a.tasks else 'canary'}", stamp)
+    except sr.ReceiptDirError as e:
+        print(f"refused: no receipt directory: {e}", file=sys.stderr)
+        return sr.EXIT_REFUSED
     rec = {"model": MODEL, "engine": "inferssd", "context": a.context, "port": a.port, "started": utc(), "probes": {},
            "argv": sys.argv[1:] if argv is None else list(argv), "status": "preflight",
            "runtime": sr.runtime_identity(runtime_paths(), [Path(__file__), ROOT / "scripts" / "supervised_run.py"])}

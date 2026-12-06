@@ -40,6 +40,7 @@ import psutil
 import resource_supervisor as rs
 from hermeslab import lease, ownership, sandbox
 from hermeslab.engine import engines_running, port_free
+from hermeslab import paths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -358,6 +359,38 @@ class Supervision:
 
 def available_gib():
     return psutil.virtual_memory().available / 2**30
+
+
+# --------------------------------------------------------------------------- receipt directories
+
+class ReceiptDirError(OSError):
+    """No fresh receipt directory could be created. Raised before any lease or engine exists: callers refuse (exit 2)."""
+
+
+def new_run_dir(parent, prefix, stamp_fn=None, max_attempts=100):
+    """Create and return a fresh receipt directory parent/<prefix>-<stamp>, or <prefix>-<stamp>-<n> (n = 2, 3, ...)
+    when that name is taken, e.g. by another run started in the same second.
+
+    Each attempt is an exclusive mkdir (it fails if the directory exists, also across processes), so two runs never
+    share or overwrite a receipt directory. The unsuffixed name is unchanged, so existing receipts, sorting by name
+    and globs like qwen36-canary-* keep working. Raises ReceiptDirError when the parent cannot be created, a mkdir
+    fails for another reason (permissions, disk) or max_attempts names are taken."""
+    parent = Path(parent)
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ReceiptDirError(f"cannot create receipt parent {parent}: {e!r}"[:300]) from e
+    base = f"{prefix}-{(stamp_fn or paths.stamp)()}"
+    for n in range(1, max_attempts + 1):
+        d = parent / (base if n == 1 else f"{base}-{n}")
+        try:
+            d.mkdir()
+            return d
+        except FileExistsError:
+            continue
+        except OSError as e:
+            raise ReceiptDirError(f"cannot create receipt directory {d}: {e!r}"[:300]) from e
+    raise ReceiptDirError(f"{max_attempts} receipt directories named {base}[-n] already exist under {parent}")
 
 
 # --------------------------------------------------------------------------- cleanup evidence and the lease
