@@ -89,10 +89,15 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ScopeError, "discontinuity"):
             self.check(initial="0" * 64)
 
-    def test_cancelled_or_out_of_scope_history(self):
+    def test_cancelled_history(self):
         self.record("t001", 1, self.initial, self.middle, ["src/a.py"], "cancelled")
         with self.assertRaisesRegex(ScopeError, "operator review"):
             self.check(self.middle)
+
+    def test_out_of_scope_history(self):
+        self.record("t001", 1, self.initial, self.final, ["src/a.py"])
+        with self.assertRaisesRegex(ScopeError, "operator review"):
+            self.check()
 
     def test_sequence_gap_and_reordering(self):
         self.two_steps()
