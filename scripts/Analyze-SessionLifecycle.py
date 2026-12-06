@@ -18,8 +18,11 @@ For each session receipt in state/sessions/<id>/ (receipt.json + telemetry.jsonl
   cleanup). shutdown_s repeats it only when the receipt records cleanup_ok true; otherwise it is None;
 - memory held: mean owned-engine working set and dedicated GPU memory over serve samples.
 
-Sample times must increase strictly; if they do not, the session's serve time is all unknown and
-telemetry_error says why. Receipt times out of order (ready before start, end before ready) give no
+Telemetry is validated before any time is counted: sample times must be finite and increase strictly,
+UTC stamps must be timezone-aware, read rates finite, serve samples inside [ready, end] and no sample after
+the end. Otherwise the session's serve time is all unknown, telemetry_error says why, and the row is left
+out of the summary and the what-if (which count what they excluded). observed never exceeds serve and
+unknown is never negative. Receipt times out of order (ready before start, end before ready) give no
 durations and a receipt_error.
 
 A what-if table counts, for candidate idle timeouts, observed gaps longer than the timeout (each would have
@@ -36,6 +39,7 @@ Never starts, stops or touches an engine; reads local receipts only.
 import argparse
 import datetime
 import json
+import math
 from pathlib import Path
 import statistics
 import sys
@@ -47,10 +51,16 @@ TIMEOUTS_MIN = (1, 3, 5, 10, 20)
 
 
 def _utc(text):
+    """A timezone-aware datetime, or None for anything else (naive times cannot be compared safely)."""
     try:
-        return datetime.datetime.fromisoformat(text) if isinstance(text, str) and text else None
+        t = datetime.datetime.fromisoformat(text) if isinstance(text, str) and text else None
     except ValueError:
         return None
+    return t if t is not None and t.utcoffset() is not None else None
+
+
+def _finite(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _seconds(a, b):
@@ -59,7 +69,7 @@ def _seconds(a, b):
 
 def _rate(sample):
     value = sample.get("engine_read_mib_s")
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    return value if _finite(value) else None
 
 
 def analyze(receipt, samples, busy_mib_s=BUSY_MIB_S, max_sample_s=MAX_SAMPLE_S):
@@ -73,8 +83,20 @@ def analyze(receipt, samples, busy_mib_s=BUSY_MIB_S, max_sample_s=MAX_SAMPLE_S):
     serve = [s for s in samples if s.get("stage") == "serve"]
     times = [s["time"] for s in samples]
     telemetry_error = None
-    if any(b <= a for a, b in zip(times, times[1:])):
+    if ready is None or ended is None:
+        telemetry_error = "no valid serve window" if serve else None
+    elif any(not _finite(t) for t in times):
+        telemetry_error = "non-finite sample time"
+    elif any(_utc(x.get("utc")) is None for x in samples):
+        telemetry_error = "sample utc missing or not timezone-aware"
+    elif any(b <= a for a, b in zip(times, times[1:])):
         telemetry_error = "sample times do not increase"
+    elif any(x.get("engine_read_mib_s") is not None and _rate(x) is None for x in serve):
+        telemetry_error = "non-finite or non-numeric read rate"
+    elif any(_utc(x["utc"]) < ready for x in serve):
+        telemetry_error = "serve sample before ready"
+    elif any(_utc(x["utc"]) > ended for x in samples):
+        telemetry_error = "sample after receipt end"
     # classify each interval between consecutive serve samples: (kind, seconds), kind in B (busy), Q (quiet), U
     intervals = []
     if telemetry_error is None:
@@ -105,10 +127,13 @@ def analyze(receipt, samples, busy_mib_s=BUSY_MIB_S, max_sample_s=MAX_SAMPLE_S):
         tail = round(sum(s for _, s in run), 1)
         tail_unknown = round(sum(s for k, s in run if k == "U"), 1)
     serve_s = _seconds(ready, ended)
+    if telemetry_error is None and serve_s is not None and observed_s > serve_s + 0.05:
+        telemetry_error = "observed time exceeds the serve window"
+    if telemetry_error is not None:  # invalid telemetry contributes nothing
+        intervals, busy_s, observed_s, gaps, uncertain, tail, tail_unknown = [], 0.0, 0.0, [], [], None, None
     last_sample = _utc(samples[-1]["utc"]) if samples and telemetry_error is None else None
     end_after = _seconds(last_sample, ended)
-    if end_after is not None and end_after < 0:
-        telemetry_error, end_after = telemetry_error or "sample after receipt end", None
+    observed_s = min(observed_s, serve_s) if serve_s is not None else observed_s
     covered = round(observed_s / serve_s, 3) if serve_s else None
 
     def mean(key):
@@ -121,8 +146,8 @@ def analyze(receipt, samples, busy_mib_s=BUSY_MIB_S, max_sample_s=MAX_SAMPLE_S):
         "startup_s": _seconds(started, ready), "serve_s": serve_s,
         "observed_s": round(observed_s, 1), "busy_s": round(busy_s, 1),
         "quiet_s": round(observed_s - busy_s, 1),
-        "unknown_s": round(serve_s - observed_s, 1) if serve_s is not None else None,
-        "coverage": min(covered, 1.0) if covered is not None else None,
+        "unknown_s": round(max(serve_s - observed_s, 0.0), 1) if serve_s is not None else None,
+        "coverage": covered,
         "busy_fraction": round(busy_s / observed_s, 3) if observed_s else None,
         "gaps_s": gaps, "uncertain_gaps": uncertain,
         "idle_tail_s": tail, "idle_tail_unknown_s": tail_unknown,
@@ -143,8 +168,17 @@ def held_basis(row):
     return idle_stop(row) and row.get("idle_tail_s") is not None and row.get("idle_tail_unknown_s") == 0
 
 
+def valid(row):
+    """Rows whose telemetry and receipt passed validation; only these feed telemetry statistics."""
+    return not row.get("telemetry_error") and not row.get("receipt_error")
+
+
 def whatif(rows, timeouts_min=TIMEOUTS_MIN):
-    """Pure. Per timeout: observed and uncertain gaps longer than it; idle minutes held (supported sessions only)."""
+    """Pure. Per timeout: observed and uncertain gaps longer than it; idle minutes held (supported sessions only).
+
+    Rows with a telemetry or receipt error are excluded and counted."""
+    invalid = sum(1 for r in rows if not valid(r))
+    rows = [r for r in rows if valid(r)]
     used = [r for r in rows if held_basis(r)]
     excluded = sum(1 for r in rows if idle_stop(r)) - len(used)
     out = []
@@ -155,7 +189,7 @@ def whatif(rows, timeouts_min=TIMEOUTS_MIN):
             "gaps_longer": sum(1 for r in rows for g in r["gaps_s"] if g > limit),
             "uncertain_gaps_longer": sum(1 for r in rows for g in r.get("uncertain_gaps", []) if g["gap_s"] > limit),
             "idle_stop_minutes_held": round(sum(min(r["idle_tail_s"], limit) for r in used) / 60, 1),
-            "held_sessions_used": len(used), "held_sessions_excluded": excluded,
+            "held_sessions_used": len(used), "held_sessions_excluded": excluded, "invalid_sessions_excluded": invalid,
         })
     return out
 
@@ -165,8 +199,9 @@ def summary(rows):
         values = [r[key] for r in (rows if subset is None else subset) if r.get(key) is not None]
         return round(statistics.median(values), 3 if key in ("coverage", "busy_fraction") else 1) if values else None
 
+    every, rows = rows, [r for r in rows if valid(r)]
     gaps = sorted(g for r in rows for g in r["gaps_s"])
-    return {"sessions": len(rows),
+    return {"sessions": len(every), "valid_sessions": len(rows),
             "sessions_with_observations": sum(1 for r in rows if r.get("observed_s")),
             "median_coverage": med("coverage"),
             "median_startup_s": med("startup_s"),
@@ -176,9 +211,9 @@ def summary(rows):
             "gaps": len(gaps), "longest_gaps_s": gaps[-5:][::-1],
             "uncertain_gaps": sum(len(r.get("uncertain_gaps", [])) for r in rows),
             "idle_stopped": sum(1 for r in rows if idle_stop(r)),
-            "telemetry_errors": sum(1 for r in rows if r.get("telemetry_error")),
-            "receipt_errors": sum(1 for r in rows if r.get("receipt_error")),
-            "dropped_records": sum(r.get("dropped_records", 0) for r in rows)}
+            "telemetry_errors": sum(1 for r in every if r.get("telemetry_error")),
+            "receipt_errors": sum(1 for r in every if r.get("receipt_error")),
+            "dropped_records": sum(r.get("dropped_records", 0) for r in every)}
 
 
 def load(session_dir):
@@ -202,8 +237,7 @@ def load(session_dir):
                 except ValueError:
                     dropped += 1  # e.g. a torn final line from an interrupted writer
                     continue
-                if (isinstance(s, dict) and isinstance(s.get("time"), (int, float)) and not isinstance(s["time"], bool)
-                        and _utc(s.get("utc")) is not None):
+                if isinstance(s, dict) and _finite(s.get("time")) and _utc(s.get("utc")) is not None:
                     samples.append(s)
                 else:
                     dropped += 1

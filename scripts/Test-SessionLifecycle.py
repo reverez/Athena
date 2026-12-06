@@ -120,6 +120,46 @@ r = lc.analyze({"started": "not a time", "ready_at": utc(30)}, [])
 check("malformed and missing receipt times tolerated", r["startup_s"] is None and r["serve_s"] is None
       and r["busy_fraction"] is None and r["shutdown_s"] is None)
 
+# negative controls (second review): invalid telemetry contributes nothing and stays in bounds
+r = lc.analyze(receipt(ready=30, ended=40), [sample(t, 100.0) for t in (30, 35, 40, 45, 50)])
+check("reviewer example: samples past the end are refused, not counted",
+      r["telemetry_error"] == "sample after receipt end" and r["observed_s"] == 0.0 and r["busy_s"] == 0.0
+      and r["unknown_s"] == 10.0 and r["coverage"] == 0.0 and r["busy_fraction"] is None and r["gaps_s"] == [])
+r = lc.analyze(receipt(ready=30), [sample(20, 100.0), sample(25, 1.0), sample(30, 100.0), sample(35, 1.0)])
+check("a serve sample before ready is refused", r["telemetry_error"] == "serve sample before ready"
+      and r["observed_s"] == 0.0 and r["gaps_s"] == [])
+r = lc.analyze(receipt(), [sample(20, 0.0, stage="launch"), sample(30, 1.0), sample(35, 1.0)])
+check("launch samples before ready are fine", r["telemetry_error"] is None and r["observed_s"] == 5.0)
+r = lc.analyze(receipt(), [sample(30, float("nan")), sample(35, 1.0)])
+check("a NaN read rate is refused", r["telemetry_error"] == "non-finite or non-numeric read rate" and r["observed_s"] == 0.0)
+r = lc.analyze(receipt(), [sample(30, float("inf")), sample(35, 1.0)])
+check("an infinite read rate is refused", r["telemetry_error"] is not None and r["busy_fraction"] is None)
+r = lc.analyze(receipt(), [sample(30, "fast"), sample(35, 1.0)])
+check("a non-numeric read rate is refused", r["telemetry_error"] is not None)
+r = lc.analyze(receipt(), [dict(sample(30, 1.0), time=float("nan")), sample(35, 1.0)])
+check("a NaN sample time is refused", r["telemetry_error"] == "non-finite sample time" and r["observed_s"] == 0.0)
+naive = dict(sample(35, 1.0), utc="2026-12-06T10:00:35")
+r = lc.analyze(receipt(), [sample(30, 1.0), naive])
+check("a naive sample utc is refused, not compared", r["telemetry_error"] == "sample utc missing or not timezone-aware")
+r = lc.analyze(dict(receipt(), ended="2026-12-06T10:03:20"), [sample(30, 1.0), sample(35, 1.0)])
+check("a naive receipt time gives no window and no telemetry statistics", r["serve_s"] is None
+      and r["telemetry_error"] == "no valid serve window" and r["observed_s"] == 0.0)
+r = lc.analyze(receipt(ready=30, ended=35), [sample(30, 100.0), dict(sample(32, 1.0), time=1040.0)])
+check("observed time beyond the serve window is refused",
+      r["telemetry_error"] == "observed time exceeds the serve window" and r["observed_s"] == 0.0 and r["unknown_s"] == 5.0)
+bad = lc.analyze(receipt(ready=30, ended=40), [sample(t, 100.0 if t != 45 else 1.0) for t in (30, 35, 45, 400)])
+good = lc.analyze(receipt(), [sample(30, 100.0), sample(35, 1.0), sample(130, 1.0), sample(135, 100.0),
+                               sample(140, 1.0)])
+check("an invalid row keeps its own fields bounded", bad["unknown_s"] >= 0 and bad["coverage"] <= 1.0)
+mix = [dict(good, reason="idle for 3.0 min"), dict(bad, gaps_s=[999.0], reason="idle for 3.0 min", idle_tail_s=999.0,
+                                                     idle_tail_unknown_s=0.0)]
+s2 = lc.summary(mix)
+w2 = lc.whatif(mix, (1,))[0]
+check("invalid rows are left out of the summary and counted", s2["sessions"] == 2 and s2["valid_sessions"] == 1
+      and s2["telemetry_errors"] == 1 and 999.0 not in s2["longest_gaps_s"])
+check("invalid rows are left out of the what-if and counted", w2["invalid_sessions_excluded"] == 1
+      and w2["gaps_longer"] == 0 and w2["uncertain_gaps_longer"] == 1)
+
 # what-if
 def row(gaps, tail, reason, tail_unknown=0.0, uncertain=()):
     return {"gaps_s": gaps, "idle_tail_s": tail, "idle_tail_unknown_s": None if tail is None else tail_unknown,
