@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'benchmarks/research_foundation/**'
+      - 'hermeslab/research/evidence.py'
       - '.github/workflows/research-evidence.yml'
 permissions:
   contents: read
