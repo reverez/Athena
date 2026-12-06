@@ -21,3 +21,9 @@ python -B -m unittest discover -s benchmarks/spec_review -p "test_*.py" -v
 ```
 
 No new dependencies, runtime integration, task authoring automation or model execution.
+
+## Submission-boundary binding extension
+
+`factory.spec_submission.check_submission` rebuilds the review packet from current exact requirements and feature bytes, compares independently retained packet/draft pins and the exact proposed runtime draft, checks the separately reviewed verifier bytes, and binds the full #97-compatible trusted capture to its externally retained inventory digest. It verifies that the captured spec/plan/tasks hashes match the reviewed documents at the registered prefix. The inventory digest uses the same sorted path/hash pair encoding as #97; the trusted capture provider owns path/alias validation and complete capture. Tests here use synthetic captures, not actual #97 filesystem integration. After dependency review, use the accepted #97 capture API and shared manifest_digest rather than maintaining format assumptions.
+
+This returns review_required/submission_authorized=false; it does not call tasks.create or approve a gate. Lead must bind the actual source root and copied baseline to the same inventory, recheck verifier bytes and exact mapped arguments in the real create boundary, reject CLI overrides, and handle drift without starting work. There is no atomicity guarantee across separate capture and create calls; external authorization, actual source/approval custody, scope enforcement and existing independent verification remain required.
