@@ -32,3 +32,14 @@ Tiny hand-checkable synthetic example: four positions across two requests, two l
 4. Only after review, propose a bounded live A/B for one parameter with the existing matrix runner and one approved attended lease. Preserve admission, cleanup and warning stop rules. DFlash2 remains default; no launch, download or engine change is authorized here.
 
 The Inference Optimization owner retains actual trace capture, cache replay, calibration, implementation of a window-sizing policy and any future engine ADR. Independent review and owner authorization are separate from synthetic test success.
+
+## Existing simulator synthetic-format integration
+
+Run from the repository root:
+
+```powershell
+python -B -m benchmarks.window_cost_foundation.synthetic_trace
+python -B -m unittest discover -s benchmarks/window_cost_foundation -p "test_*.py" -v
+```
+
+The example reuses the actual `scripts.expert_cache_sim` synthetic generator, serialization and parser to compare widths 1, 2, 4 and 8 on two fixed tiny synthetic request traces. The adapter accepts an explicit tuple of byte snapshots, one request per snapshot, and records their SHA-256 digests. Bounds: 8 MiB per trace, 32 MiB aggregate, 32 requests and widths 1–64. It requires the same geometry, full top-k rows, all layers and contiguous decode positions starting at zero; rejects prefill, verify unions, non-synthetic labels, incomplete rows and ambiguous request boundaries. It never reads a live trace or treats committed decode routes as actual speculative proposal trajectories. Byte pins identify inputs, not independent provenance. No cost recommendation or calibration is produced. The eight extra tests exercise the actual format and verify nesting/boundary properties; arbitrary non-nested widths need not be monotonic. #95 byte-binding and #20 live measurement remain separate and should be retested on the eventual combined tree.
