@@ -1,10 +1,12 @@
 """Execute a task's step graph: route, run, verify, correct, escalate, gate, cancel, persist."""
+import hashlib
 import json
 import re
 import shlex
 import shutil
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import psutil
 
@@ -93,7 +95,48 @@ def spec_counts(text):
     return (int(m[-1][0]), int(m[-1][1])) if m else None
 
 
+def independent_verify(task, step, echo):
+    pinned = TASKS / task["id"] / "verifier" / "checks.py"
+    expected = (task.get("independent_check") or {}).get("sha256")
+    evidence = {"sha256": expected, "all_passed": False}
+    try:
+        contents = pinned.read_bytes()
+    except OSError:
+        return False, {**evidence, "reason": "reviewed verifier is unavailable"}
+    if hashlib.sha256(contents).hexdigest() != expected:
+        return False, {**evidence, "reason": "reviewed verifier does not match its pinned digest"}
+    receipt = step_dir(task, step)
+    log_path = receipt / "independent.log"
+    with TemporaryDirectory(prefix="candidate-", dir=receipt) as temporary:
+        evaluation = Path(temporary)
+        work = evaluation / "workspace"
+        source = workspace(task)
+        tasks.copy_source(source, work)
+        if ([p.relative_to(source) for p in context.files(source)]
+                != [p.relative_to(work) for p in context.files(work)]):
+            return False, {**evidence, "reason": "verification copy omitted candidate files"}
+        script = evaluation / "checks.py"
+        script.write_bytes(contents)
+        command = ("import os, runpy, sys; sys.path.insert(0, os.getcwd()); "
+                   "path = sys.argv.pop(1); runpy.run_path(path, run_name='__main__')")
+        result = sandbox.run([sys.executable, "-I", "-B", "-c", command, str(script)], cwd=work,
+                             timeout=300, log_path=log_path, cancelled=lambda: tasks.cancel_requested(task["id"]))
+    try:
+        unchanged = hashlib.sha256(pinned.read_bytes()).hexdigest() == expected
+    except OSError:
+        unchanged = False
+    passed = (unchanged and result.get("returncode") == 0
+              and not result.get("timed_out") and not result.get("cancelled"))
+    reason = None if passed else ("reviewed verifier changed during evaluation" if not unchanged
+                                  else "independent requirements need review")
+    echo(f"  reviewed requirement checks -> {'pass' if passed else 'review'}")
+    return passed, {**evidence, "all_passed": passed, "reason": reason,
+                    "log": log_path.name, "seconds": result["seconds"], "returncode": result["returncode"]}
+
+
 def do_verify(task, step, echo):
+    if step.get("independent_check"):
+        return independent_verify(task, step, echo)
     results, ok = [], True
     cmds = acceptance_commands(task)
     if step.get("spec_check"):

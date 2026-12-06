@@ -177,13 +177,13 @@ def submit_spec_kit(a):
             if document.resolve().parent != feature or document.stat().st_size > tasks.MAX_FILE_BYTES:
                 raise ValueError(f"{name} must be a local document that fits in the task workspace")
         draft = mapping.to_draft(speckit.read_feature(feature), accept=a.accept or [], mode=a.mode,
-                                 self_check=not a.no_self_check, max_agent_turns=a.max_turns,
+                                 self_check=not (a.no_self_check or a.verification_script), max_agent_turns=a.max_turns,
                                  spec_prefix=relative.as_posix())
     except (OSError, ValueError) as e:
         raise RuntimeError(f"invalid Spec Kit draft: {e}") from e
     return tasks.create(draft["objective"], draft["workflow"], draft["steps"], mode=draft["mode"],
                         source=source, acceptance=draft["acceptance"], criteria=[*draft["criteria"], *(a.criterion or [])],
-                        permissions=draft["permissions"])
+                        permissions=draft["permissions"], verifier_script=a.verification_script)
 
 
 def cmd_submit(a):
@@ -193,9 +193,11 @@ def cmd_submit(a):
         if not a.workflow:
             raise RuntimeError("--workflow is required with --objective")
         acceptance = [{"kind": "command", "command": c, "description": c} for c in a.accept or []]
-        steps = workflows.build(a.workflow, a.objective, acceptance, bool(a.source), self_check=not a.no_self_check)
+        steps = workflows.build(a.workflow, a.objective, acceptance, bool(a.source),
+                                self_check=not (a.no_self_check or a.verification_script))
         t = tasks.create(a.objective, a.workflow, steps, mode=a.mode, source=a.source, acceptance=acceptance,
-                         criteria=a.criterion or [], permissions={"max_agent_turns": a.max_turns})
+                         criteria=a.criterion or [], permissions={"max_agent_turns": a.max_turns},
+                         verifier_script=a.verification_script)
     echo(f"created {t['id']} ({t['workflow']}, {t['mode']}) with {len(t['steps'])} steps")
     if a.run:
         return _run(t["id"], a.detach, a.stop_after)
@@ -420,6 +422,7 @@ def main(argv=None):
     p.add_argument("--source", help="folder to copy into the task workspace (never modified)")
     p.add_argument("--accept", action="append", help="acceptance command, e.g. \"python -B -m unittest -v\"")
     p.add_argument("--criterion", action="append", help="extra acceptance criterion in words")
+    p.add_argument("--verification-script", help="reviewed Python check file outside the copied source project")
     p.add_argument("--mode", choices=("plan", "supervised", "autonomous"), default="supervised")
     p.add_argument("--max-turns", type=int, default=14)
     p.add_argument("--no-self-check", action="store_true",

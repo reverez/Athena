@@ -61,3 +61,16 @@ class SpecKitSubmissionTests(unittest.TestCase):
         run = self.submit("--workflow", "doc", "--objective", "Describe this fixture")
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual(self.task()["objective"], "Describe this fixture")
+
+    def test_draft_with_reviewed_verifier_uses_the_independent_gate(self):
+        verifier = self.root / "verify.py"
+        verifier.write_text("assert True\n", encoding="utf-8")
+        run = self.submit("--draft", str(self.feature), "--source", str(self.source),
+                          "--verification-script", str(verifier))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        task = self.task()
+        self.assertEqual(task["steps"][-1]["depends_on"], ["independent-verify"])
+        self.assertFalse(any(step.get("self_check") for step in task["steps"]))
+        self.assertEqual(len(task["independent_check"]["sha256"]), 64)
+        self.assertEqual((self.state / "tasks" / task["id"] / "verifier" / "checks.py").read_bytes(),
+                         verifier.read_bytes())

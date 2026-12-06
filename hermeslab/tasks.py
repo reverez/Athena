@@ -1,4 +1,5 @@
 """Durable task store: one directory per task, task.json replaced atomically, events appended."""
+import hashlib
 import json
 import os
 import re
@@ -6,7 +7,7 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import ownership
+from . import ownership, workflows
 from .paths import TASKS, ensure_state, read_json, stamp, utc, write_json
 
 TERMINAL = ("done", "failed", "cancelled")
@@ -96,7 +97,23 @@ def copy_source(source: Path, dest: Path):
 
 
 def create(objective, workflow, steps, mode="supervised", source=None, acceptance=None, criteria=None,
-           permissions=None):
+           permissions=None, verifier_script=None):
+    verifier = None
+    if verifier_script:
+        if not source or workflow not in workflows.CODE_CHANGING:
+            raise RuntimeError("reviewed verification needs a source project and a code-changing workflow")
+        path = Path(verifier_script).resolve()
+        if path.is_relative_to(Path(source).resolve()) or path.suffix.lower() != ".py":
+            raise RuntimeError("provide a reviewed Python verifier outside the source project")
+        try:
+            with path.open("rb") as script:
+                verifier = script.read(MAX_FILE_BYTES + 1)
+            if not verifier or len(verifier) > MAX_FILE_BYTES:
+                raise ValueError("the verifier must fit in one task file")
+            compile(verifier, path.name, "exec")
+        except (OSError, SyntaxError, ValueError) as e:
+            raise RuntimeError(f"invalid verification script: {e}") from e
+        steps = workflows.with_independent_check(steps)
     ensure_state()
     task_id = f"t-{stamp()}-{secrets.token_hex(2)}"
     d = TASKS / task_id
@@ -120,6 +137,11 @@ def create(objective, workflow, steps, mode="supervised", source=None, acceptanc
                                                        "network": False, "max_agent_turns": 14, "max_attempts": 2,
                                                        **(permissions or {})},
             "status": "queued", "runner": None, "steps": steps, "result": None, "error": None}
+    if verifier is not None:
+        pinned = d / "verifier" / "checks.py"
+        pinned.parent.mkdir()
+        pinned.write_bytes(verifier)
+        task["independent_check"] = {"sha256": hashlib.sha256(verifier).hexdigest()}
     write_json(d / "task.json", task)
     snapshot(task)
     event(task, None, "created", {"workflow": workflow, "mode": mode, "source": task["source"]})

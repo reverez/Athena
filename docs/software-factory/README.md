@@ -51,6 +51,23 @@ The adapter reads the three Spec Kit Markdown files and creates a supervised tas
 copy of the project. Run the task to collect context and reach the decomposition approval gate.
 The task keeps the feature's relative document paths and the plan's acceptance commands.
 
+### Reviewed requirement checks
+
+Supply `--verification-script "C:\work\review\requirements.py"` with a Spec Kit draft or a
+code-changing objective. Write and review the Python check before submitting it. The file
+must live outside the source project. Use process exit status to report pass or failure.
+
+Athena pins the verifier when creating the task. Visible acceptance commands run first.
+The verifier then runs in a bounded job from a separate copy of the candidate. The runner
+records the result and log under the task's step directory. A failed check sends the task
+to review and preserves the candidate. It keeps the checker and its failure output outside
+agent prompts and deliverables. These controls apply to trusted, reviewed checker and
+candidate code running with the user's filesystem permissions.
+
+The offline fixture suite replays both recorded parcel-ledger omissions and exercises
+the parcel-ledger, shift-roster and sensor-refactor reference solutions through the runtime
+gate. An attended comparison on new tasks is needed to measure false failures and elapsed time.
+
 The factory produces a **task draft**: the exact arguments of the runtime's
 `tasks.create(objective, workflow, steps, mode, source, acceptance, criteria, permissions)`. It never
 writes `state/tasks`. The step shape is the same as `hermeslab.workflows._s`, and a test compares the two.
