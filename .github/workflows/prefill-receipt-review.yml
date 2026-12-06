@@ -1,0 +1,20 @@
+name: Offline prefill receipt review
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/prefill_receipt_review/**'
+      - '.github/workflows/prefill-receipt-review.yml'
+      - 'scripts/Measure-Qwen36Prefill.py'
+      - 'scripts/supervised_run.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/prefill_receipt_review -p "test_*.py" -v
