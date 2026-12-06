@@ -7,11 +7,14 @@ pure file copying: no network, no installs, no commands run.
 import json
 import keyword
 import re
+import sys
 from pathlib import Path
 
 BLUEPRINTS = Path(__file__).with_name("blueprints")
 VAR_RE = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+DEVICE_RE = re.compile(r"con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3]")
+STDLIB_NAMES = {module.casefold() for module in sys.stdlib_module_names}
 
 
 class BlueprintError(ValueError):
@@ -35,6 +38,10 @@ def variables(name, package=None, description=None):
     package = package or name.replace("-", "_")
     if not package.isidentifier() or keyword.iskeyword(package) or package != package.lower():
         raise BlueprintError(f"package {package!r} is not a valid lowercase Python identifier")
+    if DEVICE_RE.fullmatch(name) or DEVICE_RE.fullmatch(package):
+        raise BlueprintError("project and package names must not be reserved Windows device names")
+    if package.casefold() in STDLIB_NAMES:
+        raise BlueprintError(f"package name {package!r} would shadow a standard-library module")
     if package in ("test", "tests", "scripts", "factory", "hermeslab"):
         raise BlueprintError(f"package name {package!r} would shadow a project or test directory")
     description = (description or f"{name} command-line tool").replace("\n", " ").strip()

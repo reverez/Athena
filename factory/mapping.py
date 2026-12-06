@@ -83,11 +83,19 @@ def to_draft(feature, accept=(), mode="supervised", include_done=False, self_che
         if bad:
             raise MappingError(f"{t.id} depends on unknown task(s) {bad}")
 
-    deps = _prune(_deps(feature.tasks))
+    deps = _deps(feature.tasks)
+    earlier = set()
+    for task in feature.tasks:
+        for dependency in deps[task.id]:
+            if dependency == task.id:
+                raise MappingError(f"{task.id} depends on itself")
+            if dependency not in earlier:
+                raise MappingError(f"{task.id} depends on {dependency}, which comes later in tasks.md")
+        earlier.add(task.id)
+    deps = _prune(deps)
     done_ids = {t.id for t in feature.tasks if t.done and not include_done}
     sid = {t.id: t.id.lower() for t in feature.tasks}
     steps = [contract.step("inspect", "Collect context", "inspect")]
-    position = {"inspect": 0}
     for t in open_tasks:
         # Completed tasks are already satisfied: depend on whatever they depended on instead.
         resolved, stack = [], list(deps[t.id])
@@ -97,9 +105,6 @@ def to_draft(feature, accept=(), mode="supervised", include_done=False, self_che
                 stack = deps[d] + stack
             elif sid[d] not in resolved:
                 resolved.append(sid[d])
-        for d in resolved:  # runner scans in order: a dependency must be listed earlier
-            if d not in position:
-                raise MappingError(f"{t.id} depends on {d.upper()}, which comes later in tasks.md")
         story = f", story {t.story}" if t.story else ""
         files = f" Files named by the task: {', '.join(t.files)}." if t.files else ""
         instructions = (f"Spec Kit task {t.id} ({t.phase}{story}{', parallel-safe' if t.parallel else ''}): "
@@ -109,7 +114,6 @@ def to_draft(feature, accept=(), mode="supervised", include_done=False, self_che
                                    instructions=instructions, from_decompose=True, allowed_files=t.files,
                                    speckit={"id": t.id, "phase": t.phase, "story": t.story,
                                             "parallel": t.parallel}))
-        position[sid[t.id]] = len(steps) - 1
     agent_ids = [s["id"] for s in steps if s["kind"] == "agent"]
     depended = {d for s in steps for d in s["depends_on"]}
     leaves = [i for i in agent_ids if i not in depended]

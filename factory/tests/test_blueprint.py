@@ -77,6 +77,16 @@ class Render(NoNetwork):
         self.assertEqual([p.name for p in self.dest.iterdir()], ["keep.txt"])
 
 
+    def test_rejects_standard_library_and_windows_device_names_before_rendering(self):
+        names = ({"name": "json"}, {"name": "tool", "package": "argparse"},
+                 {"name": "con", "package": "tool"}, {"name": "tool", "package": "lpt9"})
+        for name in names:
+            with self.subTest(name=name), self.assertRaisesRegex(blueprint.BlueprintError,
+                                                                "standard-library|Windows device"):
+                blueprint.render("python-cli", self.dest, **name)
+            self.assertFalse(self.dest.exists())
+
+
 class ScratchSmoke(unittest.TestCase):
     """Clean scratch build: render, run the generated quality gate and the program, all offline."""
 

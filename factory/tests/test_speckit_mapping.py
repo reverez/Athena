@@ -44,10 +44,35 @@ class Parsing(NoNetwork):
         self.assertEqual(f.acceptance, [])
         self.assertEqual((f.unresolved, f.placeholders), ([], []))
 
+    def test_task_paths_keep_windows_directories_and_quoted_spaces(self):
+        tasks = speckit.parse_tasks(
+            "- [ ] T001 Edit src\\pkg\\main.py, `feature files/run.py`, and\n"
+            '  "native tools\\build.ps1". Also see https://example.test/readme.md.\n'
+            "- [ ] T002 Update docs/design.md.\n"
+        )
+        self.assertEqual(tasks[0].files, ["feature files/run.py", "native tools/build.ps1", "src/pkg/main.py"])
+        self.assertEqual(tasks[1].files, ["docs/design.md"])
+
+    def test_rejects_recognised_paths_outside_the_project(self):
+        for path in (r"C:\temp\outside.py", r"\root\outside.py", r"..\scripts\outside.py",
+                     r'"C:\external folder\tool.py"'):
+            with self.subTest(path=path), self.assertRaisesRegex(speckit.SpecParseError, "project-relative"):
+                speckit.parse_tasks(f"- [ ] T001 Edit {path}.")
+
     def test_lightweight_acceptance_section(self):
         f = speckit.read_feature(WORDFREQ)
         self.assertEqual(f.acceptance, ["python -B -m unittest discover -s tests -t . -v",
                                         "python -B scripts/check.py"])
+
+    def test_wrapped_acceptance_command(self):
+        _, _, commands = speckit.parse_plan(
+            "## Acceptance Commands\n"
+            "- `python -B\n"
+            "  -m unittest`\n"
+            "- `python -B scripts/check.py`\n"
+            "## Notes\n"
+        )
+        self.assertEqual(commands, ["python -B -m unittest", "python -B scripts/check.py"])
 
     def test_missing_document(self):
         with tempfile.TemporaryDirectory() as d:
@@ -135,6 +160,39 @@ class Mapping(NoNetwork):
                 with self.assertRaisesRegex(mapping.MappingError, msg):
                     mapping.to_draft(speckit.read_feature(self._feature_dir(tasks_md)))
 
+    def test_checked_tasks_cannot_hide_an_impossible_dependency(self):
+        cycle = (
+            "## Phase 1: A\n"
+            "- [x] T001 first (depends on T002)\n"
+            "- [x] T002 second\n"
+            "- [ ] T003 continue\n"
+        )
+        with self.assertRaisesRegex(mapping.MappingError, "T001 depends on T002, which comes later"):
+            mapping.to_draft(speckit.read_feature(self._feature_dir(cycle)))
+
+    def test_wrapped_requirements_and_scenarios_reach_runtime_criteria(self):
+        spec = (
+            "- **FR-002**: Export data,\n"
+            "  including non-ASCII filenames.\n"
+            "  - Preserve the original file.\n"
+            "- **FR-003**:\n"
+            "  Exit 1 on invalid input.\n\n"
+            "1. **Given** UTF-8 input,\n"
+            "   **When** export runs,\n"
+            "   **Then** preserve accented characters.\n"
+            "2. **Given** a malformed file, **When** export runs, **Then** exit 1.\n\n"
+            "An unrelated paragraph.\n"
+        )
+        feature_dir = self._feature_dir("- [ ] T001 Edit main.py\n", spec_extra=spec)
+        draft = mapping.to_draft(speckit.read_feature(feature_dir))
+        self.assertEqual(draft["criteria"], [
+            "FR-001: MUST work",
+            "FR-002: Export data, including non-ASCII filenames. - Preserve the original file.",
+            "FR-003: Exit 1 on invalid input.",
+            "Given UTF-8 input, When export runs, Then preserve accented characters.",
+            "Given a malformed file, When export runs, Then exit 1.",
+        ])
+
     def test_unresolved_clarification_blocks_unless_allowed(self):
         p = self._feature_dir("## Phase 1: A\n\n- [ ] T001 a\n",
                               spec_extra="- **FR-002**: MUST use [NEEDS CLARIFICATION: which format?]\n")
@@ -191,6 +249,14 @@ class Cli(NoNetwork):
         self.assertIn("no acceptance commands", err)
         code, _, err = self.run_cli("map", str(FIXTURES / "missing"))
         self.assertEqual(code, 1)
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d)
+            for name in ("spec.md", "plan.md"):
+                (target / name).write_text((WORDFREQ / name).read_text(encoding="utf-8"), encoding="utf-8")
+            (target / "tasks.md").write_text("- [ ] T001 Edit ../outside.py\n", encoding="utf-8")
+            code, out, err = self.run_cli("map", str(target))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("needs a project-relative file path", err)
 
     def test_pin_never_installs(self):
         code, out, _ = self.run_cli("pin")

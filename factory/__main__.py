@@ -117,7 +117,7 @@ def main(argv=None):
     a = build_parser().parse_args(argv)
     try:
         return a.func(a)
-    except FileNotFoundError as e:
+    except (FileNotFoundError, speckit.SpecParseError) as e:
         print(f"{a.cmd}: {e}", file=sys.stderr)
         return 1
 

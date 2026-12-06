@@ -16,16 +16,24 @@ PIN_FILE = Path(__file__).with_name("speckit-pin.json")
 TASK_RE = re.compile(r"^\s*[-*]\s*\[(?P<done>[ xX])\]\s*(?P<id>T\d{3,})\b\s*(?P<rest>.*)$")
 TAG_RE = re.compile(r"^\[(?P<tag>[^\]]+)\]\s*")
 DEPENDS_RE = re.compile(r"\((?:depends on|after)\s+(?P<ids>T\d{3,}(?:\s*(?:,|and)\s*T\d{3,})*)\)", re.I)
-# Paths: tokens containing a slash or ending in a known source extension. Kept conservative.
-PATH_RE = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)*[\w.-]+\.(?:py|md|toml|cfg|ini|json|txt|csv|ps1|cmd|yml|yaml))\b")
+# Recognise the source extensions the mapper documents. Quotes preserve spaces in a path.
+PATH_SUFFIX = r"\.(?:py|md|toml|cfg|ini|json|txt|csv|ps1|cmd|yml|yaml)"
+PATH_RE = re.compile(rf"(?<![\w.~:/\\-])[\w.~:/\\-]+{PATH_SUFFIX}\b(?![/\\]|\.[\w])", re.I)
+QUOTED_RE = re.compile(r'''`([^`]+)`|"([^"]+)"|(?<!\w)'([^']+)'(?!\w)''')
+PATH_END_RE = re.compile(PATH_SUFFIX + r"$", re.I)
+LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)")
 PHASE_RE = re.compile(r"^##\s+(?:Phase\s+(?P<num>[\w.]+)\s*[:\-—]\s*)?(?P<title>.+?)\s*$")
-REQ_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<id>(?:FR|NFR|SC)-\d{3,})\*\*\s*:?\s*(?P<text>.+)$")
-SCENARIO_RE = re.compile(r"^\s*\d+\.\s*\*\*Given\*\*.+$")
+REQ_RE = re.compile(r"^\s*[-*]\s*\*\*(?P<id>(?:FR|NFR|SC)-\d{3,})\*\*\s*:?\s*(?P<text>.*)$")
+SCENARIO_RE = re.compile(r"^\s*\d+\.\s*\*\*Given\*\*.*$")
 STORY_RE = re.compile(r"^###\s+User Story\s+(?P<n>\d+)\s*[-—:]\s*(?P<title>.+?)(?:\s*\(Priority:\s*(?P<prio>P\d)\))?\s*$")
 UNRESOLVED_RE = re.compile(r"\[NEEDS CLARIFICATION[^\]]*\]")
 # Unfilled template placeholders such as [FEATURE NAME] or [###-feature-name].
 PLACEHOLDER_RE = re.compile(r"\[(?:FEATURE(?: NAME)?|###-feature-name|DATE|Brief Title|Title|language|framework)\]")
 ACCEPT_HEADING_RE = re.compile(r"^##\s+Acceptance Commands\s*$", re.I)
+
+
+class SpecParseError(ValueError):
+    pass
 
 
 def load_pin():
@@ -75,10 +83,27 @@ def _plain(md):
     return re.sub(r"\*\*|`", "", md).strip()
 
 
+def _paths(text, task_id):
+    quoted = [next(part for part in m.groups() if part is not None).strip() for m in QUOTED_RE.finditer(text)]
+    candidates = [part for part in quoted if PATH_END_RE.search(part)]
+    candidates.extend(m.group() for m in PATH_RE.finditer(QUOTED_RE.sub(" ", text)))
+    files = set()
+    for path in candidates:
+        if "://" in path:
+            continue
+        normalized = path.replace("\\", "/")
+        parts = normalized.split("/")
+        if normalized.startswith(("/", "~")) or ".." in parts or re.search(r'[<>:"|?*\x00-\x1f]', normalized):
+            raise SpecParseError(f"{task_id} needs a project-relative file path, got {path!r}")
+        files.add("/".join(part for part in parts if part not in ("", ".")))
+    return sorted(files)
+
+
 def parse_tasks(text):
     """Parse a Spec Kit tasks.md into SpecTask objects in document order."""
     tasks, phase, phase_index = [], "Tasks", 0
-    for line in _strip_comments(text).splitlines():
+    lines = _strip_comments(text).splitlines()
+    for index, line in enumerate(lines):
         m = PHASE_RE.match(line)
         if m and not line.startswith("###"):
             title = m.group("title")
@@ -92,7 +117,7 @@ def parse_tasks(text):
         m = TASK_RE.match(line)
         if not m or phase is None:
             continue
-        rest, parallel, story = m.group("rest"), False, None
+        rest, parallel, story = _item_text(lines, index, m.group("rest")), False, None
         while True:
             t = TAG_RE.match(rest)
             if not t:
@@ -108,24 +133,48 @@ def parse_tasks(text):
         deps = []
         for d in DEPENDS_RE.finditer(rest):
             deps += re.findall(r"T\d{3,}", d.group("ids"))
-        files = sorted(set(p for p in PATH_RE.findall(rest)))
+        files = _paths(rest, m.group("id"))
         tasks.append(SpecTask(id=m.group("id"), description=_plain(rest), phase=phase, phase_index=phase_index,
                               parallel=parallel, story=story, done=m.group("done") != " ",
                               depends_on=deps, files=files))
     return tasks
 
 
+def _item_text(lines, index, initial):
+    """Read a list item's wrapped body, stopping at a sibling or a new Markdown block."""
+    first = lines[index]
+    base_indent = len(first.expandtabs(4)) - len(first.lstrip().expandtabs(4))
+    content, separated = [initial], False
+    for next_index in range(index + 1, len(lines)):
+        line = lines[next_index]
+        stripped = line.lstrip()
+        if not stripped:
+            separated = True
+            continue
+        if stripped.startswith(("#", "```", "~~~")) or any(
+            pattern.match(line) for pattern in (REQ_RE, SCENARIO_RE, TASK_RE)
+        ):
+            break
+        indent = len(line.expandtabs(4)) - len(stripped.expandtabs(4))
+        if indent <= base_indent and (separated or LIST_ITEM_RE.match(line)):
+            break
+        content.append(stripped)
+        separated = False
+    return " ".join(content).strip()
+
+
 def parse_spec(text):
-    text = _strip_comments(text)
+    lines = _strip_comments(text).splitlines()
     title, reqs, scenarios, stories = None, [], [], []
-    for line in text.splitlines():
+    for index, line in enumerate(lines):
         if title is None and line.startswith("# "):
             title = re.sub(r"^#\s+(?:Feature Specification:\s*)?", "", line).strip()
         m = REQ_RE.match(line)
         if m:
-            reqs.append((m.group("id"), _plain(m.group("text"))))
+            reqs.append((m.group("id"), _plain(_item_text(lines, index, m.group("text")))))
         if SCENARIO_RE.match(line):
-            scenarios.append(_plain(re.sub(r"^\s*\d+\.\s*", "", line)))
+            initial = re.sub(r"^\s*\d+\.\s*", "", line)
+            scenarios.append(_plain(_item_text(lines, index, initial)))
         m = STORY_RE.match(line)
         if m:
             stories.append((int(m.group("n")), m.group("title").strip(), m.group("prio")))
@@ -148,12 +197,17 @@ def parse_plan(text):
         if m:
             ctx[m.group("k").strip()] = _plain(m.group("v"))
         if ACCEPT_HEADING_RE.match(line):
-            for nxt in lines[i + 1:]:
-                if nxt.startswith("#"):
+            for next_index in range(i + 1, len(lines)):
+                nxt = lines[next_index]
+                if nxt.lstrip().startswith("#"):
                     break
-                c = re.match(r"^\s*[-*]\s*`(?P<cmd>[^`]+)`", nxt)
-                if c:
-                    accept.append(c.group("cmd").strip())
+                bullet = re.match(r"^\s*[-*]\s*(?=`)", nxt)
+                if bullet:
+                    item = _item_text(lines, next_index, nxt[bullet.end():])
+                    command = re.match(r"`(?P<cmd>[^`]+)`", item)
+                    if not command or not command.group("cmd").strip():
+                        raise SpecParseError(f"plan.md line {next_index + 1} needs an acceptance command in backticks")
+                    accept.append(command.group("cmd").strip())
     return summary, ctx, accept
 
 

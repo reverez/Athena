@@ -52,8 +52,8 @@ writes `state/tasks`. The step shape is the same as `hermeslab.workflows._s`, an
 | Spec Kit | Workflow stage | `task.json` field |
 |---|---|---|
 | `spec.md` title + `plan.md` Summary | S1 | `objective` |
-| `spec.md` `FR-/NFR-/SC-###` lines and Given/When/Then scenarios | S1 | `criteria` (strings) |
-| `plan.md` "Acceptance Commands" (Athena extension) + `--accept` | S3/S7 | `acceptance` (`{kind: command, command, description}`); **at least one required** |
+| `spec.md` `FR-/NFR-/SC-###` items and Given/When/Then scenarios, including wrapped text | S1 | `criteria` (strings) |
+| `plan.md` "Acceptance Commands" (Athena extension) + `--accept` | S3/S7 | `acceptance` (`{kind: command, command, description}`), with **at least one required** |
 | `tasks.md` open task `T###` | S4 | one `agent` step, id `t###`, `instructions` naming the task, phase, story and files |
 | phase order | S4 | phases are barriers: a phase's first task depends on the previous phase |
 | `[P]` | S4 | shares the last sequential task as its dependency. It still runs **sequentially** on the one engine |
@@ -69,8 +69,11 @@ Safety properties:
 - Permissions can only be tightened. A draft that sets `network`, `apply_to_source` or disables
   `workspace_only` fails validation.
 - The mapper refuses: unfilled template placeholders, unresolved `[NEEDS CLARIFICATION]` (unless
-  `--allow-unresolved`), duplicate or unknown task ids, forward dependencies, no open tasks and no
-  acceptance commands.
+  `--allow-unresolved`), duplicate or unknown task IDs, self-dependencies, forward dependencies,
+  no open tasks and no acceptance commands. It validates dependencies before filtering out checked tasks.
+- Name project-relative paths in tasks, using slashes or Windows backslashes. Put a path that contains spaces
+  in quotes or backticks. The draft normalizes these paths to forward slashes and rejects recognized absolute
+  paths and parent-directory traversal. Write each acceptance command as a backtick-delimited list item.
 
 ## 3. Offline Python CLI blueprint (`factory/blueprints/python-cli`)
 
@@ -78,8 +81,8 @@ The blueprint renders an 11-file project: an argparse CLI with exit codes 0/1/2,
 JSON or table output, 10 unittest tests, `pyproject.toml` with `dependencies = []`, and
 `scripts/check.py`. The check script parses every file for syntax without writing bytecode, runs
 `unittest`, and runs `ruff`/`pytest` **only if already installed** (reported as skipped otherwise). It
-never installs or fetches anything. Rendering refuses non-empty destinations, invalid names and
-names that shadow `tests`, `factory` or `hermeslab`.
+never installs or fetches anything. Rendering refuses non-empty destinations, invalid names, Windows device
+names, and package names that shadow the standard library or project directories such as `tests`.
 
 ## 4. Evidence (2026-12-06, native Windows, Python 3.14.3, worktree `feat/software-factory`)
 
@@ -95,6 +98,8 @@ names that shadow `tests`, `factory` or `hermeslab`.
   upstream-shape fixture parsed T001–T008 and ignored the example lines in its "Format" and
   "Dependencies" sections.
 - `specify`, `ruff` and `pytest` are not on PATH. Nothing was installed.
+- The follow-up regression suite passed 43 tests on Python 3.12.15 and 3.14.3, including wrapped Markdown,
+  Windows paths, invalid dependency graphs and a fresh offline scratch render.
 
 ## Limitations
 
@@ -108,6 +113,6 @@ names that shadow `tests`, `factory` or `hermeslab`.
   is not done here. `allowed_files` is not enforced by the runner yet.
 - These tests are not yet in `.github/workflows/ci.yml`, which belongs to the integrator. The proposed
   step is `python -B -m unittest discover -s factory/tests -t . -v`.
-- CI uses Python 3.12. Local runs used 3.14.3, the only interpreter installed. The code needs ≥ 3.11.
+- CI uses Python 3.12. The adapter and blueprint require Python 3.11 or later.
 - `assess` only counts the signals it can read from the documents. Time estimates and "user-facing
   interface" are left to the reviewer.
