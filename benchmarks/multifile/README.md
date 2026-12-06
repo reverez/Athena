@@ -39,3 +39,12 @@ original run conditions. RAM and process-overlap measurements may differ with jo
 `library-fines` and `ticket-quote` were written after the requirement self-check was designed and are used to evaluate it; they were never used to tune the self-check prompt. Evaluate through the v0.1 runtime (scores hidden checks before and after the self-check from the same run):
 
     python -B scripts/Eval-SelfCheck.py --task library-fines
+
+## Content pins for paired studies
+
+`scripts/Pin-MultiFileTask.py` prints each task's `workspace_sha256` (the `fixture/` tree), `spec_sha256`
+(`TASK.md`) and `evaluator_sha256` (`hidden_test.py` and `task.json`), the three pins a paired RIEF manifest
+pair takes (#22, #78). Text is normalised to LF and bytecode caches are ignored, so a commit gives the same
+pins on Windows and in CI. `--verify-workspace <dir> --task <id>` checks that a copied workspace still
+matches its fixture before a run. Computing pins freezes nothing; an independent reviewer records them
+for a study.
