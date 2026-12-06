@@ -31,7 +31,7 @@ supervised use**, with the limits below.
 - Single developer; Codex parallel ownership is defined in [runtime interfaces](runtime-interfaces.md) but unused.
 
 ## Next (continuous optimisation through use)
-1. Spec self-check in code workflows: have the agent turn each written requirement into a check before finishing (target the hidden-rule misses). Evaluate on new held-out tasks, not parcel-ledger.
+1. Requirement self-check: implemented 2026-12-05 as opt-in `--self-check` (restore-and-warn when it cannot reach a consistent state). Two held-out runs: no real bug caught (first step already correct both times), one false alarm from a wrong model-written check, 3-7x the implementation time. Needs runs where the first step misses a rule before it can be judged; cheaper variants (checks without a fix loop, Gemma-written checks) are open.
 2. Routing cost model: prefer the specialist for bounded writing even when Qwen is loaded if the expected decode time is much lower; measure.
 3. Decode speed: STRATA_RAM_ADAPT / ADAPT2 and draft window experiments; LFM3-1.7B and Qwen3.6-35B-A3B compatibility research (downloads need authorisation).
 4. More held-out tasks and repeats; endurance runs of multi-task sessions.
