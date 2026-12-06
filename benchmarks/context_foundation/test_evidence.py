@@ -61,6 +61,20 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(verify_occupancy(self.fixture, f | changes, r | changes)["declared_evidence_pass"])
         self.assertFalse(verify_occupancy(self.fixture, None, {})["declared_evidence_pass"])
 
+    def test_explicit_tolerance_required(self):
+        f, r = self.records()
+        del f["tolerance_ppm"]
+        self.assertIn("invalid_tolerance", verify_occupancy(self.fixture, f, r)["reasons"])
+
+    def test_markerless_next_turn_cannot_pass_occupancy(self):
+        second = prepare_next_turn(self.fixture, json.dumps(self.fixture.private_expected))
+        f, r = self.records()
+        for record in (f, r):
+            record.update(task_id=second.manifest["task_id"], prompt_sha256=digest(second.prompt))
+        result = verify_occupancy(second, f, r)
+        self.assertFalse(result["declared_evidence_pass"])
+        self.assertIn("missing_or_invalid_fixture_anchors", result["reasons"])
+
     def test_marker_positions_and_types(self):
         for offsets in ({"early": 1, "middle": 8192, "late": 14745},
                         {"early": True, "middle": 8192, "late": 14745},

@@ -17,7 +17,9 @@ def verify_occupancy(fixture: Fixture, frozen: dict, receipt: dict) -> dict:
 
     Not authentication, actual token measurement, safety or acceptance. The
     caller owns instrumentation, exact request identity and the trust boundary.
-    Marker offsets must be measured in the full serialized model token stream.
+    Marker offsets must be measured in the full serialized model token stream,
+    at the first token intersecting the anchored record row. Markerless second
+    turns are scored separately; they cannot pass this occupancy gate.
     """
     reasons = []
     if not isinstance(frozen, dict) or not isinstance(receipt, dict):
@@ -39,7 +41,7 @@ def verify_occupancy(fixture: Fixture, frozen: dict, receipt: dict) -> dict:
     target, planned, limit, reserve = (frozen.get(k) for k in (
         "target", "planned_tokens", "context_limit", "output_reserve"))
     actual = receipt.get("backend_input_tokens")
-    tolerance = frozen.get("tolerance_ppm", 10000)
+    tolerance = frozen.get("tolerance_ppm")
     if type(tolerance) is not int or not 0 <= tolerance <= 100000:
         reasons.append("invalid_tolerance")
     elif all(type(n) is int and n > 0 for n in (target, planned, actual, limit, reserve)):
@@ -60,6 +62,17 @@ def verify_occupancy(fixture: Fixture, frozen: dict, receipt: dict) -> dict:
         reasons.append("missing_backend_count_or_truncation_evidence")
     if receipt.get("admitted") is not True:
         reasons.append("not_admitted")
+    anchors = fixture.manifest.get("positions")
+    if (not isinstance(anchors, dict) or anchors.keys() != _BANDS.keys()
+            or any(not isinstance(a, dict) or type(a.get("char_start")) is not int
+                   or type(a.get("char_end")) is not int
+                   or not 0 <= a["char_start"] < a["char_end"] <= len(fixture.prompt)
+                   or type(a.get("record_index")) is not int or a["record_index"] < 0
+                   for a in anchors.values())):
+        reasons.append("missing_or_invalid_fixture_anchors")
+    elif not (anchors["early"]["char_end"] <= anchors["middle"]["char_start"]
+              and anchors["middle"]["char_end"] <= anchors["late"]["char_start"]):
+        reasons.append("unordered_fixture_anchors")
     offsets, observed = frozen.get("marker_offsets"), receipt.get("marker_offsets")
     if (not isinstance(offsets, dict) or not isinstance(observed, dict)
             or offsets.keys() != _BANDS.keys() or observed.keys() != _BANDS.keys()):
