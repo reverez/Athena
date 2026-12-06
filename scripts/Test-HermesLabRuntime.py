@@ -172,6 +172,9 @@ with patch.object(session, "current", return_value=owned), patch.object(
         session, "stop_if_unattached", return_value={**owned, "status": "stopped"}) as stop:
     cleanup = runner._finish_owned_session([], quiet)
     check("evaluation leaves a borrowed session running", not stop.called and "ok" not in cleanup)
+    cleanup = runner._finish_owned_session([{**owner, "create_time": owner["create_time"] - 1}], quiet)
+    check("evaluation records unverified cleanup when its daemon state is replaced",
+          not stop.called and cleanup["ok"] is False)
     cleanup = runner._finish_owned_session([owner], quiet)
     check("evaluation verifies the receipt of the daemon it started", stop.called and cleanup["ok"] is True)
 
