@@ -1,0 +1,24 @@
+name: Research receipt foundation
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/research_receipt_foundation/**'
+      - '.github/workflows/research-receipt-foundation.yml'
+      - 'hermeslab/experiments/**'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/research_receipt_foundation -p "test_*.py" -v
