@@ -145,7 +145,7 @@ def build_parser():
     pr.add_argument("task_folder", nargs="?", help="one state/tasks/<id> folder (only read)")
     pr.add_argument("--stage-a", help="specification task folder of a pilot run")
     pr.add_argument("--stage-b", help="build task folder of a pilot run (submitted with --draft)")
-    pr.add_argument("--spec-folder", default="specs/001-stockroom", help="Spec Kit folder stage A must deliver")
+    pr.add_argument("--spec-folder", default=pilot.DEFAULT_SPEC_FOLDER, help="Spec Kit folder stage A must deliver")
     pr.add_argument("--verifier", help="pinned verifier copy to recheck (default: the runtime's held-out path)")
     pr.add_argument("--operator-log", help="JSON list of manual interventions [{utc, kind, note}]")
     pr.add_argument("--out", help="write the scorecard here instead of stdout")

@@ -9,6 +9,7 @@ import hashlib
 import contextlib
 import io
 import json
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -261,6 +262,25 @@ class Evidence(NoNetwork):
         self.assertTrue(absent["visible_acceptance_passed"])
         self.assertFalse(absent["verified_completion"])
 
+    def test_missing_or_broken_event_log_makes_timing_unavailable(self):
+        def log(*events):
+            return "".join(json.dumps({"utc": utc, "event": name}) + "\n" for utc, name in events)
+
+        cases = {"missing": None, "empty": "", "one-event": log((t(0), "created")),
+                 "bad-utc": log(("soon", "created"), ("later", "done")),
+                 "out-of-order": log((t(9), "created"), (t(0), "done"))}
+        for i, (name, text) in enumerate(cases.items()):
+            with self.subTest(name):
+                folder = self.runs.stage_b(name=f"e{i}")
+                if text is None:
+                    (folder / "events.jsonl").unlink()
+                else:
+                    (folder / "events.jsonl").write_text(text, encoding="utf-8")
+                times = self.card(folder)["time_seconds"]
+                self.assertEqual(times["timing"], "unavailable")
+                for key in ("task_wall", "waiting_for_approval", "model_steps", "by_kind"):
+                    self.assertEqual(times[key], "unavailable", key)
+
     def test_unreadable_task(self):
         with self.assertRaises(pilot.PilotError):
             pilot.scorecard(self.runs.root)
@@ -313,6 +333,39 @@ class PilotRun(NoNetwork):
         run = self.run_card(self.runs.stage_a(), self.runs.stage_b(start=50))
         self.assertFalse(run["pilot_success"])
         self.assertIn("stage B was created before stage A finished", run["lineage"]["problems"])
+
+    def test_missing_event_log_fails_lineage_and_timing(self):
+        for label in ("a", "b"):
+            with self.subTest(stage=label):
+                a, b = self.runs.stage_a(name=f"a-{label}"), self.runs.stage_b(name=f"b-{label}")
+                ({"a": a, "b": b}[label] / "events.jsonl").unlink()
+                run = self.run_card(a, b)
+                self.assertFalse(run["pilot_success"])
+                self.assertIn(f"stage {label.upper()} has no valid start and end events", run["lineage"]["problems"])
+                for key in ("end_to_end_wall_seconds", "summed_task_wall_seconds", "between_tasks_seconds",
+                            "waiting_for_approval_seconds", "model_step_seconds"):
+                    self.assertEqual(run["totals"][key], "unavailable", key)
+
+    def test_identical_stages_are_rejected(self):
+        b = self.runs.stage_b()
+        run = self.run_card(b, b)  # same folder, same task ID twice
+        self.assertFalse(run["pilot_success"])
+        self.assertIn("stage A and stage B are the same task", run["lineage"]["problems"])
+        copy = self.runs.root / "b-copy"
+        shutil.copytree(b, copy)  # same task ID in a different folder
+        run = self.run_card(copy, b)
+        self.assertFalse(run["pilot_success"])
+        self.assertIn("stage A and stage B are the same task", run["lineage"]["problems"])
+
+    def test_spec_folder_is_mandatory_and_safe(self):
+        a, b = self.runs.stage_a(), self.runs.stage_b()
+        default = pilot.combined(a, b, verifier=self.runs.verifier)  # direct caller, no spec_folder
+        self.assertEqual(SPEC, pilot.DEFAULT_SPEC_FOLDER)
+        self.assertTrue(default["pilot_success"], default["reasons"])
+        self.assertEqual(sorted(default["lineage"]["files"]), sorted(DOCS))
+        for bad in (None, "", "/", "..", "specs/../..", "C:/specs", "/abs/specs"):
+            with self.subTest(bad=bad), self.assertRaises(pilot.PilotError):
+                pilot.combined(a, b, verifier=self.runs.verifier, spec_folder=bad)
 
     def test_stale_stage_b_fails_the_run(self):
         b = self.runs.stage_b()

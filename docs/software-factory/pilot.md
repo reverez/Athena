@@ -50,7 +50,9 @@ disposable copy, digest-bound delivery and apply, and the `python-cli` blueprint
     - Stage B's baseline holds byte-identical copies of the spec, plan and tasks that Stage A delivered, and
       Stage B started after Stage A finished (source lineage).
 
-    A missing or failed Stage A, or an unrelated one, fails the run.
+    A missing or failed Stage A, or an unrelated one, fails the run. So does the same task given twice, or a stage
+    without valid start and end events. `--spec-folder` defaults to `specs/001-stockroom` and must be a
+    nonempty relative path.
   - **Evidence levels.** The report does not trust recorded booleans. It recomputes the pinned verifier's
     SHA-256 and the candidate digest of the task workspace, and classifies the proof as one of:
     - `reverified`, which is the only level that counts;
@@ -67,6 +69,7 @@ disposable copy, digest-bound delivery and apply, and the `python-cli` blueprint
     - `summed_task_wall_seconds`;
     - `between_tasks_seconds`;
     - approval waiting and model-step time.
+    - Without valid events the times are reported as `"unavailable"`, never as 0.
   - **Other counts:** approvals, extra runner starts and operator-logged manual interventions; failed
     attempts with reasons, corrections, escalations and interruptions; and the changed files.
 - **Hermes reuse (#15).** Native delegation, goals, Kanban and checkpoints exist in the installed Hermes.

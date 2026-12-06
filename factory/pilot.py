@@ -14,6 +14,9 @@ Evidence levels for the reviewed verifier (``independent_check.evidence``):
   absent      - the task has no reviewed verifier.
 Only ``reverified`` counts as a verified completion. The hidden score is copied from the verifier's own log and
 is reported as recorded, separately from that judgement.
+
+Times come from event timestamps. A task whose events are missing, fewer than two, unparsable or out of order
+has no timing evidence, and its times are reported as ``"unavailable"``, never as 0.
 """
 import datetime
 import json
@@ -27,6 +30,9 @@ PILOTS = Path(__file__).resolve().parents[1] / "benchmarks" / "factory-pilot"
 TEMPLATES = Path(__file__).resolve().parent / "templates"
 MODEL_KINDS = ("agent", "generate", "decompose")
 HIDDEN_SCORE = re.compile(r"^(\d+)/(\d+) checks passed\s*$", re.M)
+UNAVAILABLE = "unavailable"
+DEFAULT_SPEC_FOLDER = "specs/001-stockroom"
+SPEC_DOCUMENTS = ("spec.md", "plan.md", "tasks.md")
 
 
 class PilotError(ValueError):
@@ -63,7 +69,28 @@ def prepare(name, dest):
 
 
 def _time(text):
-    return datetime.datetime.fromisoformat(text)
+    value = _parse_time(text)
+    if value is None:
+        raise PilotError(f"not a timestamp: {text!r}")
+    return value
+
+
+def _parse_time(text):
+    if not isinstance(text, str):
+        return None
+    try:
+        value = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=datetime.timezone.utc)  # runtime writes UTC
+
+
+def _timing_available(events):
+    """True only when there are a start and an end event and every timestamp parses, in order."""
+    times = [_parse_time(e.get("utc")) for e in events]
+    if len(times) < 2 or any(x is None for x in times):
+        return False
+    return all(a <= b for a, b in zip(times, times[1:]))
 
 
 def _seconds(a, b):
@@ -184,6 +211,7 @@ def scorecard(task_folder, operator_log=None, verifier=None):
     counts = {k: 0 for k in ("approved", "correction", "escalation", "retry", "interrupted", "cancelled",
                              "needs-review", "blocked")}
     failed_attempts, runs = [], 0
+    timed = _timing_available(events)
     for e in events:
         name, step = e.get("event"), e.get("step")
         if name == "running":
@@ -191,18 +219,20 @@ def scorecard(task_folder, operator_log=None, verifier=None):
         if name in counts:
             counts[name] += 1
         if name == "start" and step:
-            open_attempts[step] = e["utc"]
+            open_attempts[step] = e.get("utc")
         elif name in ("done", "failed") and step and step in open_attempts:
-            kind = kinds.get(step, "unknown")
-            durations[kind] = durations.get(kind, 0.0) + _seconds(open_attempts.pop(step), e["utc"])
+            kind, started = kinds.get(step, "unknown"), open_attempts.pop(step)
+            if timed:
+                durations[kind] = durations.get(kind, 0.0) + _seconds(started, e["utc"])
             if name == "failed":
-                detail = e.get("detail") or {}
-                failed_attempts.append({"step": step, "utc": e["utc"],
+                detail = e.get("detail") if isinstance(e.get("detail"), dict) else {}
+                failed_attempts.append({"step": step, "utc": e.get("utc"),
                                         "reason": detail.get("reason") or detail.get("error")})
         elif name == "awaiting-approval":
-            open_wait = e["utc"]
+            open_wait = e.get("utc")
         elif name == "approved" and open_wait:
-            waits += _seconds(open_wait, e["utc"])
+            if timed:
+                waits += _seconds(open_wait, e["utc"])
             open_wait = None
     manual = _operator_log(operator_log)
     verify = [s for s in task["steps"] if s["kind"] == "verify" and not s.get("independent_check")]
@@ -215,7 +245,7 @@ def scorecard(task_folder, operator_log=None, verifier=None):
         changed_files = json.loads(changed.read_text(encoding="utf-8")) if changed.is_file() else None
     except json.JSONDecodeError:
         changed_files = None
-    first, last = (events[0]["utc"], events[-1]["utc"]) if events else (None, None)
+    first, last = (events[0].get("utc"), events[-1].get("utc")) if timed else (None, None)
     return {
         "task": task["id"], "objective": task.get("objective"), "workflow": task.get("workflow"),
         "mode": task.get("mode"), "status": task.get("status"), "source": task.get("source"),
@@ -223,11 +253,13 @@ def scorecard(task_folder, operator_log=None, verifier=None):
         "visible_acceptance_passed": visible_ok,
         "verified_completion": task.get("status") == "done" and visible_ok and evidence["evidence"] == "reverified",
         "independent_check": evidence,
-        "time_seconds": {"first_event": first, "last_event": last,
-                         "task_wall": round(_seconds(first, last), 1) if len(events) > 1 else 0.0,
-                         "waiting_for_approval": round(waits, 1),
-                         "model_steps": round(sum(v for k, v in durations.items() if k in MODEL_KINDS), 1),
-                         "by_kind": {k: round(v, 1) for k, v in sorted(durations.items())}},
+        "time_seconds": {"timing": "available" if timed else UNAVAILABLE, "events": len(events),
+                         "first_event": first, "last_event": last,
+                         "task_wall": round(_seconds(first, last), 1) if timed else UNAVAILABLE,
+                         "waiting_for_approval": round(waits, 1) if timed else UNAVAILABLE,
+                         "model_steps": (round(sum(v for k, v in durations.items() if k in MODEL_KINDS), 1)
+                                         if timed else UNAVAILABLE),
+                         "by_kind": {k: round(v, 1) for k, v in sorted(durations.items())} if timed else UNAVAILABLE},
         "steps": {"total": len(task["steps"]), "done": sum(s["status"] == "done" for s in task["steps"]),
                   "attempts": sum(s.get("attempts", 0) for s in task["steps"])},
         "interventions": {"approvals": counts["approved"], "runner_starts": runs, "manual": len(manual),
@@ -256,14 +288,21 @@ def _operator_log(path):
 def _lineage(stage_a_folder, stage_a, stage_b_folder, stage_b, spec_folder):
     """Stage B must have started from Stage A's delivered documents: compare B's baseline with A's output."""
     problems = []
+    if stage_a["task"] == stage_b["task"] or stage_a_folder.resolve() == stage_b_folder.resolve():
+        problems.append("stage A and stage B are the same task")
+    ta, tb = stage_a["time_seconds"], stage_b["time_seconds"]
+    for label, times in (("A", ta), ("B", tb)):
+        if times["timing"] != "available":
+            problems.append(f"stage {label} has no valid start and end events")
+    if not problems and _time(tb["first_event"]) < _time(ta["last_event"]):
+        problems.append("stage B was created before stage A finished")
     changed = stage_a.get("changed_files")
     if not isinstance(changed, list) or not changed:
-        return {"ok": False, "problems": ["stage A delivered no changed-files.json"], "files": []}
-    documents = [f for f in changed if isinstance(f, str) and (not spec_folder or f.startswith(spec_folder + "/"))]
-    if spec_folder:
-        for name in ("spec.md", "plan.md", "tasks.md"):
-            if f"{spec_folder}/{name}" not in documents:
-                problems.append(f"stage A did not deliver {spec_folder}/{name}")
+        return {"ok": False, "problems": problems + ["stage A delivered no changed-files.json"], "files": []}
+    documents = [f for f in changed if isinstance(f, str) and f.startswith(spec_folder + "/")]
+    for name in SPEC_DOCUMENTS:
+        if f"{spec_folder}/{name}" not in documents:
+            problems.append(f"stage A did not deliver {spec_folder}/{name}")
     for rel in documents:
         if Path(rel).is_absolute() or ".." in Path(rel).parts:
             problems.append(f"unsafe path {rel!r} in stage A changed files")
@@ -275,13 +314,20 @@ def _lineage(stage_a_folder, stage_a, stage_b_folder, stage_b, spec_folder):
             problems.append(f"{rel}: missing from stage B baseline")
         elif _sha256_file(a) != _sha256_file(b):
             problems.append(f"{rel}: stage B started from different content")
-    a_end, b_start = stage_a["time_seconds"]["last_event"], stage_b["time_seconds"]["first_event"]
-    if a_end and b_start and _time(b_start) < _time(a_end):
-        problems.append("stage B was created before stage A finished")
     return {"ok": not problems, "problems": problems, "files": documents}
 
 
-def combined(stage_a_folder, stage_b_folder, operator_log=None, verifier=None, spec_folder=None):
+def _safe_spec_folder(spec_folder):
+    text = str(spec_folder or "").replace("\\", "/").strip()
+    rooted = text.startswith("/") or ":" in text
+    text = text.rstrip("/")
+    parts = text.split("/") if text else []
+    if not parts or rooted or any(p in ("", ".", "..") for p in parts):
+        raise PilotError(f"spec folder must be a nonempty relative path inside the project, got {spec_folder!r}")
+    return "/".join(parts)
+
+
+def combined(stage_a_folder, stage_b_folder, operator_log=None, verifier=None, spec_folder=DEFAULT_SPEC_FOLDER):
     """Score one pilot run: Stage A (specification) then Stage B (build from the Spec Kit draft).
 
     The run succeeds only when Stage A completed with its visible acceptance, Stage B is a reverified
@@ -289,6 +335,7 @@ def combined(stage_a_folder, stage_b_folder, operator_log=None, verifier=None, s
     """
     if stage_b_folder is None:
         raise PilotError("stage B (the build task) is required")
+    spec_folder = _safe_spec_folder(spec_folder)
     b = scorecard(stage_b_folder, verifier=verifier)
     a = scorecard(stage_a_folder) if stage_a_folder is not None else None
     manual = _operator_log(operator_log)
@@ -305,18 +352,27 @@ def combined(stage_a_folder, stage_b_folder, operator_log=None, verifier=None, s
     if not lineage["ok"]:
         reasons.append("source lineage from stage A to stage B not established")
     cards = [c for c in (a, b) if c is not None]
-    firsts = [c["time_seconds"]["first_event"] for c in cards if c["time_seconds"]["first_event"]]
-    lasts = [c["time_seconds"]["last_event"] for c in cards if c["time_seconds"]["last_event"]]
-    end_to_end = _seconds(min(firsts, key=_time), max(lasts, key=_time)) if firsts and lasts else 0.0
-    summed = sum(c["time_seconds"]["task_wall"] for c in cards)
+    timed = a is not None and all(c["time_seconds"]["timing"] == "available" for c in cards)
+
+    def total(key):
+        return round(sum(c["time_seconds"][key] for c in cards), 1) if timed else UNAVAILABLE
+
+    if timed:
+        end_to_end = round(_seconds(min((c["time_seconds"]["first_event"] for c in cards), key=_time),
+                                    max((c["time_seconds"]["last_event"] for c in cards), key=_time)), 1)
+        summed = total("task_wall")
+        between = round(max(0.0, end_to_end - summed), 1)
+    else:
+        end_to_end = summed = between = UNAVAILABLE
     return {
         "pilot_success": not reasons, "reasons": reasons, "lineage": lineage,
         "totals": {
-            "end_to_end_wall_seconds": round(end_to_end, 1),
-            "summed_task_wall_seconds": round(summed, 1),
-            "between_tasks_seconds": round(max(0.0, end_to_end - summed), 1),
-            "waiting_for_approval_seconds": round(sum(c["time_seconds"]["waiting_for_approval"] for c in cards), 1),
-            "model_step_seconds": round(sum(c["time_seconds"]["model_steps"] for c in cards), 1),
+            "timing": "available" if timed else UNAVAILABLE,
+            "end_to_end_wall_seconds": end_to_end,
+            "summed_task_wall_seconds": summed,
+            "between_tasks_seconds": between,
+            "waiting_for_approval_seconds": total("waiting_for_approval"),
+            "model_step_seconds": total("model_steps"),
             "approvals": sum(c["interventions"]["approvals"] for c in cards),
             "manual_interventions": len(manual),
             "interventions": sum(c["interventions"]["total"] for c in cards) + len(manual),
@@ -329,5 +385,6 @@ def combined(stage_a_folder, stage_b_folder, operator_log=None, verifier=None, s
         },
         "manual_log": manual, "stage_a": a, "stage_b": b,
         "note": "recorded_hidden_score is the verifier log's own count; pilot_success needs reverified evidence, "
-                "a completed stage A and verified lineage. Times come from event timestamps (1 s resolution).",
+                "a completed stage A and verified lineage. Times come from event timestamps (1 s resolution); "
+                "'unavailable' means a stage lacks valid start and end events, not zero time.",
     }
