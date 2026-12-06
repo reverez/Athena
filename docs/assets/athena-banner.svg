@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">ATHENA — Local intelligence. Verified engineering.</title>
+  <desc id="desc">A navy technical banner with an abstract circuit and owl emblem, representing local inference, orchestration and independent verification.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0a1222"/><stop offset="1" stop-color="#142d45"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f5d897"/><stop offset="1" stop-color="#b98e45"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#8bb5cb" stroke-opacity=".08"/></pattern>
+    <radialGradient id="glow"><stop stop-color="#3b899a" stop-opacity=".22"/><stop offset="1" stop-color="#3b899a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1200" height="360" rx="20" fill="url(#bg)"/>
+  <rect width="1200" height="360" rx="20" fill="url(#grid)"/>
+  <circle cx="965" cy="180" r="250" fill="url(#glow)"/>
+  <g fill="none" stroke="#78aebc" stroke-opacity=".43" stroke-width="1.5">
+    <path d="M725 88h78l34 34h43M725 270h78l34-34h43M1040 120h38l32-32h50M1040 238h38l32 32h50"/>
+    <circle cx="965" cy="180" r="124" stroke-dasharray="3 9"/><circle cx="965" cy="180" r="102"/>
+    <path d="M965 39v36m0 210v36M824 180h38m206 0h41"/>
+    <circle cx="725" cy="88" r="4" fill="#78aebc"/><circle cx="725" cy="270" r="4" fill="#78aebc"/><circle cx="1160" cy="88" r="4" fill="#78aebc"/><circle cx="1160" cy="270" r="4" fill="#78aebc"/>
+  </g>
+  <g stroke="url(#gold)" stroke-width="4" fill="none" stroke-linejoin="round">
+    <path d="M908 122l57 30 57-30-10 71-47 55-47-55z"/>
+    <path d="M908 122l23 42 34-12 34 12 23-42M931 164l-13 29 47 55 47-55-13-29M965 182l-10 14 10 14 10-14z"/>
+    <circle cx="940" cy="180" r="15"/><circle cx="990" cy="180" r="15"/>
+    <circle cx="940" cy="180" r="5" fill="#f5d897"/><circle cx="990" cy="180" r="5" fill="#f5d897"/>
+  </g>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="65" y="65" fill="#83c4cf" font-size="14" font-weight="600" letter-spacing="4">SYSTEMS RESEARCH / ENGINEERING PLATFORM</text>
+    <text x="59" y="157" fill="#f5f7fa" font-size="88" font-weight="700" letter-spacing="10">ATHENA</text>
+    <text x="65" y="202" fill="#e5c68a" font-size="26" font-weight="600">Local intelligence. Verified engineering.</text>
+    <text x="65" y="240" fill="#b8c9d7" font-size="18">Resource-aware inference · Durable agents · Reproducible experiments</text>
+    <path d="M65 275h600" stroke="#78aebc" stroke-opacity=".38"/>
+    <text x="65" y="305" fill="#83c4cf" font-family="Consolas,monospace" font-size="14" letter-spacing="1.6">NATIVE WINDOWS  /  CONSUMER HARDWARE  /  LOCAL-ONLY INFERENCE</text>
+  </g>
+</svg>
