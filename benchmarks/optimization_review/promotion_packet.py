@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 
-from review import pin, number, costs, COSTS
+from review import pin, costs, COSTS
 
 _PART = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,79}")
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -12,7 +12,7 @@ _PREFIX = "fixtures/optimization/"
 _PROTECTED = {"test", "tests", "verifier", "checks", "checks.py", "policy",
               "approval", "budget", "lease", "supervisor", "state", "runtime"}
 _PINS = ("baseline_sha256", "candidate_sha256", "evaluator_sha256",
-         "scope_sha256", "spec_sha256", "rollback_sha256")
+         "scope_sha256", "spec_sha256", "rollback_sha256", "plan_sha256")
 _PLAN = {"baseline_sha256", "evaluator_sha256", "spec_sha256",
          "rollback_sha256", "allowed_paths", "budget"}
 _PACKET = set(_PINS) | {"changes", "spent", "regression_pass", "reproduction_pass",
@@ -69,6 +69,11 @@ def review_packet(plan, packet, decision, *, current_baseline_sha256):
         blockers.append("malformed_plan_pins")
     if not all(pin(packet[k]) for k in _PINS):
         blockers.append("malformed_packet_pins")
+    try:
+        if packet["plan_sha256"] != digest(plan):
+            blockers.append("plan_digest_mismatch")
+    except (ValueError, TypeError, RecursionError):
+        blockers.append("invalid_plan_serialization")
     for key in ("baseline_sha256", "evaluator_sha256", "spec_sha256", "rollback_sha256"):
         if packet[key] != plan[key]:
             blockers.append("pin_mismatch:" + key)

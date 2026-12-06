@@ -11,7 +11,7 @@ def example():
             "allowed_paths": ["fixtures/optimization/solver.py"],
             "budget": {"evaluations": 10, "wall_ms": 10000, "inference_requests": 0}}
     packet = {k: v for k, v in plan.items() if k.endswith("_sha256")}
-    packet.update(candidate_sha256=h("candidate"), scope_sha256=digest(sorted(plan["allowed_paths"])),
+    packet.update(plan_sha256=digest(plan), candidate_sha256=h("candidate"), scope_sha256=digest(sorted(plan["allowed_paths"])),
                   changes=list(plan["allowed_paths"]), spent={"evaluations": 9, "wall_ms": 9000, "inference_requests": 0},
                   regression_pass=True, reproduction_pass=True, cleanup_clear=True,
                   rollback_rehearsed=True, recovery_state="settled",
@@ -84,6 +84,11 @@ class PromotionPacketTests(unittest.TestCase):
         p, k, _ = example()
         k["evaluator_sha256"] = h("wrong")
         self.assertIn("pin_mismatch:evaluator_sha256", check(p, k, decision_for(k))["blockers"])
+
+    def test_plan_change_invalidates_packet(self):
+        p, k, d = example()
+        p["budget"]["wall_ms"] += 1
+        self.assertIn("plan_digest_mismatch", check(p, k, d)["blockers"])
 
     def test_missing_rejected_or_self_declared_decision(self):
         p, k, d = example()
