@@ -406,9 +406,11 @@ def on_failure(task, step, echo):
 
 # ---------------------------------------------------------------------------- main loop
 def _finish_owned_session(launched, echo):
+    if not launched:
+        return {"status": "no owned session to stop"}
     active = session.current()
     if not active or active.get("daemon") not in launched:
-        return {"status": "no owned session to stop"}
+        return {"status": "owned session state unavailable", "ok": False}
     try:
         if active["status"] == "ready":
             final = session.stop_if_unattached(active, echo=echo)
