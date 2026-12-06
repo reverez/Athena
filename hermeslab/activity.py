@@ -298,13 +298,24 @@ class Client:
                         continue  # A session transition is in progress; look again.
                     latest = self.session_now()
                     if not (latest and latest.get("status") == "ready"
-                            and same_session(session_key(latest), session_key(s))):
+                            and same_session(session_key(latest), session_key(s))
+                            and self.reattach(latest)):
+                        continue
+                    if self._stop.is_set():
+                        return False
+                    if stop_requested(latest):
                         continue
                     now = time.time()
-                    rec = {**self.rec, "session": session_key(s), "heartbeat": now, "last_activity": now,
+                    rec = {**self.rec, "session": session_key(latest), "heartbeat": now, "last_activity": now,
                            "in_request": False, "deadline": None}
                     _retry_sharing(write_json, self.path, rec)
+                    if self._stop.is_set() or stop_requested(latest):
+                        _remove_record(self.path)
+                        if self._stop.is_set():
+                            return False
+                        continue
                     self.rec, self.key = rec, rec["session"]  # only once the record is written
+                    s = latest
             except (OSError, ValueError):
                 continue
             except Exception:  # noqa: BLE001 - a failing compatibility check means: do not attach
