@@ -5,6 +5,7 @@ on:
       - 'factory/spec_review.py'
       - 'factory/spec_submission.py'
       - 'factory/spec_create_guard.py'
+      - 'factory/spec_plan_guard.py'
       - 'benchmarks/spec_review/**'
       - '.github/workflows/spec-review.yml'
       - 'factory/speckit.py'
@@ -15,6 +16,7 @@ on:
       - 'factory/spec_review.py'
       - 'factory/spec_submission.py'
       - 'factory/spec_create_guard.py'
+      - 'factory/spec_plan_guard.py'
       - 'benchmarks/spec_review/**'
       - '.github/workflows/spec-review.yml'
 permissions:
