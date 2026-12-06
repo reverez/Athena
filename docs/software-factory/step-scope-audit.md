@@ -100,3 +100,22 @@ The check refuses missing or extra files, unsupported receipt objects, incomplet
 A consistent history is not permission to resume, retry, deliver or execute. The coordinator must retain the authoritative step ordering and attempt list durably, check the task lock and settlement, bind the actual approved task scope, and make a separate operator-controlled recovery decision. This conservative initial policy does not handle legitimate coordinator writes between audited attempts or recovery from a failed historical attempt; those require separately reviewed transition records or a fresh explicitly authorized task. It cannot detect coordinated alteration of both the directory and the external trusted state, and directory inspection is not atomic against a hostile writer.
 
 Ten additional actual-file synthetic test methods cover multi-step continuity, empty history, missing and unfinished attempts, cancelled and violating outcomes, reordering, stale inventories and tampered or foreign objects. Existing Factory CI discovers them.
+
+## Strict supervised task-state reconciliation
+
+`factory.scope_task.review_task` connects the existing task.json step shape with the independently retained scope and history records. It is a read-only recovery precondition, not a task runner.
+
+```python
+from factory.scope_task import review_task
+
+report = review_task(
+    task, receipt_directory, approved_task_id=reviewed_task_id,
+    approved_steps=reviewed_ordered_scopes, expected=trusted_attempt_history,
+    initial_sha256=approved_initial_inventory_sha256,
+    current=capture(approved_workspace)["inventory"],
+)
+```
+
+The initial profile permits supervised mapped agent steps with explicit reviewed scope, deterministic inspect/verify/deliver steps, and exactly one successful attempt per completed scoped step. It reconciles the actual step IDs, order, scope, dependency statuses, attempt counts and recorded decomposition gate with the externally approved scoped step list and receipt history. Pending steps with historical attempts, failed/running/skipped steps, changed scopes, missing gates, repeated agent attempts, unsupported self-check/decompose steps and receipt mismatches are refused. It returns settled and pending scoped step IDs without mutating task state or authorizing resume, retry, delivery or execution.
+
+The approved scope list must come from the independently reviewed draft, not from current task.json. The coordinator must independently bind the complete reviewed draft (including instructions, dependency graph, permissions, acceptance commands and verifier), retain trusted pins, hold the task lock, verify quiescence and authorize recovery. The helper is not a full task-draft validator or state-machine implementation. Legitimate retries, coordinator writes between scoped steps, interrupted deterministic steps and other workflows require separate reviewed policies. Do not silently broaden this profile or interpret a consistent result as permission to launch. Ten additional tests cover the existing task-shaped dictionaries and real temporary receipt files.
