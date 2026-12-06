@@ -48,6 +48,9 @@ jobs:
       - name: Resource supervisor policy
         run: python -B scripts/Test-ResourceSupervisor.py
 
+      - name: Session activity and idle shutdown
+        run: python -B scripts/Test-SessionActivity.py
+
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
 
