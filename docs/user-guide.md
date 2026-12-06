@@ -15,10 +15,11 @@ One entry point does everything. From the Hermes-Lab folder:
 | Ask one question | `.\hermeslab.ps1 ask "..."` |
 | Chat (multi-turn, `/reset`, `/exit`) | `.\hermeslab.ps1 chat` |
 | Use Hermes's own interactive agent on the local model | `.\hermeslab.ps1 agent --workspace C:\path\to\scratch` |
+| Resume the last Hermes conversation | `.\hermeslab.ps1 agent --continue` |
 | Stop the model and every engine process it owns | `.\hermeslab.ps1 stop` |
 | Offline regression tests (no inference) | `.\hermeslab.ps1 selftest` |
 
-A session is reused by every command until you stop it, it is idle for 20 minutes (`--idle-minutes`) or it
+A session is reused by every command until you stop it, it is idle for 20 minutes (`--idle-minutes`; work in progress, an open Hermes that is working, and requests in flight all count as activity) or it
 reaches its maximum lifetime (4 h, `--max-hours`). Only one model is loaded at a time; a task that needs
 the other model switches automatically (stop, then start: ~15–35 s).
 
@@ -78,13 +79,19 @@ Follow and control tasks:
 - Acceptance commands run in the workspace with a memory cap, a process cap, a timeout, no credentials
   and no network proxy. This bounds resources; it is not a security sandbox, which is why work happens on a
   copy and you review the patch.
-- Requirement self-check (feature, multi-file, tdd-fix; on by default, `--no-self-check` to skip): after
-  the acceptance commands pass, a separate agent step lists every written requirement
-  (`requirements.md`, quoting the spec) and writes one executable check per requirement
-  (`spec_check.py`). It fixes the code where a check fails, then the acceptance commands and the checks are
-  re-run deterministically. The checks are model-written: review them. The state before the self-check
-  is kept in `state/tasks/<id>/pre-selfcheck`, and `selfcheck-changes.patch` shows what it changed.
-- A failing verification re-runs the agent with the failure output (bounded attempts). A failed specialist
+- Requirement self-check (experimental, opt-in with `--self-check`; feature, multi-file, tdd-fix): after
+  the acceptance commands pass, one agent step lists every written requirement (`requirements.md`,
+  quoting the spec), writes one executable check per requirement (`spec_check.py`) and fixes failures; then
+  the acceptance commands and those checks are re-run deterministically. Its changes are kept only if all of
+  them pass; otherwise the verified code from before the self-check is delivered and the unresolved checks are
+  listed as warnings in `summary.md` and `task show` (they may be wrong checks or real gaps). It adds a long
+  agent step (20-70 min on Qwen so far) and has not yet shown a benefit, hence opt-in.
+- For a reviewed verifier, submit a code-changing task with `--verification-script <reviewed.py>`
+  outside the source folder (not together with `--self-check`). A failed reviewed check stops for
+  operator review; its detailed output stays in the step log. Candidate or verifier drift blocks delivery
+  and apply. Submit a new task to verify changed code. See [Software Factory](software-factory/README.md)
+  for supervised Spec Kit draft submission. These features are offline-tested; not a security boundary.
+- A failing ordinary acceptance verification re-runs the agent with the failure output (bounded attempts). A failed specialist
   step escalates to Qwen. If it still fails the task stops in `needs-review` with the evidence. It never
   silently claims success.
 

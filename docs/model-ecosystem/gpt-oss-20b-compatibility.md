@@ -3,14 +3,14 @@
 2026-12-06. Issue [#18](https://github.com/reverez/Athena/issues/18) (read-only sub-scope); backlog
 [WP-13](../strategy/backlog.md). **Research only: no download, no engine launch, no inference.** This document
 does not authorise a download or a trial; both need the owner's explicit approval and one attended lease from the
-canonical checkout after the Phase 0 gate (#10).
+canonical checkout only after applicable Phase 0 and Release A acceptance gates, including the explicit execution-boundary decision.
 
 Evidence levels: **A** local run receipt, **B** local binary/source read or upstream source at the installed
 revision, **C** publisher or third-party documentation, **D** derived estimate (arithmetic from A–C, not measured).
 
 ## Verdict
 
-**The model is supported by the installed llama.cpp code, but no installed Hermes-Lab launch path can run it today.**
+**The installed llama.cpp build contains implementation evidence for GPT-OSS; no installed Hermes-Lab launch path has been verified to load or serve it.**
 
 | Question | Answer | Level |
 |---|---|---|
@@ -48,7 +48,7 @@ revision, **C** publisher or third-party documentation, **D** derived estimate (
 
 ### InferSSD 261203.454 (`runtimes/inferssd-261203.454`, revision `9920c377`)
 
-**The bundled llama.cpp implements the whole model.** I extracted printable strings from the bundled binaries; nothing was executed. They show:
+**The bundled llama.cpp contains architecture, quantisation and parser implementation evidence.** I extracted printable strings from the bundled binaries; nothing was executed. They show:
 
 - `llama.dll`: the architecture name `gpt-oss`, the `blk.%d.attn_sinks` tensors, `%s.attention.sliding_window_pattern`, a `MXFP4 MoE` type, and the Harmony tokens `<|channel|>` and `<|call|>`.
 - `ggml-base.dll` / `ggml-cuda.dll`: `dequantize_row_mxfp4` and `quantize_mxfp4`, CUDA `dequantize_block_mxfp4` and `quantize_mmq_mxfp4`, and `ggml_flash_attn_ext_add_sinks`.
@@ -58,15 +58,15 @@ revision, **C** publisher or third-party documentation, **D** derived estimate (
   - It has the flags `--n-cpu-moe`, `--cpu-moe`, `--override-tensor`, `--no-mmap`, `--swa-full`, `--reasoning-format`, `--chat-template-kwargs` and `--no-jinja`.
   - `--no-jinja` exists and no standalone `--jinja` was found, which points to Jinja being on by default. A Qwen3.6 receipt agrees: tool calls were parsed although the launcher passed no Jinja flag (§3).
 
-**But the launcher refuses MoE models it has no profile for.**
+**The launcher rejects models it classifies as routed-expert architectures if no profile exists.**
 - Upstream `framework/src/inferssd/launch/typed.py` at the installed revision, function `_resolve` (B, read via GitHub, not run):
   - It takes the model's facts from the engine.
   - It looks the architecture up in `PROFILES` (`dsv`, `muse`, `kimi-k3`, `qwen4exp`, `qwen35moe`, `gemma4`).
   - If no profile exists and the model has routed experts, it raises `no model profile for the GGUF architecture …`.
-- A dense model runs without a profile, but gpt-oss is MoE.
+- A dense model can run without a profile. GPT-OSS is MoE; how this exact build classifies the candidate GGUF has not been tested.
 - `engine/src/ssd/model-adapter.cpp` `describe_experts()` has no gpt-oss case, so the SSD expert path would also refuse it ("this model architecture has no SSD expert support").
 - No `serve` setting disables the expert path. The launcher also forbids passing `--n-cpu-moe`, `--override-tensor` or `--chat-template*` as extra arguments.
-- `hermeslab/engine.py` `_gemma()` starts every InferSSD model as `inferssd.exe serve -m … --resources … --context … --prompt-cache-mib 64`. So the existing Hermes-Lab path would hit this refusal.
+- `hermeslab/engine.py` `_gemma()` starts every InferSSD model as `inferssd.exe serve -m … --resources … --context … --prompt-cache-mib 64`. So the existing Hermes-Lab path is expected to hit this refusal if it classifies GPT-OSS as having routed experts; neither classification nor launch was exercised.
 
 **Unverified:** whether the engine reports gpt-oss's expert tensors as routed experts. This decides between refusal and a plain native load. It is very likely, because the llama.cpp gpt-oss graph uses separate `ffn_{gate,up,down}_exps` tensors. It can be confirmed offline after a download with `scripts/Inspect-LabGGUF.py`, before any launch.
 
@@ -87,7 +87,7 @@ The path is Hermes `custom` provider → `chat_completions` → `http://127.0.0.
    - the `final` channel into `content`.
 
    Hermes never sees Harmony tokens if parsing succeeds.
-2. **The tool-call path is already proven for InferSSD (A).** In `experiments/qwen36-canary-20261205-191730/canary.json`, probe P4 (the Hermes run) made 2 parsed tool calls and passed through this same provider. The direct P3 miss was the model answering without calling the tool, not a parser failure.
+2. **The tool-call path was observed for Qwen3.6 through InferSSD (A), not GPT-OSS.** In `experiments/qwen36-canary-20261205-191730/canary.json`, probe P4 (the Hermes run) made 2 parsed tool calls and passed through this same provider. The direct P3 miss was the model answering without calling the tool, not a parser failure.
 3. **Reasoning is replayed.** In the Hermes install under `config/hermes-home/installs/…/agent/message_sanitization.py`, `route_reasoning_carriers()` classifies a loopback `custom` endpoint as a local server, and `_LOCAL_CARRIERS = {reasoning_content, reasoning}`. So assistant tool-call turns keep `reasoning_content`, which the gpt-oss template expects on multi-turn tool use.
 4. **Reasoning effort:** set it with `--chat-template-kwargs '{"reasoning_effort":"low|medium|high"}'`. The flag is present (B). Start with `low` or `medium` for latency.
 
@@ -105,10 +105,10 @@ Derived estimate (D):
 - **Dense part:** the rest of the file, about 1.9 GB (attention, router, embeddings and `lm_head` in BF16/F16).
 - **KV cache:** full-attention layers take 12 × 2 × 8 × 64 × 2 B = **24 KiB per token** at F16. The sliding-window layers hold a fixed ~3 MiB (128 tokens). At 32K context that is about 0.75 GiB.
 - This matches llama.cpp's published 0.2 GB of KV per 8,192 tokens (C).
-- **Placement:** dense weights, KV and about 2–2.5 GB of compute buffers on the GPU leave room for roughly 5–8 layers of experts in VRAM. So `--n-cpu-moe` would be about 16–19, putting about 7–8 GiB of experts in host RAM. llama.cpp's guide gives 16–22 for 8 GB GPUs (C).
-- **Total host need:** about 9–11 GiB, inside the current admission rules (reserve 3.5 GiB, overhead 4.5 GiB, see `supervised_run.admit_host_budget`) when 17 GiB or more is available.
+- **Placement:** dense weights, KV and about 2–2.5 GB of compute buffers on the GPU leave room for roughly 5–8 layers of experts in VRAM. Illustratively, `--n-cpu-moe` might be about 16–19, putting about 7–8 GiB of experts in host RAM; placement and buffers must be measured. llama.cpp's guide gives 16–22 for 8 GB GPUs (C).
+- **Estimated total host need:** about 9–11 GiB, not a measured peak or admission verdict. Apply the actual current supervisor/admission rules (including reserve and overhead) to a future approved run.
 - **Comparison:** Qwen3.6-35B-A3B on InferSSD streams about 19.7 GB of experts from SSD. Measured in the canary above (A): **3.6 tokens/s prefill and 6.1 tokens/s decode** on a 27-token prompt.
-- gpt-oss would keep every expert in RAM or VRAM with no SSD streaming. Its active parameters are 3.6B against 3B, but each token touches far fewer bytes. **Hypothesis, not evidence:** prefill and decode should be several times faster. That is the latency case for the trial.
+- Proposed native in-memory placement aims to keep every expert in RAM or VRAM; actual residency and page faults remain unmeasured. Its active parameters are 3.6B against 3B, but each token touches far fewer bytes. **Hypothesis, not evidence:** prefill and decode should be several times faster. That is the latency case for the trial.
 - **Memory mapping:** with mmap (the default), experts are file-backed pages and may be re-read under memory pressure. `--no-mmap` makes them resident and visible to the resource supervisor's commit accounting. The trial should record both choices explicitly.
 
 ## 5. What a trial needs (proposal, not implemented)
@@ -120,9 +120,9 @@ Derived estimate (D):
 - (b) An upstream InferSSD feature: a gpt-oss profile, or a `serve` option for native in-memory experts.
 - (c) Reject the model.
 
-**Recommendation: (a).** It reuses the bundled llama.cpp and needs no new runtime download.
+**Candidate recommendation: (a), subject to ADR and safety review.** It may reuse the bundled llama.cpp without a new runtime download. The illustrative command is not a direct-launch instruction or authorization; the adapter must preserve the lease, admission, supervision, cleanup, receipt and recovery contracts.
 
-**Smallest live test** (after #10 passes, owner approval, attended, canonical checkout, one lease):
+**Smallest proposed live test** (only after applicable Phase 0/Release A gates and separate owner approval, attended, canonical checkout, one lease):
 1. Download the pinned ggml-org MXFP4 file above, after explicit approval of that file and size. Verify its sha256.
 2. Offline: `Inspect-LabGGUF.py` to confirm the architecture, expert tensors and embedded template.
 3. One canary through the existing safety layer (`supervised_run`), `--skip-hermes` first:
@@ -143,7 +143,7 @@ Derived estimate (D):
 - Confirm that the engine treats the gpt-oss GGUF as routed-expert (decides whether `serve` refuses). This needs the file. It is an offline GGUF header read.
 - Confirm the raw server's `--help`/defaults (Jinja on, `--n-cpu-moe` accepted). Running the binary even with `--help` is left to the attended session.
 - The ADR for the native-graph launch path (§5).
-- Phase 0 gate (#10) and owner approval of the download (12.1 GB).
+- Applicable Phase 0/Release A gates and explicit owner approval of the download (12.1 GB) and trial, separately.
 
 ## Sources (retrieved 2026-12-06)
 

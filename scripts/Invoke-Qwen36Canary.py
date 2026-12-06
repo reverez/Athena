@@ -21,7 +21,7 @@ Safety (scripts/supervised_run.py, PR #1 review):
   which blocks every later lease.acquire() until scripts/Clear-InferenceRecovery.py clears it after inspection.
 
 Status and exit code: completed 0, completed_model_negative 1, refused 2, failed/partial 3, aborted 4.
-Receipt: experiments/qwen36-canary-<stamp>/canary.json (+ telemetry.jsonl, launch.log, hermes step dirs).
+Receipt: experiments/qwen36-canary-<stamp>[-<n>]/canary.json (-n only when the name is taken) (+ telemetry.jsonl, launch.log, hermes step dirs).
 Run: runtimes/strata-0.2.24/control/python/python.exe -B scripts/Invoke-Qwen36Canary.py [--host-budget-mib N]
 """
 import argparse
@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from hermeslab import hermes, lease, ownership  # noqa: E402
 from hermeslab.engine import Engine, engines_running, port_free  # noqa: E402
-from hermeslab.paths import LEASE, stamp, utc  # noqa: E402
+from hermeslab.paths import stamp, utc  # noqa: E402
 import resource_supervisor as rs  # noqa: E402
 import supervised_run as sr  # noqa: E402
 
@@ -202,11 +202,12 @@ def preflight(a, rec, avail_fn=sr.available_gib):
     rec["model_identity"] = ident
     if not ident["ok"]:
         return f"model identity: {ident['reason']}"
-    barrier = lease.recovery_required()
+    authority = lease.inspect()
+    barrier = authority["barrier"]
     if barrier is not None:
         return f"recovery required (previous cleanup not proven): {barrier.get('reason')}"
-    if LEASE.exists():
-        return f"inference lease held: {lease.holder()}"
+    if authority["holder"] or authority["stale"]:
+        return f"inference authority busy or requires inspection: {authority['path']}"
     if engines_running():
         return f"engine already running: {engines_running()}"
     if not port_free(a.port):
@@ -231,8 +232,11 @@ def main(argv=None):
     ap.add_argument("--tasks", default="", help="comma-separated benchmarks/multifile tasks via Test-HermesMultiFileTask.py")
     a = ap.parse_args(argv)
 
-    out = ROOT / "experiments" / f"qwen36-{'trial' if a.tasks else 'canary'}-{stamp()}"
-    out.mkdir(parents=True)
+    try:  # unique per run, also for two runs in the same second; refuse cleanly before any lease or engine exists
+        out = sr.new_run_dir(ROOT / "experiments", f"qwen36-{'trial' if a.tasks else 'canary'}", stamp)
+    except sr.ReceiptDirError as e:
+        print(f"refused: no receipt directory: {e}", file=sys.stderr)
+        return sr.EXIT_REFUSED
     rec = {"model": MODEL, "engine": "inferssd", "context": a.context, "port": a.port, "started": utc(), "probes": {},
            "argv": sys.argv[1:] if argv is None else list(argv), "status": "preflight",
            "runtime": sr.runtime_identity(runtime_paths(), [Path(__file__), ROOT / "scripts" / "supervised_run.py"])}
@@ -244,7 +248,7 @@ def main(argv=None):
     refusal = preflight(a, rec)
     if refusal is None:
         try:
-            lease.acquire("canary:qwen3.6-35b-a3b", owner=me)
+            lease.acquire("canary:qwen3.6-35b-a3b", owner=me, port=a.port)
         except lease.LeaseBusy as e:
             refusal = f"lease busy: {e}"
     if refusal is not None:
@@ -315,12 +319,9 @@ def main(argv=None):
         status = sr.run_status(outcomes, aborted=bool(sup and sup.abort_reasons), fatal_error=fatal)
         # engine launched but no cleanup record (e.g. stop raised a BaseException) -> [None] -> unclean
         verdict = sr.cleanup_verdict(sup, [rec.get("engine_cleanup")] if engine is not None else [])
-        if sup is not None:
-            rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
         rec.update(status=status, ended=utc())
-        sr.settle_lease(verdict, me, rec, out, sup, [engine] if engine is not None else [])
-        rec["exit_code"] = sr.exit_code(status, verdict["ok"])
-        save()
+        enrich = (lambda: rec.update(supervisor={**sup.summary(), "policy": dataclasses.asdict(policy)})) if sup else None
+        sr.finish_run(verdict, me, rec, out, save, sup, [engine] if engine is not None else [], enrich=enrich)
     print(json.dumps({k: rec[k] for k in ("status", "exit_code", "cleanup_ok", "cleanup", "launch_s", "probes", "error", "abort")
                       if k in rec},
                      indent=1, default=str)[:6000])

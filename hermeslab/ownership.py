@@ -30,6 +30,17 @@ def alive(record):
     return still_ours(record) is not None
 
 
+def live_or_unknown(record):
+    """For cleanup proof, lack of access does not prove that an owned process exited."""
+    try:
+        observed = identity(psutil.Process(record["pid"]))
+        return all(record[key] == observed[key] for key in observed)
+    except psutil.NoSuchProcess:
+        return False
+    except (psutil.Error, KeyError, TypeError, ValueError):
+        return True
+
+
 def collect_descendants(root_proc, known: dict):
     """Add owner records for all current descendants of root_proc into known (pid -> record)."""
     try:
@@ -58,6 +69,9 @@ def terminate_owned(records, timeout=8):
             proc.terminate()
             live.append(proc)
             report["terminated"].append(rec["pid"])
+        except psutil.NoSuchProcess:
+            # A verified child can exit between the ownership check and terminate().
+            report["skipped_not_ours"].append(rec["pid"])
         except psutil.Error as e:
             report["refused"].append({"pid": rec["pid"], "error": repr(e)})
     _, survivors = psutil.wait_procs(live, timeout=timeout)
@@ -65,6 +79,8 @@ def terminate_owned(records, timeout=8):
         try:
             proc.kill()
             report["killed"].append(proc.pid)
+        except psutil.NoSuchProcess:
+            report["skipped_not_ours"].append(proc.pid)
         except psutil.Error as e:
             report["refused"].append({"pid": proc.pid, "error": repr(e)})
     return report

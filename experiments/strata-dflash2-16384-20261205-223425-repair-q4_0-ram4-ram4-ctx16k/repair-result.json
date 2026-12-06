@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "model": "qwen3.8-flash-next-iq3_xxs",
+  "workflow": "deterministic-context-single-request",
+  "model_requests": 1,
+  "public_before_exit": 1,
+  "request_seconds": 53.48500000000058,
+  "candidate_sha256": "962f2bdffa26cffcb1cb3e3273f4d405f6796790b3fe37ca452df0f6a453f239",
+  "usage": {
+    "prompt_tokens": 467,
+    "completion_tokens": 216,
+    "total_tokens": 683,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "timings": {
+    "cache_n": 0,
+    "prompt_n": 467,
+    "prompt_ms": 16386.1,
+    "prompt_per_token_ms": 35.088,
+    "prompt_per_second": 28.5,
+    "predicted_n": 216,
+    "predicted_ms": 37092.1,
+    "predicted_per_token_ms": 171.723,
+    "predicted_per_second": 5.8,
+    "draft_n": 169,
+    "draft_n_accepted": 160
+  },
+  "finish_reason": "stop",
+  "candidate_state": "syntax-valid; awaiting independent review",
+  "wall_seconds": 53.59400000000096
+}

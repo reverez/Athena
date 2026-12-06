@@ -7,7 +7,8 @@ Hermes-Lab (`hermeslab/` package, `hermeslab.ps1`). Mission and status: [README]
 ## Hard constraints
 - Native Windows only: no WSL, Linux, Docker or cloud inference fallback. Local, loopback-only models.
 - Protect the hardware: inference only through the supervised launcher/daemon holding the lease
-  (`state/lease.json`); follow the [safety policy](docs/safety-policy.md). No raw storage queries.
+  ([lease and recovery](docs/runtime-interfaces.md#inference-lease)); follow the
+  [safety policy](docs/safety-policy.md). No raw storage queries.
 - No expert pruning, duplicate weights, weakened approvals or unreviewed unrestricted generated code.
 - Other agents may be working: inspect live processes and recently changed files first; never terminate
   processes you did not start; never start an experiment while a session or another run is live.
@@ -28,7 +29,8 @@ Live use (owner's machine, main checkout only): `.\hermeslab.ps1 status | selfte
 ## Working rules
 - Branches, worktrees, shared files, commit and PR conventions: [Git workflow](docs/git-workflow.md).
   Live inference runs only from the main checkout; code in your own worktree.
-- Process and definition of done: [contributing](docs/contributing.md).
+- Process and definition of done: [contributing](docs/contributing.md). Record claims, checkpoints
+  and reviews using the [GitHub coordination protocol](docs/contributing.md#github-coordination-protocol).
 - Evidence: record actual flags, raw results and failures as new receipts; never overwrite old ones;
   update manifest, journal and docs when a milestone changes. Do not claim capability beyond receipts.
 - Reuse first: prefer integrating existing open-source tools over new frameworks; propose architecture

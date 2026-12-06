@@ -3,6 +3,8 @@
 Repository: `github.com/reverez/Athena` (remote `origin`). Local checkout: the `Hermes-Lab` directory,
 which also holds the local-only models, runtimes and state. Several Claude and Codex sessions work in
 parallel; this page keeps them from colliding. Process rules in [contributing](contributing.md) still apply.
+Record ownership, handoffs and exact-commit review evidence using the
+[GitHub coordination protocol](contributing.md#github-coordination-protocol).
 
 ## Branches
 
@@ -27,7 +29,7 @@ resolves `models/`, `runtimes/` and `state/` relative to the checkout, and those
   (`git worktree add ..\Athena-wt\<branch> -b <branch> main`), run offline tests there, and never start
   engines from a worktree.
 - Live experiments run from the main checkout, on `main` or after the branch is merged or checked out
-  there by the integrator, holding the inference lease (`state/lease.json`).
+  there by the integrator, holding the [machine-wide inference lease](runtime-interfaces.md#inference-lease).
 - Never switch the main checkout's branch while a session, daemon or experiment is running from it.
 
 ### Transition checkpoint (from shared directory to worktrees)

@@ -21,6 +21,14 @@ def _s(id_, title, kind, depends_on=(), **kw):
             "started": None, "finished": None, "result": None, **kw}
 
 
+def with_independent_check(steps):
+    """Gate delivery with a reviewed verifier after the workflow's regular checks."""
+    index, deliver = next((i, step) for i, step in enumerate(steps) if step["kind"] == "deliver")
+    verification = _s("independent-verify", "Run reviewed requirement checks", "verify",
+                      deliver["depends_on"], independent_check=True, max_attempts=1)
+    return [*steps[:index], verification, {**deliver, "depends_on": [verification["id"]]}, *steps[index + 1:]]
+
+
 SELF_CHECK = (
     "Independent requirements check. An earlier step changed the code and the acceptance commands pass, but visible "
     "tests usually cover only part of the written requirements. (1) Read the objective, the acceptance criteria and "
@@ -32,12 +40,13 @@ SELF_CHECK = (
     "files, prints 'REQ n PASS' or 'REQ n FAIL: reason' for each, then 'N/M requirements passed', and exits 1 if "
     "any fail. A check that raises must count as that requirement failing, not stop the script. "
     "(3) Run it. (4) For each failure, re-read the quoted requirement: if the code is wrong, fix the code; if the "
-    "check misreads the spec, fix the check. Never edit project tests or requirement documents, and never weaken "
-    "a check just to make it pass. (5) Re-run spec_check.py and the acceptance commands until both pass. Reply with "
+    "check misreads the spec, fix the check. Change project code only to fix a failing requirement; leave code "
+    "whose checks pass as it is. Never edit project tests or requirement documents, and never weaken "
+    "a check just to make it pass.(5) Re-run spec_check.py and the acceptance commands until both pass. Reply with "
     "the number of requirements, which failures were code bugs (fixed) and which were check mistakes (corrected).")
 
 
-def build(workflow, objective, acceptance, has_source, self_check=True):
+def build(workflow, objective, acceptance, has_source, self_check=False):
     if workflow not in WORKFLOWS:
         raise SystemExit(f"unknown workflow {workflow!r}; choose from: {', '.join(WORKFLOWS)}")
     if workflow in CODE_CHANGING and not has_source and workflow != "project":
@@ -96,8 +105,10 @@ def build(workflow, objective, acceptance, has_source, self_check=True):
                         if workflow in ("feature", "multi-file", "tdd-fix") else None))
         last = "verify"
     if self_check and workflow in ("feature", "multi-file", "tdd-fix"):
+        # One attempt only (bounded cost). Its changes are kept only if acceptance and its own checks all pass;
+        # otherwise the workspace returns to the verified pre-check state and the failures become warnings.
         steps.append(_s("selfcheck", "Check every written requirement", "agent", [last], self_check=True,
-                        outputs=["requirements.md", "spec_check.py"], instructions=SELF_CHECK))
+                        max_attempts=1, outputs=["requirements.md", "spec_check.py"], instructions=SELF_CHECK))
         steps.append(_s("recheck", "Re-run acceptance and requirement checks", "verify", ["selfcheck"],
                         fixes="selfcheck", spec_check=True))
         last = "recheck"

@@ -22,7 +22,7 @@ Safety (scripts/supervised_run.py, PR #1 review):
   blocks every later lease.acquire() until scripts/Clear-InferenceRecovery.py clears it after inspection.
 
 Status/exit: completed 0, refused 2, failed/partial 3, aborted 4.
-Receipt: experiments/qwen36-prefill-<stamp>/prefill.json.
+Receipt: experiments/qwen36-prefill-<stamp>[-<n>]/prefill.json (-n only when the name is taken).
 """
 import argparse
 import dataclasses
@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from hermeslab import lease, ownership  # noqa: E402
 from hermeslab.engine import engines_running  # noqa: E402
-from hermeslab.paths import LEASE, stamp, utc  # noqa: E402
+from hermeslab.paths import stamp, utc  # noqa: E402
 import resource_supervisor as rs  # noqa: E402
 import supervised_run as sr  # noqa: E402
 
@@ -70,13 +70,16 @@ def wait_for_room(min_free, wait_max_s, log, avail_fn=sr.available_gib, sleep=ti
     t0, ok = time.monotonic(), 0
     while time.monotonic() - t0 < wait_max_s:
         free = avail_fn()
-        if not LEASE.exists() and not engines_running() and free >= min_free:
+        authority = lease.inspect()
+        blocked = bool(authority["holder"] or authority["stale"] or authority["barrier"])
+        engines = engines_running()
+        if not blocked and not engines and free >= min_free:
             ok += 1
             if ok >= 3:
                 return round(time.monotonic() - t0), free
         else:
             ok = 0
-        log(f"waiting: lease={LEASE.exists()} engines={len(engines_running())} available={free:.2f} GiB")
+        log(f"waiting: inference authority blocked={blocked} engines={len(engines)} available={free:.2f} GiB")
         sleep(20)
     return None, avail_fn()
 
@@ -171,8 +174,11 @@ def main(argv=None):
     ap.add_argument("--full-hash", action="store_true")
     a = ap.parse_args(argv)
 
-    out = ROOT / "experiments" / f"qwen36-prefill-{stamp()}"
-    out.mkdir(parents=True)
+    try:  # unique per run, also for two runs in the same second; refuse cleanly before any lease or engine exists
+        out = sr.new_run_dir(ROOT / "experiments", "qwen36-prefill", stamp)
+    except sr.ReceiptDirError as e:
+        print(f"refused: no receipt directory: {e}", file=sys.stderr)
+        return sr.EXIT_REFUSED
     rec = {"model": canary.MODEL, "engine": "inferssd", "context": a.context, "created": utc(), "arms": [],
            "argv": sys.argv[1:] if argv is None else list(argv), "order": a.order,
            "method": {"output_tokens": 16, "thinking": False, "cache_prompt": False, "reserve_gib": RESERVE_GIB,
@@ -215,7 +221,7 @@ def main(argv=None):
     if barrier is not None:
         return refuse(f"recovery required (previous cleanup not proven): {barrier.get('reason')}")
     try:
-        lease.acquire("bench:qwen36-prefill", owner=me)
+        lease.acquire("bench:qwen36-prefill", owner=me, port=a.port)
     except lease.LeaseBusy as e:
         return refuse(f"lease busy: {e}")
 
@@ -271,13 +277,12 @@ def main(argv=None):
         status = arms_status(rec, len(arms), aborted=bool(sup and sup.abort_reasons), fatal=fatal)
         cleanups = [arm.get("engine_cleanup_retry") or arm.get("engine_cleanup") for _, arm in holder["launched"]]
         verdict = sr.cleanup_verdict(sup, cleanups)
-        if sup is not None:
-            rec["supervisor"] = {**sup.summary(), "policy": dataclasses.asdict(policy)}
         rec.update(status=status, ended=utc())
-        sr.settle_lease(verdict, me, rec, out, sup, [e for e, _ in holder["launched"]])
-        rec["exit_code"] = sr.exit_code(status, verdict["ok"])
-        save()
-        logf.close()
+        enrich = (lambda: rec.update(supervisor={**sup.summary(), "policy": dataclasses.asdict(policy)})) if sup else None
+        try:
+            sr.finish_run(verdict, me, rec, out, save, sup, [e for e, _ in holder["launched"]], enrich=enrich)
+        finally:
+            logf.close()
     print(json.dumps({k: rec.get(k) for k in ("status", "exit_code", "cleanup_ok", "cleanup", "arms", "error", "abort")}, indent=1,
                      default=str)[:8000])
     return rec["exit_code"]

@@ -1,15 +1,17 @@
 """Execute a task's step graph: route, run, verify, correct, escalate, gate, cancel, persist."""
+import hashlib
 import json
 import re
 import shlex
 import shutil
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import psutil
 
-from . import context, hermes, router, sandbox, session, tasks
-from .paths import TASKS, utc
+from . import context, hermes, ownership, router, sandbox, session, tasks
+from .paths import TASKS, read_json, utc
 
 PY_ALIASES = {"python", "python3", "py", "python.exe"}
 
@@ -93,7 +95,54 @@ def spec_counts(text):
     return (int(m[-1][0]), int(m[-1][1])) if m else None
 
 
+def independent_verify(task, step, echo):
+    pinned = tasks.verifier_path(task["id"])
+    expected = (task.get("independent_check") or {}).get("sha256")
+    evidence = {"sha256": expected, "all_passed": False}
+    try:
+        contents = pinned.read_bytes()
+    except OSError:
+        return False, {**evidence, "reason": "reviewed verifier is unavailable"}
+    if hashlib.sha256(contents).hexdigest() != expected:
+        return False, {**evidence, "reason": "reviewed verifier does not match its pinned digest"}
+    receipt = step_dir(task, step)
+    log_path = receipt / "independent.log"
+    with TemporaryDirectory(prefix="candidate-", dir=receipt) as temporary:
+        evaluation = Path(temporary)
+        work = evaluation / "workspace"
+        source = workspace(task)
+        candidate = tasks.candidate_digest(source)
+        tasks.copy_source(source, work)
+        if tasks.candidate_digest(work) != candidate:
+            return False, {**evidence, "reason": "verification copy differs from candidate bytes"}
+        evidence["candidate_sha256"] = candidate
+        script = evaluation / "checks.py"
+        script.write_bytes(contents)
+        command = ("import os, runpy, sys; sys.path.insert(0, os.getcwd()); "
+                   "path = sys.argv.pop(1); runpy.run_path(path, run_name='__main__')")
+        result = sandbox.run([sys.executable, "-I", "-B", "-c", command, str(script)], cwd=work,
+                             timeout=300, log_path=log_path, cancelled=lambda: tasks.cancel_requested(task["id"]))
+    try:
+        unchanged = hashlib.sha256(pinned.read_bytes()).hexdigest() == expected
+    except OSError:
+        unchanged = False
+    try:
+        candidate_unchanged = tasks.candidate_digest(source) == candidate
+    except (OSError, ValueError):
+        candidate_unchanged = False
+    passed = (unchanged and candidate_unchanged and result.get("returncode") == 0
+              and not result.get("timed_out") and not result.get("cancelled"))
+    reason = None if passed else ("reviewed verifier changed during evaluation" if not unchanged
+                                  else "candidate changed during verification" if not candidate_unchanged
+                                  else "independent requirements need review")
+    echo(f"  reviewed requirement checks -> {'pass' if passed else 'review'}")
+    return passed, {**evidence, "all_passed": passed, "reason": reason,
+                    "log": log_path.name, "seconds": result["seconds"], "returncode": result["returncode"]}
+
+
 def do_verify(task, step, echo):
+    if step.get("independent_check"):
+        return independent_verify(task, step, echo)
     results, ok = [], True
     cmds = acceptance_commands(task)
     if step.get("spec_check"):
@@ -219,7 +268,7 @@ def insert_plan(task, step, plan):
     for s in task["steps"][idx + 1:]:
         if step["id"] in s["depends_on"]:  # later fixed steps wait for every stage
             s["depends_on"] = [d for d in s["depends_on"] if d != step["id"]] + new_ids
-        if s["kind"] == "verify" and last_agent:
+        if s["kind"] == "verify" and last_agent and not s.get("independent_check"):
             s["fixes"] = last_agent
     task["steps"][idx + 1:idx + 1] = new
 
@@ -292,7 +341,11 @@ def do_agent(task, step, echo):
 
 def do_deliver(task, step, echo):
     base = TASKS / task["id"] / "baseline"
+    if task.get("independent_check") and not tasks.reviewed_candidate_matches(task):
+        return False, {"reason": "candidate or verifier changed after independent verification"}
     patch, changed = context.diff(base, workspace(task))
+    if task.get("independent_check") and not tasks.reviewed_candidate_matches(task):
+        return False, {"reason": "candidate or verifier changed while preparing delivery"}
     d = deliverables(task)
     (d / "changes.patch").write_text(patch, encoding="utf-8")
     (d / "changed-files.json").write_text(json.dumps(changed, indent=2), encoding="utf-8")
@@ -307,7 +360,14 @@ def do_deliver(task, step, echo):
     pre = TASKS / task["id"] / "pre-selfcheck"
     if sc:
         req = (sc.get("result") or {}).get("requirements")
-        lines += ["", "## Requirement self-check",
+        warn = (sc.get("result") or {}).get("warning")
+        lines += ["", "## Requirement self-check"]
+        if warn:
+            lines += [f"- WARNING: {warn['reason']}. The self-check's changes were discarded and the code verified "
+                      f"before it is delivered" + ("" if warn["restored_pre_selfcheck"] else " (no saved state found)") + ".",
+                      "- Unresolved model-written checks (may be wrong checks or real gaps; review against the spec):"]
+            lines += [f"  - {u}" for u in warn["unresolved"]] or ["  - (none reported)"]
+        lines += [
                   f"- {req['passed']}/{req['total']} written requirements passed the agent's own checks "
                   f"(see requirements.md and spec_check.py; the checks are model-written, review them)"
                   if req else f"- {sc['status']}: no requirement count recorded"]
@@ -328,9 +388,47 @@ KINDS = {"inspect": do_inspect, "verify": do_verify, "generate": do_generate, "d
 
 
 # ---------------------------------------------------------------------------- correction
+def restore_pre_selfcheck(task):
+    """Put the workspace back to the verified state saved before the self-check (keeps .hermeslab evidence)."""
+    pre, ws = TASKS / task["id"] / "pre-selfcheck", workspace(task)
+    if not pre.exists():
+        return False
+    for child in ws.iterdir():
+        if child.name == context.HIDDEN:
+            continue
+        shutil.rmtree(child) if child.is_dir() else child.unlink()
+    shutil.copytree(pre, ws, dirs_exist_ok=True)
+    return True
+
+
+def selfcheck_fallback(task, step, echo):
+    """The self-check could not reach a consistent state: keep the verified pre-check code, report warnings."""
+    res = step.get("result") or {}
+    fails = [ln for c in res.get("commands", []) for ln in (c.get("output_tail") or "").splitlines()
+             if ln.startswith("REQ ") and " FAIL" in ln]
+    reason = res.get("reason") or ("requirement checks failed" if fails else "self-check did not complete")
+    restored = restore_pre_selfcheck(task)
+    warning = {"reason": reason, "unresolved": fails[:20], "restored_pre_selfcheck": restored}
+    for s in task["steps"]:
+        if s.get("self_check") or s.get("spec_check"):
+            s["status"] = "done"
+            s["result"] = {**(s.get("result") or {}), "warning": warning}
+    task.setdefault("warnings", []).append(f"self-check: {reason}; changes discarded, verified pre-check code kept"
+                                           + (f"; unresolved: {'; '.join(fails[:5])}" if fails else ""))
+    tasks.event(task, step["id"], "selfcheck-warning", warning)
+    echo(f"  self-check unresolved ({reason}); kept the verified pre-check code, reported as a warning")
+    return True
+
+
 def on_failure(task, step, echo):
     """Bounded correction, then escalation, then explicit review. Returns True to keep running."""
-    if step["kind"] == "verify" and step.get("fixes"):
+    if step.get("self_check"):  # agent step itself failed (no files, timeout): nothing to keep
+        return selfcheck_fallback(task, step, echo)
+    if step.get("spec_check"):
+        sc = next((s for s in task["steps"] if s.get("self_check")), None)
+        if sc is None or sc["attempts"] >= sc["max_attempts"]:
+            return selfcheck_fallback(task, step, echo)
+    if step["kind"] == "verify" and step.get("fixes") and not step.get("independent_check"):
         target = next((s for s in task["steps"] if s["id"] == step["fixes"]), None)
         if target and target["attempts"] < target["max_attempts"]:
             res = step["result"] or {}
@@ -360,6 +458,28 @@ def on_failure(task, step, echo):
 
 
 # ---------------------------------------------------------------------------- main loop
+def _finish_owned_session(launched, echo):
+    if not launched:
+        return {"status": "no owned session to stop"}
+    active = session.current()
+    if not active or active.get("daemon") not in launched:
+        return {"status": "owned session state unavailable", "ok": False}
+    try:
+        if active["status"] == "ready":
+            final = session.stop_if_unattached(active, echo=echo)
+        else:
+            final = session.stop(expected=active, echo=echo)
+        if not final:
+            return {"status": "stop deferred", "ok": False}
+        receipt_path = Path(final["receipt_dir"]) / "receipt.json"
+        receipt = read_json(receipt_path, {})
+        return {"status": final["status"], "receipt": str(receipt_path), "reason": final.get("reason"),
+                "ok": receipt.get("cleanup_ok") is True and receipt.get("lease_released") is True,
+                "abort": receipt.get("abort")}
+    except (OSError, RuntimeError, KeyError, KeyboardInterrupt) as e:
+        return {"status": "cleanup unverified", "ok": False, "error": repr(e)}
+
+
 def run(task_id, echo=print, stop_session_after=False):
     task = tasks.load(task_id)
     if task["status"] in tasks.TERMINAL:
@@ -369,6 +489,16 @@ def run(task_id, echo=print, stop_session_after=False):
     task["status"] = "running"
     tasks.save(task)
     tasks.event(task, None, "running", None)
+    launched = []
+
+    def remember_launch(pid):
+        try:
+            launched.append(ownership.identity(psutil.Process(pid)))
+        except psutil.NoSuchProcess:
+            pass  # daemon failed before it could be used
+
+    session_options = (dict(on_spawn=remember_launch, can_replace=lambda s: s.get("daemon") in launched)
+                       if stop_session_after else {})
     try:
         while True:
             if tasks.cancel_requested(task_id):
@@ -384,7 +514,8 @@ def run(task_id, echo=print, stop_session_after=False):
                 else:
                     task["status"] = "done"
                     task["result"] = {"deliverables": str(deliverables(task)),
-                                      "verified": all(s["status"] == "done" for s in task["steps"] if s["kind"] == "verify")}
+                                      "verified": all(s["status"] == "done" for s in task["steps"] if s["kind"] == "verify"),
+                                      "warnings": task.get("warnings", [])}
                 tasks.event(task, None, task["status"], task.get("error"))
                 break
             g = gate(task, step)
@@ -408,7 +539,7 @@ def run(task_id, echo=print, stop_session_after=False):
                 tasks.event(task, step["id"], "blocked", why)
                 break
             if model != "deterministic":
-                session.ensure(model, context=65536, echo=lambda m: echo("  " + m))
+                session.ensure(model, context=65536, echo=lambda m: echo("  " + m), adapt=True, **session_options)
             step.update(status="running", started=utc(), attempts=step["attempts"] + 1)
             tasks.save(task)
             tasks.event(task, step["id"], "start", {"model": model, "why": why, "attempt": step["attempts"]})
@@ -439,9 +570,10 @@ def run(task_id, echo=print, stop_session_after=False):
         for s in task["steps"]:
             if s["status"] == "running":
                 s["status"] = "pending"
+        if stop_session_after:
+            task["session_cleanup"] = _finish_owned_session(launched, echo)
+            tasks.event(task, None, "session-cleanup", task["session_cleanup"])
         task["runner"] = None
         tasks.save(task)
-        if stop_session_after:
-            session.stop(echo=echo)
     echo(f"task {task_id}: {task['status']}" + (f" - {task['error']}" if task.get("error") else ""))
     return task

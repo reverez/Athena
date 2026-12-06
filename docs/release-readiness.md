@@ -1,5 +1,25 @@
 # Release readiness: v0.1 supervised autonomous release
 
+## Operational alpha release gate
+
+The 5 December assessment below records the earlier supervised-use baseline. Release A still
+requires the [Phase 0 exit gate](research/architecture-optimisation/implementation/phase-0-work-package.md)
+and the [operational alpha review](https://github.com/reverez/Athena/issues/12).
+
+- Verify the reviewed cleanup and lease stack in portable CI, then integrate with owner approval
+  ([integration, rollback and attended live sequence](release-a-integration.md)).
+- With an attended slot in the canonical checkout, verify an active interactive Hermes session
+  beyond the configured idle timeout, a genuine idle shutdown, explicit stop and retained CPU
+  scheduler progress. Link the outcomes and session receipts to [issue #4](https://github.com/reverez/Athena/issues/4).
+- Run the separate supervised Qwen safety canary. Verify that the engine, owned processes and port
+  are gone and capture the released-lease receipt. Track evidence in [issue #10](https://github.com/reverez/Athena/issues/10).
+- Record the native Windows execution boundary before authorizing an operational alpha.
+  Portable job containment bounds resources and process lifetime. The remaining isolation work is
+  tracked in [issue #11](https://github.com/reverez/Athena/issues/11); the proposed boundary and its Release A
+  conditions are in [execution boundary](execution-boundary.md).
+
+## 5 December baseline
+
 Assessed 2026-12-05 17:00 against the acceptance gates of the accelerated deployment directive. Evidence
 is in `state/sessions/`, `state/tasks/`, `experiments/` and the journal. Verdict: **v0.1 ready for
 supervised use**, with the limits below.
@@ -31,7 +51,7 @@ supervised use**, with the limits below.
 - Single developer; Codex parallel ownership is defined in [runtime interfaces](runtime-interfaces.md) but unused.
 
 ## Next (continuous optimisation through use)
-1. Spec self-check in code workflows: have the agent turn each written requirement into a check before finishing (target the hidden-rule misses). Evaluate on new held-out tasks, not parcel-ledger.
+1. Requirement self-check: implemented 2026-12-05 as opt-in `--self-check` (restore-and-warn when it cannot reach a consistent state). Two held-out runs: no real bug caught (first step already correct both times), one false alarm from a wrong model-written check, 3-7x the implementation time. Needs runs where the first step misses a rule before it can be judged; cheaper variants (checks without a fix loop, Gemma-written checks) are open.
 2. Routing cost model: prefer the specialist for bounded writing even when Qwen is loaded if the expected decode time is much lower; measure.
 3. Decode speed: STRATA_RAM_ADAPT / ADAPT2 and draft window experiments; LFM3-1.7B and Qwen3.6-35B-A3B compatibility research (downloads need authorisation).
 4. More held-out tasks and repeats; endurance runs of multi-task sessions.

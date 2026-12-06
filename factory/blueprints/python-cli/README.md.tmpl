@@ -1,0 +1,25 @@
+# {{name}}
+
+{{description}}
+
+Offline, standard-library-only Python command-line program (Athena `python-cli` blueprint).
+
+## Use
+
+```powershell
+python -m {{package}} --help
+python -m {{package}} stats README.md
+Get-Content README.md | python -m {{package}} stats --json
+```
+
+Exit codes: 0 success, 1 runtime error (for example an unreadable file), 2 usage error.
+
+## Check
+
+```powershell
+python -B scripts/check.py
+```
+
+Runs a syntax check (no bytecode written) and the `unittest` suite. If `ruff` or `pytest` are already installed
+they are run too; nothing is ever installed. Installing the package is optional
+(`python -m pip install --no-index --no-build-isolation -e .` works only when setuptools is present).

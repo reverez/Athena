@@ -10,6 +10,10 @@ import sys
 import time
 import urllib.request
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hermeslab import sandbox  # noqa: E402
+from supervised_run import TREE_JOB_MAX_PROCESSES, TREE_JOB_MEMORY_MIB  # noqa: E402
+
 
 MODULE = '''def covered_minutes(intervals):
     """Return minutes covered by half-open intervals."""
@@ -152,9 +156,8 @@ def main():
                "--provider", "custom", "--base-url", endpoint, "--api-key", "local-only",
                "-m", model, "-t", toolsets]
     start = time.monotonic()
-    with (output / "agent-transcript.log").open("w", encoding="utf-8") as log:
-        completed = subprocess.run(command, cwd=fixture, env=env, stdout=log,
-                                   stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    agent_run = sandbox.run(command, cwd=fixture, env=env, timeout=1450, memory_mib=TREE_JOB_MEMORY_MIB,
+                            max_processes=TREE_JOB_MAX_PROCESSES, log_path=output / "agent-transcript.log")
     agent_seconds = time.monotonic() - start
     public_unchanged = tests.read_text(encoding="utf-8") == PUBLIC
     changed = module.read_text(encoding="utf-8") != MODULE
@@ -169,16 +172,17 @@ def main():
                     tool_results += 1
                 if raw:
                     calls.extend(json.loads(raw))
-    passed = (completed.returncode == 0 and changed and public_unchanged
+    passed = (agent_run["returncode"] == 0 and changed and public_unchanged
               and public == 0 and hidden == 0 and tool_results >= 2)
     result = {"passed": passed, "model": model, "context": args.context, "variant": args.variant,
-              "agent_seconds": round(agent_seconds, 3), "hermes_exit": completed.returncode,
+              "harness_version": 2, "agent_timed_out": agent_run["timed_out"],
+              "agent_seconds": round(agent_seconds, 3), "hermes_exit": agent_run["returncode"],
               "public_before_exit": red, "public_after_exit": public, "hidden_exit": hidden,
               "fixture_changed": changed, "public_tests_unchanged": public_unchanged,
               "tool_calls": calls, "tool_results": tool_results}
     (output / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result, indent=2))
-    return 0 if passed else 1
+    return 3 if agent_run["timed_out"] else 0 if passed else 1
 
 
 if __name__ == "__main__":

@@ -133,6 +133,39 @@ check("admission predicted min available >= reserve",
       all(rs.admit_ram_budget(x, 65536).get("predicted_min_available_gib", 99) >= rs.ADMISSION_RESERVE_GIB
           for x in (9.5, 11, 13.2, 16, 25)))
 
+# re-admission at step boundaries (relaunch decisions; pure)
+d = rs.readmit(1, 10.9, 3.8, 65536, 1800)
+check("1 GiB session, 14.7 GiB equivalent -> upgrade to 4 GiB", d["action"] == "upgrade" and d["target_gib"] == 4, d)
+d = rs.readmit(1, 10.9, 3.8, 65536, 60)
+check("young session does not relaunch for an upgrade", d["action"] == "keep" and "younger" in d["reason"], d)
+d = rs.readmit(1, 10.2, 3.8, 65536, 1800)
+check("hysteresis: 14.0 equivalent (13.0 with margin) keeps 1 GiB", d["action"] == "keep", d)
+d = rs.readmit(4, 12.5, 7.0, 65536, 1800)
+check("19.5 GiB equivalent -> upgrade 4 -> 8", d["action"] == "upgrade" and d["target_gib"] == 8, d)
+d = rs.readmit(6, 4.2, 9.5, 65536, 60)
+check("memory got tighter -> downgrade 6 -> 4 even for a young session", d["action"] == "downgrade" and d["target_gib"] == 4, d)
+d = rs.readmit(6, 6.41, 8.326, 65536, 60)
+check("live 2026-12-05: fresh 6 GiB session with 6.4 GiB free is kept (no relaunch flap)",
+      d["action"] == "keep" and "above reserve" in d["reason"], d)
+d = rs.readmit(4, 3.0, 8.0, 65536, 1800)
+check("tighter but a relaunch might fail the start gate -> keep (watchdog protects)",
+      d["action"] == "keep" and "start gate" in d["reason"], d)
+d = rs.readmit(4, 2.0, 7.0, 65536, 1800)
+check("nothing admissible -> keep, never relaunch into a refusal", d["action"] == "keep", d)
+d = rs.readmit(4, 10.0, None, 65536, 1800)
+check("unknown engine footprint -> keep", d["action"] == "keep", d)
+check("re-admission never targets an untested budget",
+      all(rs.readmit(b, x, w, 65536, 9999)["target_gib"] in rs.TESTED_BUDGETS_GIB
+          for b in rs.TESTED_BUDGETS_GIB for x in (3, 8, 12, 16, 24) for w in (3, 6, 12)))
+
+# memory accounting split
+acc = rs.memory_accounting({"available_gib": 13.3, "predicted_peak_use_gib": 7.0}, 1,
+                           {"min_available_gib": 4.3, "engine": {"max_engine_peak_wset_gib": 4.1}})
+check("accounting splits the drop into engine and everything else",
+      acc["system_drop_gib"] == 9.0 and acc["engine_nonbudget_peak_gib"] == 3.1
+      and acc["other_processes_and_cache_gib"] == 4.9 and acc["prediction_error_gib"] == 2.0, acc)
+check("accounting without admission is None", rs.memory_accounting(None, None, {"min_available_gib": 3}) is None)
+
 # writer deltas
 w = rs.writer_deltas({"1:a": 10, "2:b": 0}, {"1:a": 10 + 5 * 2**20, "2:b": 2**20, "3:c": 0})
 check("writer deltas sorted, zero dropped", [r["process"] for r in w] == ["1:a", "2:b"], w)

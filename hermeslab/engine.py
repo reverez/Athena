@@ -27,6 +27,13 @@ def engines_running():
     return out
 
 
+def strata_stop_is_owned(records):
+    """The port-based Strata stop is safe only when every visible engine belongs to this arm."""
+    running = engines_running()
+    owned = {r["pid"] for r in records if ownership.alive(r)}
+    return bool(running) and all(p["pid"] in owned and p["name"].lower() == "strata.exe" for p in running)
+
+
 def port_free(port):
     try:
         with socket.socket() as s:
@@ -52,9 +59,18 @@ def cap_working_set(pid, gib):
         kernel.CloseHandle(handle)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def loopback_opener():
+    """Use the caller's fixed loopback destination without proxies or redirects."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 def models_endpoint(port, timeout=3):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(f"http://127.0.0.1:{port}/v1/models", timeout=timeout) as r:
+    with loopback_opener().open(f"http://127.0.0.1:{port}/v1/models", timeout=timeout) as r:
         return json.load(r)
 
 
@@ -70,6 +86,8 @@ class Engine:
         self.capped = set()
         self.model_id = None
         self.env = None
+        self._stop_cmd = None    # set by start(); stop() must also work when start() refused before launching
+        self._cwd = None
 
     # ------------------------------------------------------------------ commands
     def _qwen(self):
@@ -102,7 +120,7 @@ class Engine:
         return cmd, env, ROOT, None
 
     # ------------------------------------------------------------------ lifecycle
-    def _track(self):
+    def _track(self, cap=True):
         if self.launcher is not None and self.launcher.poll() is None:
             try:
                 root = psutil.Process(self.launcher.pid)
@@ -114,7 +132,7 @@ class Engine:
             proc = ownership.still_ours(rec)
             if proc is not None:
                 ownership.collect_descendants(proc, self.owned)
-        if self.key == "qwen-flash-next" and self.ram_budget_gib:
+        if cap and self.key == "qwen-flash-next" and self.ram_budget_gib:
             for pid, rec in self.owned.items():
                 key = (pid, rec["create_time"])
                 if rec["name"] == "strata.exe" and key not in self.capped and ownership.alive(rec):
@@ -166,15 +184,17 @@ class Engine:
 
     def stop(self):
         report = {"stop_command": None}
-        self._track()
-        if self._stop_cmd:
-            try:
-                r = subprocess.run(self._stop_cmd, env=self.env, cwd=self._cwd, capture_output=True, text=True,
-                                   timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
-                report["stop_command"] = r.returncode
-            except (subprocess.TimeoutExpired, OSError) as e:
-                report["stop_command"] = repr(e)
-        report.update(ownership.terminate_owned(list(self.owned.values())))
+        try:
+            self._track(cap=False)
+            if self._stop_cmd and strata_stop_is_owned(self.owned.values()):
+                try:
+                    r = subprocess.run(self._stop_cmd, env=self.env, cwd=self._cwd, capture_output=True, text=True,
+                                       timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+                    report["stop_command"] = r.returncode
+                except (subprocess.TimeoutExpired, OSError) as e:
+                    report["stop_command"] = repr(e)
+        finally:
+            report.update(ownership.terminate_owned(list(self.owned.values())))
         report["engines_after"] = engines_running()
         report["port_free_after"] = port_free(self.port)
         if self.log_dir and self.spec["engine"] == "strata":
