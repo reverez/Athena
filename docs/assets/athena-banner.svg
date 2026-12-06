@@ -1,33 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
-  <title id="title">ATHENA — Local intelligence. Verified engineering.</title>
-  <desc id="desc">A navy technical banner with an abstract circuit and owl emblem, representing local inference, orchestration and independent verification.</desc>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0a1222"/><stop offset="1" stop-color="#142d45"/></linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f5d897"/><stop offset="1" stop-color="#b98e45"/></linearGradient>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#8bb5cb" stroke-opacity=".08"/></pattern>
-    <radialGradient id="glow"><stop stop-color="#3b899a" stop-opacity=".22"/><stop offset="1" stop-color="#3b899a" stop-opacity="0"/></radialGradient>
-  </defs>
-  <rect width="1200" height="360" rx="20" fill="url(#bg)"/>
-  <rect width="1200" height="360" rx="20" fill="url(#grid)"/>
-  <circle cx="965" cy="180" r="250" fill="url(#glow)"/>
-  <g fill="none" stroke="#78aebc" stroke-opacity=".43" stroke-width="1.5">
-    <path d="M725 88h78l34 34h43M725 270h78l34-34h43M1040 120h38l32-32h50M1040 238h38l32 32h50"/>
-    <circle cx="965" cy="180" r="124" stroke-dasharray="3 9"/><circle cx="965" cy="180" r="102"/>
-    <path d="M965 39v36m0 210v36M824 180h38m206 0h41"/>
-    <circle cx="725" cy="88" r="4" fill="#78aebc"/><circle cx="725" cy="270" r="4" fill="#78aebc"/><circle cx="1160" cy="88" r="4" fill="#78aebc"/><circle cx="1160" cy="270" r="4" fill="#78aebc"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="320" viewBox="0 0 1440 320" role="img" aria-labelledby="title desc">
+  <title id="title">Athena — wisdom through evidence</title>
+  <desc id="desc">A restrained crimson and ivory research wordmark. An original Athenian-coin-inspired owl sits beside the Athena wordmark, with an olive sprig representing wisdom.</desc>
+  <rect width="1440" height="320" rx="8" fill="#211719"/>
+  <path d="M0 0H1440V7H0Z" fill="#a83d48"/>
+  <rect x="23" y="25" width="1394" height="270" rx="1" fill="none" stroke="#775359" stroke-width="1"/>
+  <!-- Original line emblem: an owl in the tradition of Athenian coin iconography. -->
+  <g transform="translate(185 160)">
+    <circle r="106" fill="none" stroke="#a83d48" stroke-width="1"/>
+    <circle r="96" fill="none" stroke="#927075" stroke-width="1" stroke-dasharray="1 5"/>
+    <circle r="87" fill="#2c1b1f" stroke="#d3b59a" stroke-width="1.4"/>
+    <g fill="none" stroke="#eee2ce" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-40-33Q-43-51-30-57L0-43 30-57Q43-51 40-33L34-12Q47 15 32 43Q18 67 0 72Q-18 67-32 43Q-47 15-34-12Z"/>
+      <path d="M-40-33Q-19-41 0-17Q19-41 40-33M-34-12Q-20 2 0-8Q20 2 34-12"/>
+      <circle cx="-18" cy="-21" r="10"/><circle cx="18" cy="-21" r="10"/>
+      <path d="M-5-7 0 5 5-7M-30 4Q-14 11-11 35L-18 49M30 4Q14 11 11 35L18 49M-10 56-17 67M10 56 17 67"/>
+      <path d="M-9 19 0 24 9 19M-7 32 0 36 7 32M-4 45 0 49 4 45" stroke-width="1.8"/>
+    </g>
+    <g fill="#eee2ce"><circle cx="-18" cy="-21" r="3.4"/><circle cx="18" cy="-21" r="3.4"/></g>
+    <g fill="none" stroke="#bd8c80" stroke-width="1.6" stroke-linecap="round">
+      <path d="M-54 59Q-85 25-69-29M54 59Q85 25 69-29"/>
+      <path d="M-68 38Q-86 33-83 17Q-70 20-68 38M-73 15Q-87 8-81-7Q-70 0-73 15M-71-10Q-79-23-68-34Q-59-23-71-10"/>
+      <path d="M68 38Q86 33 83 17Q70 20 68 38M73 15Q87 8 81-7Q70 0 73 15M71-10Q79-23 68-34Q59-23 71-10"/>
+    </g>
   </g>
-  <g stroke="url(#gold)" stroke-width="4" fill="none" stroke-linejoin="round">
-    <path d="M908 122l57 30 57-30-10 71-47 55-47-55z"/>
-    <path d="M908 122l23 42 34-12 34 12 23-42M931 164l-13 29 47 55 47-55-13-29M965 182l-10 14 10 14 10-14z"/>
-    <circle cx="940" cy="180" r="15"/><circle cx="990" cy="180" r="15"/>
-    <circle cx="940" cy="180" r="5" fill="#f5d897"/><circle cx="990" cy="180" r="5" fill="#f5d897"/>
+  <path d="M329 64V256" stroke="#775359" stroke-width="1"/>
+  <g font-family="Georgia, 'Times New Roman', serif">
+    <text x="378" y="73" fill="#cd9091" font-size="18" letter-spacing="5">Α Θ Η Ν Α  /  SYSTEMS RESEARCH</text>
+    <text x="368" y="164" fill="#f1e7d6" font-size="90" letter-spacing="12" font-weight="400">ATHENA</text>
+    <text x="378" y="211" fill="#e5c9b8" font-size="27" font-style="italic">Wisdom through evidence.</text>
   </g>
-  <g font-family="Segoe UI,Arial,sans-serif">
-    <text x="65" y="65" fill="#83c4cf" font-size="14" font-weight="600" letter-spacing="4">SYSTEMS RESEARCH / ENGINEERING PLATFORM</text>
-    <text x="59" y="157" fill="#f5f7fa" font-size="88" font-weight="700" letter-spacing="10">ATHENA</text>
-    <text x="65" y="202" fill="#e5c68a" font-size="26" font-weight="600">Local intelligence. Verified engineering.</text>
-    <text x="65" y="240" fill="#b8c9d7" font-size="18">Resource-aware inference · Durable agents · Reproducible experiments</text>
-    <path d="M65 275h600" stroke="#78aebc" stroke-opacity=".38"/>
-    <text x="65" y="305" fill="#83c4cf" font-family="Consolas,monospace" font-size="14" letter-spacing="1.6">NATIVE WINDOWS  /  CONSUMER HARDWARE  /  LOCAL-ONLY INFERENCE</text>
-  </g>
+  <path d="M378 238H1287" stroke="#775359" stroke-width="1"/>
+  <text x="378" y="266" font-family="Arial, Helvetica, sans-serif" fill="#cbb9af" font-size="15" letter-spacing="2">LOCAL INTELLIGENCE  /  VERIFIED ENGINEERING  /  REPRODUCIBLE RESEARCH</text>
+  <path d="M1355 57h28v28m-28 178h28v-28M57 57H85M57 263H85" fill="none" stroke="#a83d48" stroke-width="1.5"/>
 </svg>
