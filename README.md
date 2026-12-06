@@ -1,87 +1,297 @@
+<div align="center">
+
+<img src="docs/assets/athena-banner.svg" alt="ATHENA — Local intelligence. Verified engineering." width="100%">
+
 # Athena
 
-Athena is a local-first autonomous engineering and research platform designed to deliver high-productivity software development, computational experimentation and technical workflows on consumer hardware. It combines resource-aware local inference, persistent agent orchestration, specialized open-source tools and independent verification to execute complex technical objectives without cloud inference quotas.
+**A native-Windows research platform for resource-aware local AI, verified software engineering and reproducible computational experimentation.**
 
-The aim is practical productivity comparable to frontier coding agents on **defined, measured technical workloads** — not unrestricted general intelligence.
+[![CI](../../actions/workflows/ci.yml/badge.svg?branch=main)](../../actions/workflows/ci.yml)
+![Platform: Windows 11](https://img.shields.io/badge/platform-Windows%2011-17649a)
+![Python: 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
+![Inference: local only](https://img.shields.io/badge/inference-local%20only-237b70)
+![Maturity: supervised prototype](https://img.shields.io/badge/maturity-supervised%20prototype-b98e45)
+![Licence: all rights reserved](https://img.shields.io/badge/licence-all%20rights%20reserved-68788a)
 
-> **Current maturity:** v0.1, a supervised research prototype (snapshot 2026-12-05). Not production-ready and not equivalent to Claude Opus or Codex. See [status](docs/status.md) and [release readiness](docs/release-readiness.md) for what is actually verified.
+[Overview](#overview) · [Architecture](#architecture) · [Benchmarks](#benchmarks) · [Reproducibility](#reproducibility) · [Getting started](#getting-started) · [Roadmap](#roadmap) · [Documentation](#documentation)
 
-## Athena and Hermes-Lab
+</div>
 
-Athena is the overall platform. **Hermes-Lab** is its first operational layer and still the name of the local directory, the `hermeslab` Python package and the `hermeslab.ps1` entry point; renaming those is a separate, later migration so running sessions, runtime paths and model references keep working. **Hermes Agent** is the proposed primary executive agent (conversation, memory, delegation, skills, tool execution).
+> **Research status — 6 December 2026.** The v0.1 supervised-use baseline exists; the formal Release A gate remains open. The combined offline integration is under [PR #58](https://github.com/reverez/Athena/pull/58). Neither production readiness, unrestricted autonomy nor equivalence to Claude Code/Opus or Codex has been demonstrated. For current acceptance state, consult the [master tracker](https://github.com/reverez/Athena/issues/29), [status](docs/status.md) and [release readiness](docs/release-readiness.md).
 
-## What works today (verified, v0.1)
+## Overview
 
-- Native Windows local inference through [Strata](https://github.com/Niko1221/Strata) and [InferSSD](https://github.com/wici-ai/inferssd): Qwen3.8-Flash-Next IQ3_XXS with all experts (SSD-streamed MoE, hot experts pinned in RAM) as primary, Gemma 4 E4B as specialist.
-- One entry point, `hermeslab.ps1`: readiness check, supervised model sessions (lease, RAM admission, idle and lifetime limits), chat, Hermes's interactive agent on the local model.
-- Durable autonomous tasks: 9 workflow templates, plan/supervised/autonomous modes, routing, bounded correction, specialist→primary escalation, cancel, crash recovery, patch-only apply.
-- Hardware safety supervisor: telemetry, admission control and receipts for every session.
-- Independent verification: deterministic quality gates, hidden checks and partial-fix mutants for original held-out multi-file tasks.
+Athena investigates a systems question: **how much independently verified technical work can a local AI system complete per unit of elapsed time on consumer hardware?**
 
-Measured limits: Qwen decode 2–7 tokens/s (SSD-bound); agent coding tasks take minutes; held-out multi-file tasks pass hidden checks in 3 of 4 benchmark runs. Details in [evidence](docs/evidence.md).
+Rather than treating model size or token throughput as a proxy for capability, Athena combines memory-aware inference, native agent tooling, deterministic execution, persistent task state and independent acceptance checks. It preserves all routed experts in its primary MoE model and prioritises measured, reversible improvements over speculative architecture changes.
 
-## Proposed capabilities (not implemented)
+<table>
+<tr>
+<td width="33%"><strong>Local inference</strong><br>Native engines, loopback APIs, sequential model ownership and bounded resource consumption.</td>
+<td width="33%"><strong>Verified engineering</strong><br>Workspace copies, task contracts, deterministic tests, recorded failures and explicit patch application.</td>
+<td width="33%"><strong>Reproducible science</strong><br>Pinned artifacts, controlled experiments, independent scoring, receipts and negative results.</td>
+</tr>
+</table>
 
-Specification-driven software creation, repository maintenance and refactoring, autonomous technical research, scientific experimentation and simulation, continuous optimisation loops and long-horizon project execution. Candidate integrations under study include GitHub Spec Kit, Pi, Aider, Autoresearch, AIDE, OpenEvolve and AI-Scientist-style workflows — see [integrations](docs/integrations/README.md) and [strategy](docs/strategy/README.md). None of these is integrated yet.
+**Naming.** Athena is the platform. Hermes-Lab is its existing runtime layer, Python package (`hermeslab`), local directory and CLI entry point (`hermeslab.ps1`). Hermes Agent supplies native agent interaction and tools; Athena owns durable task state, resource admission and acceptance. The proposed deeper Hermes executive integration is separate from the existing implementation.
 
-## Architecture (high level)
+### Capability matrix
 
+| Capability | Evidence / maturity |
+|:--|:--|
+| Native Qwen and Gemma inference | Measured on the reference laptop |
+| Interactive CLI and Hermes agent | Supervised-use baseline; attended lifecycle acceptance pending |
+| Nine durable workflows, routing and recovery | Implemented; offline and selected live evidence |
+| Machine-wide lease, resource supervisor and cleanup | Integrated on `main`; release acceptance pending |
+| Held-out multi-file engineering benchmarks | Original fixtures and independent scoring; limited live sample |
+| Shared inference broker and local auxiliary routes | Offline integration candidate; live activation pending |
+| Specification-driven Factory and reviewed verifier | Offline integration candidate; end-to-end model pilot pending |
+| Experiment Engine and cache-policy simulator | Offline integration candidate; real calibration and model-driven trials pending |
+| Literature claim ledger, scientific reproduction and controlled self-optimisation | Research roadmap |
+
+Sources: [runtime interfaces](docs/runtime-interfaces.md), [release readiness](docs/release-readiness.md), [combined preview #58](https://github.com/reverez/Athena/pull/58) and [master tracker #29](https://github.com/reverez/Athena/issues/29).
+
+## Architecture
+
+### Implemented runtime
+
+```mermaid
+flowchart TB
+    U["User objective / CLI"] --> T["Durable task runner"]
+    T --> C["Deterministic context and planning"]
+    C --> R{"Step router"}
+    R -->|"Agent step"| H["Hermes Agent"]
+    R -->|"Bounded generation"| A["Local model adapter"]
+    R -->|"Mechanical work"| D["Deterministic tools"]
+    H --> A
+    A --> E["Local engine session"]
+    E --> Q["Strata / Qwen primary"]
+    E --> G["InferSSD / Gemma specialist"]
+    S["Lease · admission · resource supervisor"] -.-> E
+    H --> W["Disposable workspace"]
+    A --> W
+    D --> W
+    W --> V["Acceptance and verification"]
+    V -->|"Pass"| P["Receipts and proposed patch"]
+    V -->|"Fail"| F["Bounded correction / escalation"]
+    F --> R
+    P --> O["Explicit owner apply"]
+    classDef control fill:#183d51,stroke:#63b8c2,color:#ffffff
+    classDef compute fill:#253952,stroke:#8faac5,color:#ffffff
+    classDef evidence fill:#314b3e,stroke:#7fba9d,color:#ffffff
+    class T,R,S control
+    class H,A,E,Q,G,D compute
+    class V,P,O evidence
 ```
-user objective ─► hermeslab CLI / daemon ─► task engine (workflows, routing, correction, escalation)
-                         │                         │
-                 resource supervisor       sandboxed tools + deterministic verifiers
-                 (lease, RAM admission,            │
-                  telemetry, receipts)     local OpenAI-compatible model server
-                                           (Strata: Qwen primary │ InferSSD: Gemma specialist)
+
+The diagram describes the existing runtime conceptually, not a guarantee that every arbitrary command is confined. Engines are mutually exclusive; the two model nodes represent alternative session choices, not concurrent residency.
+
+### Memory hierarchy and model routing
+
+```mermaid
+flowchart LR
+    I["Inference request"] --> M{"Admitted model"}
+    M -->|"Primary"| Q["Full-expert Qwen MoE"]
+    M -->|"Specialist"| G["Gemma E4B"]
+    Q --> V["GPU: dense weights, KV and hot experts"]
+    V -->|"Miss"| R["Bounded resident RAM expert tier"]
+    R -->|"Miss"| S["SSD-backed expert weights"]
+    S --> V
+    G --> K["Native InferSSD runtime"]
+    classDef tier fill:#183d51,stroke:#63b8c2,color:#ffffff
+    class V,R,S tier
 ```
 
-Full description: [architecture](docs/architecture.md), [runtime interfaces](docs/runtime-interfaces.md), [target architecture](docs/strategy/target-architecture.md).
+The primary model is Qwen3.8-Flash-Next GSQ-RCO IQ3_XXS with full routed experts; Gemma 4 E4B QAT Q4_0 is the fast specialist. On this hardware, expert misses, cache capacity, context and draft buffers compete for resources. Logical expert reads are not equivalent to physical SSD traffic.
+
+### Research direction
+
+The target architecture adds a single shared inference broker, specification and experiment contracts, independent verification as a cross-cutting service, and controlled reuse of Hermes skills and delegation. Deterministic workers bypass inference entirely. The broker is implemented offline in [#52–53](https://github.com/reverez/Athena/pull/53) and included in [#58](https://github.com/reverez/Athena/pull/58); daemon activation and real overhead validation remain pending.
+
+Read [architecture and contracts](docs/architecture.md), [target architecture](docs/strategy/target-architecture.md), [model ecosystem](docs/model-ecosystem/README.md) and [architecture optimisation research](docs/research/architecture-optimisation/README.md).
+
+## Benchmarks
+
+All values below are **historical measurements**, not guarantees or estimates for arbitrary workloads. Different tasks, models, context configurations and sampling conditions are not interchangeable.
+
+<div align="center">
+
+<img src="docs/assets/athena-prefill.svg" alt="Historical short repair prefill: 44.8 seconds baseline, 8.4 to 11.5 seconds with the resident RAM expert tier." width="100%">
+
+</div>
+
+### Selected measurements
+
+| Workload | Measured result | Interpretation |
+|:--|--:|:--|
+| Qwen / short chat, 4K context | **7.30 tok/s** median | 3 requests; range 6.9–8.1; speed only |
+| Qwen / warm English, 1,024 tokens, DFlash2 | **9.2–9.4 tok/s** | 2 runs; correctness ungraded; local raw receipts |
+| Qwen / short repair prefill | **44.8 → 8.4–11.5 s** | Historical RAM-tier comparison; ~455 input tokens |
+| Qwen / two-task primary requests | **156.3 → 38.6 s** | Historical comparison; both tasks scored 1,442/1,442 checks combined |
+| Qwen / Hermes shift-roster matrix | **5.29–5.98 tok/s** | 4 runs, 3 hidden-test passes; 275–363 s task wall time |
+| Gemma / bounded arithmetic | **81.22–83.13 tok/s** | 3/3 exact tasks; not comparable to Qwen agent coding |
+| Gemma / long-input retrieval | **59,852 input tokens** | Correct reference; 24.13 s; one retrieval workload |
+| Qwen / original held-out multi-file benchmark | **3/4 runs passed** | Small historical sample; CLI repeat also missed 2 requirements |
+
+Sources: [registered Strata short-chat benchmark](benchmarks/results/strata-registered-20261203/2026-12-03-community-rtx-5070-laptop-gpu-qwen3-8-flash-next-iq3-xxs/README.md), [status checkpoint](docs/status.md), [evidence index](docs/evidence.md), [resource optimisation report](reports/resource-optimisation-20261205.md).
+
+### What the evidence does *not* establish
+
+- Warm text throughput does not establish realistic coding throughput or quality. The 10 tok/s goal is a research target.
+- The resident-memory prefill improvement does not imply an equivalent decode or whole-task speedup.
+- A 64K configured context is not 64K occupied input; Qwen long-context correctness remains to be demonstrated.
+- Thousands of oracle checks on individual candidates are not thousands of independent engineering tasks.
+- A candidate passing visible tests can still fail hidden requirements. Small-sample pass rates are descriptive, not population estimates.
+
+### Research previews — not deployed capabilities
+
+| Experiment | Recorded result | Evidence class |
+|:--|:--|:--|
+| Expert-cache simulator ([#57](https://github.com/reverez/Athena/pull/57)) | 103 targeted checks; 32 synthetic policy/budget arms replayed exactly | Offline/synthetic; live calibration pending |
+| Software Factory pilot fixture ([#64](https://github.com/reverez/Athena/pull/64)) | Reference 29/29 black-box checks; all 9 mutants detected | Fixture validation, not model-generated application success |
+| Numerical optimisation pilot ([#59](https://github.com/reverez/Athena/pull/59)) | 128,000 → 5,920 right-hand-side calls; fresh-seed reproduction; negative control correctly rejected | Offline CPU-only deterministic optimiser, no LLM |
+| Combined integration ([#58](https://github.com/reverez/Athena/pull/58)) | Portable CI passed on reviewed candidate | Offline integration evidence, not release approval |
+
+## Evaluation methodology
+
+Athena's RIEF evaluation separates **output correctness**, **agent completion**, **resource efficiency** and **operational safety**. Its principal objective is:
+
+```text
+verified task completions / total elapsed time
+```
+
+Total time includes loading, prefill, decode, tool execution, verification, retries, switching and recovery. Report the workload, sample size and failure outcomes alongside any score.
+
+```mermaid
+flowchart LR
+    A["Hypothesis and fixed contract"] --> B["Pinned baseline"]
+    B --> C["One-variable experiment"]
+    C --> D["Independent correctness gate"]
+    D -->|"Pass"| E["Repeat / fresh seeds"]
+    D -->|"Fail"| F["Record negative result"]
+    E --> G["Resource and latency comparison"]
+    G --> H["Reviewed decision and receipt"]
+    F --> H
+    H --> I["Owner-approved promotion or rejection"]
+    classDef evidence fill:#314b3e,stroke:#7fba9d,color:#ffffff
+    class D,E,H evidence
+```
+
+The [evaluation protocol](docs/evaluation.md) defines the task levels, independent scoring, controlled variables, warm/cold comparisons, timing boundaries and uncertainty reporting. The [experiment evidence](experiments/) and [benchmark definitions](benchmarks/) preserve recorded results and evaluation inputs.
 
 ## Requirements and policy
 
-- **Native Windows 11 only.** No WSL, Linux containers or Docker.
-- **Local-only inference.** Loopback servers only; no cloud fallback.
-- Reference machine: Intel Core Ultra 9 285H, 32 GB RAM, RTX 5070 Laptop (8 GB), fast NVMe SSD with ~80 GB free for the Qwen weights. Other hardware is untested.
-- Models are used whole: no expert pruning, no duplicate copies of weights.
+| Reference environment | Configuration |
+|:--|:--|
+| Operating system | Native Windows 11 |
+| CPU | Intel Core Ultra 9 285H |
+| RAM | 32 GB installed |
+| GPU | NVIDIA RTX 5070 Laptop, 8 GB VRAM |
+| Storage | NVMe SSD; Qwen source shards ~75.84 GB plus derived expert pack ~42.91 GB, other runtime/model files and safety reserve |
+| Control runtime | Python 3.12, psutil |
+| Engines | Strata control 0.2.24 / engine 0.1.72; InferSSD 261203.454 (recorded baseline) |
 
-## Getting started (development)
+Other hardware is unvalidated. Storage figures describe recorded artifacts, not a complete installation-space guarantee. Refer to the [hardware snapshot](config/hardware.json), [manifest](manifest.json), [reproducibility guide](docs/reproducibility.md) and [operations manual](docs/operations.md) before installation.
 
-1. Clone the repository. Model weights and inference runtimes are **not** in Git.
-2. Fetch runtimes and models with the recorded revisions and hashes: see [reproducibility](docs/reproducibility.md) and [operations](docs/operations.md).
-3. Offline checks that need no model (Python 3.12 + `psutil`):
+Native Windows only; no WSL, Linux containers, Docker or cloud inference fallback. No expert pruning. Do not duplicate weights or download models without authorization.
 
-   ```powershell
-   python -B scripts/Test-HermesLabRuntime.py
-   python -B scripts/Test-MultiFileTask.py --task all
-   ```
+## Reproducibility
 
-4. With models installed: `.\hermeslab.ps1 status`, then the [user guide](docs/user-guide.md).
+- **Pin artifacts:** model revisions, quantisation, runtime versions, SHA-256 hashes, context, KV and actual engine flags.
+- **Pin workloads:** original task specifications, public and hidden checks, evaluator revisions, seeds and initial workspace.
+- **Record execution:** request timings, tokens, cache statistics, resource readings, failures, ownership and cleanup outcomes.
+- **Preserve evidence:** new runs receive separate receipts; do not overwrite historic results or omit negative findings.
 
-## Safety
+Tracked source, metadata, benchmark definitions and selected structured receipts are available in Git. Model weights, engine binaries, raw prompts, candidates, live state and sensitive logs remain local. Consequently, some historical links refer to local-only material, and an external reviewer cannot independently re-score the original candidates from the repository alone.
 
-A hardware [safety policy](docs/safety-policy.md) and resource supervisor bound every inference session. Generated code runs on workspace copies with time and memory limits; applying changes is explicit. Approvals are never weakened. Raw storage queries are forbidden after two recorded crashes.
+See [reproducibility](docs/reproducibility.md), [evaluation](docs/evaluation.md), [evidence](docs/evidence.md) and [development journal](reports/development-journal.md).
 
-## Documentation
+## Getting started
 
-- [Documentation index](docs/README.md)
-- [Project charter](docs/charter.md) and [current status](docs/status.md)
-- [Architecture](docs/architecture.md) and [operations manual](docs/operations.md)
-- [Evaluation](docs/evaluation.md) and [evidence index](docs/evidence.md)
-- [Research atlas](docs/research.md) and [adaptive roadmap](docs/roadmap.md)
-- [Decision register](docs/decisions/README.md) and [ideas backlog](docs/ideas/README.md)
-- [Development workflow](docs/contributing.md) and [templates](docs/templates/README.md)
-- [Git and multi-agent workflow](docs/git-workflow.md), [reproducibility](docs/reproducibility.md) and [licensing](docs/licensing.md)
+### Offline development and validation
 
-Authoritative recorded state: [manifest.json](manifest.json), [development journal](reports/development-journal.md), [experiment receipts](experiments/) and [benchmarks](benchmarks/). Read live state before modifying or starting inference.
+From a clean clone, use native Python 3.12 with the test dependency `psutil` installed in an approved environment. These checks use temporary state and do not launch inference engines or download models.
 
-## Contributing
+```powershell
+python -B scripts/Test-HermesLabRuntime.py
+python -B scripts/Test-ResourceSupervisor.py
+python -B scripts/Test-DaemonCleanup.py
+python -B scripts/Test-InferenceLease.py
+python -B scripts/Test-MultiFileTask.py --task all
+python -B scripts/Check-DocLinks.py --warn-only
+```
 
-Several Claude and Codex sessions develop Athena in parallel. Read [AGENTS.md](AGENTS.md), [contributing](docs/contributing.md) and the [Git workflow](docs/git-workflow.md) (branches, worktrees, commit and PR conventions) first.
+See the [portable CI workflow](.github/workflows/ci.yml) for the complete current suite. Fixture validation is not evidence that a model can solve the fixtures.
+
+### Supervised local use
+
+After installing the approved, pinned runtimes and models according to [operations](docs/operations.md), use the canonical Hermes-Lab checkout:
+
+```powershell
+.\hermeslab.ps1 status
+.\hermeslab.ps1 workflows
+```
+
+The [user guide](docs/user-guide.md) documents session start/stop, interactive agents, task submission, approvals, cancellation, recovery and explicit patch application. Live runs are attended and require owner authorization, a quiet-machine preflight and admission through the shared lease and resource supervisor. Do not start a live engine from an offline worktree.
+
+## Safety and limitations
+
+Athena treats generated code as untrusted. Hardware protection is a release constraint, not an optional tuning parameter.
+
+| Enforced or supervised control | Boundary / limitation |
+|:--|:--|
+| Single machine-wide inference lease | Prevents competing supervised launches; not a security boundary |
+| RAM admission, resource telemetry, abort thresholds | Sensor coverage is incomplete; SSD and CPU temperature unavailable |
+| Owned-process cleanup and recovery barrier | Do not clear unverified cleanup or terminate unrelated processes |
+| Disposable workspace and explicit patch apply | Not filesystem confinement |
+| Windows Job Objects for bounded evaluator/tool execution | Resource/lifetime control, not filesystem or network isolation |
+| Scrubbed environment and local inference policy | Not an OS-level network-denial guarantee |
+| Deterministic acceptance and reviewed checks | Finite tests cannot guarantee general correctness or verifier confidentiality |
+
+Never use raw storage/NVMe queries on the reference machine. Do not weaken approvals, resource thresholds or recovery gates. Unattended or unrestricted execution is not established. See [safety policy](docs/safety-policy.md), [release readiness](docs/release-readiness.md) and [execution-boundary issue #11](https://github.com/reverez/Athena/issues/11).
 
 ## Roadmap
 
-Milestones M1–M6 run from realistic performance and stability through lifecycle, held-out intelligence, long context, Hermes integration and growth: [roadmap](docs/roadmap.md). The Athena-level milestone proposal (Operational Alpha → Continuous Optimization) is mapped onto it in the [Git workflow](docs/git-workflow.md#milestones).
+These are the product milestones tracked in [issue #29](https://github.com/reverez/Athena/issues/29), distinct from the historical M0–M6 engineering roadmap and architecture-optimisation phases.
+
+| Milestone | Scope | Current evidence class |
+|:--|:--|:--|
+| M1 · Operational Alpha | Supervised runtime, lifecycle, recovery and release | Integrated baseline; attended acceptance pending |
+| M2 · Software Factory | Specifications, delegation, independent checks and application delivery | Offline implementation / pilot preparation |
+| M3 · Efficient Intelligence | Routing, model selection, prefill/decode, cache and endurance | Measured baseline / controlled research |
+| M4 · Autonomous Experimentation | Pinned experiment contracts, search, ledger and reproduction | Offline engine / deterministic pilot |
+| M5 · Research Laboratory | Source store, claim ledger and scientific reproduction | Planned |
+| M6 · Continuous Optimization | Advanced search and controlled self-improvement | Planned |
+
+Progress is measured by accepted deliverables, independently reviewed commits and release gates, not estimated percentages. See the [master tracker](https://github.com/reverez/Athena/issues/29) for the live queue.
+
+## Documentation
+
+| Read for | Start here |
+|:--|:--|
+| Project and status | [Charter](docs/charter.md) · [Status](docs/status.md) · [Release readiness](docs/release-readiness.md) |
+| Architecture | [Architecture](docs/architecture.md) · [Runtime interfaces](docs/runtime-interfaces.md) · [Target design](docs/strategy/target-architecture.md) |
+| Running Athena | [User guide](docs/user-guide.md) · [Operations](docs/operations.md) · [Safety policy](docs/safety-policy.md) |
+| Scientific evidence | [Evaluation](docs/evaluation.md) · [Evidence](docs/evidence.md) · [Reproducibility](docs/reproducibility.md) |
+| Research programme | [Research atlas](docs/research.md) · [Optimisation](docs/research/architecture-optimisation/README.md) · [Model ecosystem](docs/model-ecosystem/README.md) |
+| Development | [Git workflow](docs/git-workflow.md) · [Contributing](docs/contributing.md) · [Agent instructions](AGENTS.md) |
+| Decisions and plans | [ADR register](docs/decisions/README.md) · [Ideas](docs/ideas/README.md) · [Roadmap](docs/roadmap.md) · [Strategy](docs/strategy/README.md) |
+| Full index | [Documentation index](docs/README.md) · [Integration research](docs/integrations/README.md) · [Templates](docs/templates/README.md) |
+
+## Contributing and governance
+
+Development uses isolated topic branches, explicit issue ownership, reviewable PRs, exact-head CI and recorded acceptance evidence. Read [AGENTS.md](AGENTS.md) and [Git workflow](docs/git-workflow.md) before editing. Preserve shared-file changes, existing approvals, receipts and negative results. Live inference, merges and releases are controlled by the project owner.
 
 ## Licence
 
-No licence has been chosen yet; all rights reserved by the owner. Third-party components keep their own licences — see [licensing](docs/licensing.md).
+No licence has been chosen for Athena; all rights are reserved by the owner. Third-party components retain their respective licences. Model weights and runtime binaries are not redistributed by this repository. See [licensing](docs/licensing.md).
+
+---
+
+<div align="center">
+
+**ATHENA** · Local systems research · Evidence before promotion
+
+[Master tracker](https://github.com/reverez/Athena/issues/29) · [Documentation](docs/README.md) · [Manifest](manifest.json) · [Benchmarks](benchmarks/)
+
+</div>
