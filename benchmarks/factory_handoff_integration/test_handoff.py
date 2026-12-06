@@ -10,6 +10,9 @@ from factory.scope_audit import Scope, ScopeError, audit, manifest_digest
 from factory.spec_review import prepare_review
 from factory.spec_submission import check_submission
 from factory.spec_create_guard import preflight, check_prepared
+from factory.spec_plan_guard import check_plan
+from factory.scope_plan import freeze_plan, review_pinned_task
+from factory.scope_receipts import begin, finish
 
 
 def sha(raw):
@@ -294,6 +297,102 @@ print(json.dumps({"task": task, "baseline": str(tasks.TASKS / task["id"] / "base
             with self.subTest(change=change), self.assertRaises(ValueError):
                 check_prepared(**args)
             task_path.write_text(json.dumps(created["task"]), encoding="utf-8")
+
+    def recovery_fixture(self):
+        import copy
+        created = self.runtime_create()
+        prepared = self.prepared_inputs(created)
+        self.assertEqual(check_prepared(**prepared)["prepared_consistency"], "matched")
+        task = copy.deepcopy(prepared["prepared_task"])
+        verifier = prepared["pinned_verifier_bytes"]
+        initial = prepared["baseline_capture"]["inventory_sha256"]
+        pin = freeze_plan(task, initial_sha256=initial, verifier_bytes=verifier)
+        directory = Path(self.temp) / "scope-receipts"
+        directory.mkdir()
+        expected = {"draft_sha256": self.expected["draft_sha256"],
+                    "verifier_sha256": self.expected["verifier_sha256"],
+                    "task_id": task["id"], "source": task["source"],
+                    "workspace": task["workspace"]}
+        return created, task, verifier, initial, pin, directory, expected
+
+    def plan_check(self, task, verifier, expected):
+        return check_plan(task=task, reviewed_draft=self.packet["draft"],
+                          expected=expected, verifier_bytes=verifier)
+
+    def test_combined_recovery_pins_on_created_task_and_real_receipts(self):
+        created, task, verifier, initial, pin, directory, expected = self.recovery_fixture()
+        workspace = Path(task["workspace"])
+        self.assertFalse(self.plan_check(task, verifier, expected)["resume_authorized"])
+        report = review_pinned_task(task, directory, expected_plan_sha256=pin,
+                                    initial_sha256=initial, verifier_bytes=verifier,
+                                    expected=[], current=capture(workspace)["inventory"])
+        self.assertFalse(report["resume_authorized"])
+        # Synthetic coordinator progression: deliberately no inspect-side write
+        # here; the next test characterizes the actual inspect transition.
+        task.update(status="interrupted", approved_gates=["decomposition"])
+        task["steps"][0].update(status="done", attempts=1, result={})
+        step = next(s for s in task["steps"] if s["kind"] == "agent")
+        key = {"task_id": task["id"], "step_id": step["id"], "attempt": 1}
+        start = begin(directory, **key, allowed_files=step["allowed_files"],
+                      before=capture(workspace)["inventory"])
+        self.write(workspace, "src/count.py", b"def count(text): return len(text.split())\n")
+        after = capture(workspace)["inventory"]
+        end = finish(directory, **key, start_sha256=start, after=after, outcome="completed")
+        step.update(status="done", attempts=1, result={})
+        history = [{"step_id": step["id"], "attempt": 1, "start_sha256": start,
+                    "finish_sha256": end}]
+        self.assertFalse(self.plan_check(task, verifier, expected)["resume_authorized"])
+        report = review_pinned_task(task, directory, expected_plan_sha256=pin,
+                                    initial_sha256=initial, verifier_bytes=verifier,
+                                    expected=history, current=after)
+        self.assertEqual(report["settled_scoped_steps"], [step["id"]])
+        self.assertFalse(report["resume_authorized"])
+        self.assertFalse(report["execution_authorized"])
+        step["instructions"] = "Unreviewed instruction"
+        with self.assertRaises(ValueError):
+            self.plan_check(task, verifier, expected)
+        with self.assertRaises(ScopeError):
+            review_pinned_task(task, directory, expected_plan_sha256=pin,
+                               initial_sha256=initial, verifier_bytes=verifier,
+                               expected=history, current=after)
+
+    def test_actual_inspect_transition_requires_separate_inventory_binding(self):
+        import json
+        import os
+        import subprocess
+        import sys
+        created, task, verifier, initial, pin, directory, expected = self.recovery_fixture()
+        state = Path(self.temp) / "test-state"
+        script = """
+import json
+import os
+from pathlib import Path
+from hermeslab import paths, tasks, runner
+assert paths.STATE == Path(os.environ["HERMESLAB_STATE"])
+t = tasks.load(input())
+s = t["steps"][0]
+assert s["kind"] == "inspect"
+ok, result = runner.do_inspect(t, s, lambda _: None)
+assert ok
+print(json.dumps(result))
+"""
+        run = subprocess.run([sys.executable, "-B", "-c", script],
+                             input=task["id"] + "\n", text=True, capture_output=True,
+                             env={**os.environ, "HERMESLAB_STATE": str(state),
+                                  "PYTHONDONTWRITEBYTECODE": "1"}, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        task["steps"][0].update(status="done", attempts=1, result=json.loads(run.stdout))
+        task["status"] = "interrupted"
+        self.plan_check(task, verifier, expected)
+        current = capture(task["workspace"])["inventory"]
+        self.assertEqual(set(current) - set(self.before["inventory"]), {".hermeslab/context.md"})
+        self.assertNotEqual(manifest_digest(current), initial)
+        # Actual deterministic inspect writes context before the first agent.
+        # The strict history must refuse this gap; do not silently rebaseline.
+        with self.assertRaisesRegex(ScopeError, "current inventory differs from history"):
+            review_pinned_task(task, directory, expected_plan_sha256=pin,
+                               initial_sha256=initial, verifier_bytes=verifier,
+                               expected=[], current=current)
 
 
 if __name__ == "__main__":
