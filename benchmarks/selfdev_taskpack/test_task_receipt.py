@@ -96,6 +96,14 @@ class ReceiptTests(unittest.TestCase):
             with self.assertRaises(PackError):
                 check(p, b, c, kw, t)
 
+    def test_coherent_wrong_runtime_digest_in_final_receipt(self):
+        p, b, c, kw, t = fixture_receipt()
+        wrong = sha(b"other candidate")
+        kw["runtime_candidate_sha256"] = wrong
+        t["steps"][3]["result"]["candidate_sha256"] = wrong
+        with self.assertRaisesRegex(PackError, "runtime candidate digest"):
+            check(p, b, c, kw, t)
+
     def test_independent_verdict_and_delivery_counts(self):
         for index, change in ((3, {"candidate_sha256": "a"*64}),
                               (3, {"all_passed": False}),
