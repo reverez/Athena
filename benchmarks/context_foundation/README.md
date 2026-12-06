@@ -21,3 +21,7 @@ Seven cases cover early/middle/late retrieval, cross-record arithmetic, stale ve
 5. Existing Phase 0, route approval and attended progression remain required; actual tokenizer integration, exact token bands, real multi-turn continuation, resource receipts, and endurance remain open.
 
 The default ±1% declared tolerance is a proposal from #81, not an approved study threshold. No real model results or milestone acceptance.
+
+## Offline calibration helper
+
+`calibration.calibrate` accepts evaluator-owned pure `serialize(prompt)` and `count_tokens(serialized_text)` callbacks and a target. It searches a bounded set of record counts (default 12 trials, maximum 32), returns the closest measured planned count, serialized input SHA-256 and attempted counts. The adapters must be pinned offline code: no network, backend requests, or engine start. The serialized text must be the exact UTF-8 input representation whose token count is being reported. The heuristic does not guarantee a target is reachable or assume token counts are monotonic. A successful calibration is **planned**, not backend-observed occupancy. Actual token position validation remains a separate independent step; no prefix-count assumption is used. Tests use fake counters only and do not establish real token accuracy.
