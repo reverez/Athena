@@ -22,7 +22,8 @@ Session and task state live under `state/` (git-ignored, inside Hermes-Lab).
 ## Inference lease
 
 The authority lives at `%ProgramData%\Athena\inference\lease.json`. It records the launch
-purpose, owner identity (PID, creation time and image name), acquisition time and known ports.
+purpose, owner identity (PID, creation time and image name), acquisition time, known ports and the
+originating checkout. Daemon records include the absolute path of that checkout's session state.
 The lease API also checks legacy records in the checkout and registered Git worktrees. Use the
 upgraded canonical checkout for inference during migration. A Windows account without access to
 the authority cannot launch inference. `ATHENA_LEASE_DIR` and `HERMESLAB_STATE` redirect
@@ -43,8 +44,14 @@ Run `python -B scripts/Clear-InferenceRecovery.py` from the canonical checkout t
 After inspecting the listed records and processes, run the same command with
 `--clear --inspected <token>`. The lease API verifies the token under its lock.
 Clearing requires no active holder, recorded survivor, running inference engine or occupied
-recorded port. An unreadable record requires manual inspection. Successful barrier clears archive
-the record beside its original location.
+recorded port. A stale daemon requires an originating session record that matches its lease
+owner and port. Recovery checks that record's tracked descendants, even when the clear command
+runs from another checkout. If both barrier writes failed, this same origin check still applies.
+A checkout-relative legacy daemon lease uses its adjacent session record. A machine-wide legacy
+daemon lease without origin information, missing or mismatched evidence, and an engine-only
+launcher whose owner left no linked recovery marker all require operator investigation. The
+guarded clear retains such records. Successful barrier clears archive the record beside its
+original location.
 
 ## Session (`state/session.json`)
 `{schema, status: starting|ready|stopping|stopped|failed, model, model_id, engine, port, context,

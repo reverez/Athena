@@ -81,9 +81,13 @@ def _legacy_locations():
     return [root / "state" / "lease.json" for root in sorted(roots)]
 
 
+def _isolated(path):
+    return path is not None or bool(os.environ.get("ATHENA_LEASE_DIR") or os.environ.get("HERMESLAB_STATE"))
+
+
 def _lease_paths(path):
     primary = _location(path)
-    if path is not None or os.environ.get("ATHENA_LEASE_DIR") or os.environ.get("HERMESLAB_STATE"):
+    if _isolated(path):
         return [primary]
     return list(dict.fromkeys([primary, *_legacy_locations()]))
 
@@ -249,8 +253,11 @@ def acquire(purpose, owner=None, path=None, port=None):
             raise LeaseBusy(holders[0][1])
         if _owner_state({"owner": owner}) != "holder":
             raise RecoveryRequired({"reason": "the proposed lease owner could not be verified"})
+        state = Path(os.environ["HERMESLAB_STATE"]) if os.environ.get("HERMESLAB_STATE") else ROOT / "state"
         record = {"purpose": purpose, "owner": owner, "acquired": utc(),
-                  "ports": _ports([port]) if port is not None else []}
+                  "ports": _ports([port]) if port is not None else [],
+                  "origin": {"checkout": str(ROOT.resolve()),
+                             "session_path": str((state / "session.json").resolve()) if _is_session(purpose) else None}}
         _atomic_write(paths[0], record)
         return record
 
@@ -304,7 +311,7 @@ def require_recovery(reason, run=None, processes=(), details=None, path=None):
             current, corrupt = _read(lease_file)
             ports = _record_ports(current) if current and not corrupt else []
             event = {"created": utc(), "reason": reason, "run": str(run) if run else None, "details": details,
-                     "writer": ownership.me()}
+                     "writer": ownership.me(), "lease_owner": current.get("owner") if current and not corrupt else None}
             records = list(processes)
             for target in (recovery_path(lease_file), _fallback(lease_file)):
                 try:
@@ -335,6 +342,57 @@ def _verify_quiet(records, owners, alive_fn, engines_fn, port_free_fn, port):
     if surviving or running or busy:
         raise RuntimeError(f"inference recovery kept: surviving processes {surviving}, engines {running}, "
                            f"busy ports {busy}")
+
+
+def _is_session(purpose):
+    return isinstance(purpose, str) and purpose.startswith("session:")
+
+
+def _origin_session(lease_file, record, primary, override):
+    origin = record.get("origin")
+    if origin is None and lease_file != primary:
+        return lease_file.with_name("session.json")  # Checkout-relative migration record.
+    if isinstance(origin, dict):
+        checkout, session_path = origin.get("checkout"), origin.get("session_path")
+        if isinstance(checkout, str) and Path(checkout).is_absolute():
+            if isinstance(session_path, str):
+                session_path = Path(session_path)
+                expected = Path(checkout) / "state" / "session.json"
+                if (session_path.is_absolute() and session_path.name == "session.json"
+                        and (override or session_path == expected)):
+                    return session_path
+    raise RuntimeError(f"recovery kept: unverified originating session for {lease_file}")
+
+
+def _stale_session_owners(stale, barriers, paths, override):
+    """Read the origin under the authority lock; the caller's session path cannot substitute for it."""
+    owners, ports = [], []
+    for lease_file, record in stale:
+        purpose = record.get("purpose")
+        if not _is_session(purpose):
+            # Isolated authorities also support generic fixture leases.
+            if override and not (isinstance(purpose, str) and purpose.startswith(("bench:", "canary:"))):
+                continue
+            if not any(isinstance(event, dict) and event.get("lease_owner") == record["owner"]
+                       and event.get("writer") == record["owner"]
+                       for _, marker, corrupt in barriers if not corrupt for event in (marker.get("events") or [])):
+                raise RuntimeError(f"recovery kept: no owner-linked recovery evidence for {lease_file}")
+            continue
+        source = _origin_session(lease_file, record, paths[0], override)
+        state, corrupt = _read(source)
+        if corrupt or not state or state.get("daemon") != record["owner"]:
+            raise RuntimeError(f"recovery kept: originating session missing, unreadable or mismatched at {source}")
+        port = state.get("port")
+        if type(port) is not int or not 0 < port <= 65535 or (record.get("ports") and port not in record["ports"]):
+            raise RuntimeError(f"recovery kept: originating session port is unverified at {source}")
+        ports.append({"ports": [port]})
+        children = state.get("engine_processes")
+        if not isinstance(children, list) or any(not _valid_owner(owner) for owner in children):
+            raise RuntimeError(f"recovery kept: originating process identities are unverified at {source}")
+        if not children and not (state.get("status") in ("stopped", "failed") and state.get("cleanup_ok") is True):
+            raise RuntimeError(f"recovery kept: originating session has no process or cleanup evidence at {source}")
+        owners.extend(children)
+    return owners, ports
 
 
 def _read_session_owners(session_path):
@@ -368,9 +426,10 @@ def clear_recovery(path=None, alive_fn=None, engines_fn=None, port_free_fn=None,
         if holders or unknown or any(corrupt for _, _, corrupt in barriers):
             raise RuntimeError("recovery kept: active owner or unreadable authority requires operator inspection")
         records = [marker for _, marker, _ in barriers]
+        origin_owners, origin_ports = _stale_session_owners(stale, barriers, paths, _isolated(path))
         session_owners, session_record = _read_session_owners(session_path)
-        _verify_quiet([*records, *session_record, *(record for _, record in stale)],
-                      [*session_owners, *(owner for marker in records for owner in marker.get("processes", []))],
+        _verify_quiet([*records, *origin_ports, *session_record, *(record for _, record in stale)],
+                      [*origin_owners, *session_owners, *(owner for marker in records for owner in marker.get("processes", []))],
                       alive_fn or (lambda owner: _owner_state({"owner": owner}) != "stale"),
                       engines_fn, port_free_fn, port)
         for lease_file, _ in stale:
@@ -389,12 +448,14 @@ def clear_stale(path=None, engines_fn=None, port_free_fn=None, *, inspected=None
     with _locked(path):
         paths = _lease_paths(path)
         holders, stale, unknown = _records(paths)
-        if inspected is not None and inspected != _recovery_token(_barriers(paths), stale, unknown):
+        barriers = _barriers(paths)
+        if inspected is not None and inspected != _recovery_token(barriers, stale, unknown):
             raise RuntimeError("inspection token changed; inspect the current recovery state again")
         if not stale or holders or unknown:
             return None
+        origin_owners, origin_ports = _stale_session_owners(stale, barriers, paths, _isolated(path))
         owners, session_record = _read_session_owners(session_path)
-        _verify_quiet([*session_record, *(record for _, record in stale)], owners,
+        _verify_quiet([*origin_ports, *session_record, *(record for _, record in stale)], [*origin_owners, *owners],
                       alive_fn or (lambda owner: _owner_state({"owner": owner}) != "stale"),
                       engines_fn, port_free_fn, port)
         for lease_file, _ in stale:
