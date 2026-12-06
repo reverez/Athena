@@ -16,14 +16,17 @@ import psutil
 
 from . import activity, lease, ownership, registry
 from .engine import Engine
-from .paths import (SESSION, SESSION_ACTIVITY, SESSION_STOP, SESSIONS, ensure_state, read_json, stamp, utc,
-                    write_json)
+from .paths import SESSION, SESSION_ACTIVITY, SESSIONS, ensure_state, stamp, utc, write_json
 
 import resource_supervisor as rs  # noqa: E402  (scripts/ is on sys.path via paths)
 # The shared cleanup contract of the supervised experiment scripts (PR #1), reused as is, not reimplemented.
 from supervised_run import cleanup_verdict, settle_lease, stop_and_verify_engine  # noqa: E402
 
 EXIT_CLEANUP_NOT_PROVEN = 3  # same meaning as supervised_run.EXIT_FAILED: lease kept, recovery barrier written
+
+
+class _StartupStopRequested(Exception):
+    """An explicit clean stop before the session is ready."""
 
 
 def shutdown(engine, port, owner, run_dir, write_receipt, cleanup_fn=None, path=None, finalize_state=None):
@@ -88,7 +91,7 @@ def serve(engine, tick, state, publish, idle_timeout_s, max_lifetime_s, engine_a
         time.sleep(poll_s)
         engine._track()
         tick("serve")
-        if activity.same_session(read_json(SESSION_STOP), state):
+        if activity.stop_requested(state):
             return "stop requested"
         if time.monotonic() - started > max_lifetime_s:
             return f"maximum lifetime {max_lifetime_s / 3600:g} h reached"
@@ -115,8 +118,12 @@ def serve(engine, tick, state, publish, idle_timeout_s, max_lifetime_s, engine_a
                 return d["reason"]
         if time.monotonic() - last_publish >= publish_every_s:
             last_publish = time.monotonic()
-            publish(activity={**{k: d[k] for k in ("idle_s", "source", "holds", "clients", "reason")},
-                              "engine_read_mib_s": engine_activity.rate_mib_s, "checked": utc()})
+            report = {**{k: d[k] for k in ("idle_s", "source", "holds", "clients", "reason")},
+                      "engine_read_mib_s": engine_activity.rate_mib_s, "checked": utc()}
+            try:
+                publish(activity=report)
+            except OSError as e:
+                print(f"WARNING: could not publish session activity: {e!r}", file=sys.stderr)
         if time.monotonic() - last_health > health_every_s:
             last_health = time.monotonic()
             if not engine.engine_alive() or not engine.healthy():
@@ -208,10 +215,14 @@ def main(argv=None):
         if engine is not None:
             state["engine_processes"] = list(engine.owned.values())
 
+    def startup_tick(stage):
+        tick(stage)
+        if activity.stop_requested(state):
+            raise _StartupStopRequested
+
     exit_code = 0
     budget = None
     try:
-        SESSION_STOP.unlink(missing_ok=True)
         publish(status="starting")
         policy = rs.Policy.load(None if not a.policy else __import__("pathlib").Path(a.policy))
         policy.max_runtime_s = a.max_hours * 3600 + 600
@@ -235,12 +246,16 @@ def main(argv=None):
             avail = psutil.virtual_memory().available / 2**30
             if avail < spec.get("min_free_gib", 8):
                 raise RuntimeError(f"only {avail:.1f} GiB free; {a.model} needs {spec['min_free_gib']} GiB to start")
+        startup_tick("launch")
         engine = Engine(a.model, spec, context, a.port, budget, receipt_dir)
-        model_id = engine.start(tick=tick)
+        model_id = engine.start(tick=startup_tick)
+        startup_tick("launch")
         SESSION_ACTIVITY.touch()
         publish(status="ready", ready_at=utc(), model_id=model_id, engine_processes=list(engine.owned.values()))
         state["reason"] = serve(engine, tick, state, publish, idle_timeout_s=a.idle_minutes * 60,
                                 max_lifetime_s=a.max_hours * 3600, engine_activity=engine_activity)
+    except _StartupStopRequested:
+        state["reason"] = "stop requested"
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001 - every failure path still stops the engine
         cancelled = isinstance(e, KeyboardInterrupt)
         exit_code = 130 if cancelled else 1
@@ -292,7 +307,7 @@ def main(argv=None):
         def finalize_state(outcome):
             final = "failed" if state["status"] == "failed" else "stopped"
             owned = (list(engine.owned.values()) if engine is not None else []) if not outcome["cleanup_ok"] else []
-            SESSION_STOP.unlink(missing_ok=True)
+            activity.clear_stop(state)
             publish(status=final, engine_processes=owned, stopped_at=utc(), cleanup_ok=outcome["cleanup_ok"],
                     lease_released=outcome["lease_released"], recovery_required=outcome["recovery_required"],
                     cleanup_problems=outcome["cleanup"]["problems"],
