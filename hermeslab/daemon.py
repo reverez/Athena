@@ -97,8 +97,12 @@ def serve(engine, tick, state, publish, idle_timeout_s, max_lifetime_s, engine_a
         except OSError:
             mtime = None
         now = time.time()
-        clients = activity.live_clients(state, now=now, stale_s=stale_s, folder=clients_folder)
-        d = activity.idle_decision(now, idle_timeout_s, mtime, engine_activity.last_busy, clients)
+        try:
+            clients = activity.live_clients(state, now=now, stale_s=stale_s, folder=clients_folder)
+            d = activity.idle_decision(now, idle_timeout_s, mtime, engine_activity.last_busy, clients)
+        except (OSError, AttributeError, TypeError, ValueError):
+            d = {"stop": False, "idle_s": None, "source": None, "holds": [], "clients": None,
+                 "reason": "activity registry unavailable"}
         # Stop only once the engine meter has shown a quiet interval that ended after idle first said stop,
         # so a request that started in the last ~2 s (between meter samples) is never cut off. Bounded: a
         # meter that stops reporting cannot hold the session more than meter_grace_s past that point.
@@ -139,7 +143,8 @@ def main(argv=None):
     state = {"schema": 1, "status": "starting", "model": a.model, "engine": spec["engine"], "port": a.port,
              "context": context, "daemon": me, "engine_processes": [], "started": utc(), "ready_at": None,
              "idle_timeout_s": a.idle_minutes * 60, "max_lifetime_s": a.max_hours * 3600, "reason": None,
-             "receipt_dir": str(receipt_dir), "admission": None, "ram_budget_gib": None, "model_id": None}
+             "receipt_dir": str(receipt_dir), "admission": None, "ram_budget_gib": None, "model_id": None,
+             "policy": a.policy}
 
     def publish(**kw):
         state.update(kw)

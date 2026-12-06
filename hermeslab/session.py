@@ -6,16 +6,23 @@ import time
 import urllib.error
 import urllib.request
 
-from . import lease, ownership, registry
-from .activity import same_session
+from . import activity, lease, ownership, registry
 from .engine import engines_running, port_free
 from .paths import (DEFAULT_PORT, ROOT, SESSION, SESSION_ACTIVITY, SESSION_STOP, STATE, ensure_state, read_json,
                     write_json, utc)
 
 
-def current():
+def current(strict=False):
     """Session state, corrected if its daemon died without cleaning up."""
-    s = read_json(SESSION)
+    if strict:
+        try:
+            s = json.loads(SESSION.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            s = None
+        if s is not None and not isinstance(s, dict):
+            raise ValueError("invalid session record")
+    else:
+        s = read_json(SESSION)
     if not s:
         return None
     if s.get("status") in ("starting", "ready", "stopping") and not ownership.alive(s.get("daemon")):
@@ -33,7 +40,7 @@ def touch():
 
 
 def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minutes=20, max_hours=4,
-          wait=True, timeout=540, echo=print):
+          wait=True, timeout=540, echo=print, policy=None):
     ensure_state()
     model = registry.resolve(model)
     registry.launchable(model)
@@ -57,6 +64,8 @@ def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minute
            "--ram-budget-gib", str(ram_budget), "--idle-minutes", str(idle_minutes), "--max-hours", str(max_hours)]
     if context:
         cmd += ["--context", str(context)]
+    if policy is not None:
+        cmd += ["--policy", str(policy)]
     log = (STATE / "daemon.log").open("a", encoding="utf-8")
     log.write(f"\n=== {utc()} {' '.join(cmd)}\n")
     log.flush()
@@ -99,7 +108,7 @@ def stop(timeout=90, echo=print):
     deadline = time.monotonic() + timeout
     while True:
         if s:
-            if not same_session(original, s):
+            if not activity.same_session(original, s):
                 return original
             if s["status"] == "lost":
                 return recover(echo=echo)
@@ -149,6 +158,23 @@ def readmission(s):
                       s["context"], age)
 
 
+def _stop_if_unattached(s, echo):
+    with activity.client_gate() as acquired:
+        if not acquired:
+            return False
+        try:
+            latest = current(strict=True)
+            if not activity.same_session(latest, s) or latest["status"] != "ready":
+                return False
+            # A client with a delayed heartbeat can still be attached.
+            if activity.live_clients(s, stale_s=float("inf"), clean=False):
+                return False
+        except (OSError, AttributeError, TypeError, ValueError):
+            return False
+        stop(echo=echo)
+        return True
+
+
 def ensure(model, context=None, echo=print, adapt=False, **kw):
     """Make sure `model` is the ready session, switching (stop then start) if another model is loaded.
     adapt=True (only at a boundary where no request is in flight, e.g. between task steps): relaunch the
@@ -163,15 +189,26 @@ def ensure(model, context=None, echo=print, adapt=False, **kw):
                 with (STATE / "readmission.jsonl").open("a", encoding="utf-8") as f:
                     f.write(json.dumps({"utc": utc(), "session": s.get("receipt_dir"), **d}) + "\n")
                 if d["action"] in ("upgrade", "downgrade"):
-                    echo(f"re-admission: {d['action']} RAM budget {d['current_gib']} -> {d['target_gib']} GiB "
-                         f"({d['reason']}); relaunching at this step boundary")
-                    stop(echo=echo)
-                    return start(model, context=s["context"], echo=echo, **kw)
+                    if _stop_if_unattached(s, echo):
+                        echo(f"re-admission: {d['action']} RAM budget {d['current_gib']} -> {d['target_gib']} GiB "
+                             f"({d['reason']}); relaunching at this step boundary")
+                        options = {**kw, "ram_budget": d["target_gib"]}
+                        if "port" in s:
+                            options["port"] = s["port"]
+                        if "idle_timeout_s" in s:
+                            options["idle_minutes"] = s["idle_timeout_s"] / 60
+                        if "max_lifetime_s" in s:
+                            options["max_hours"] = s["max_lifetime_s"] / 3600
+                        if "policy" in s:
+                            options["policy"] = s["policy"]
+                        return start(model, context=s["context"], echo=echo, **options)
+                    echo("Re-admission deferred because the session is attached, changed, or its state is unavailable.")
         touch()
         return s
     if s:
         echo(f"switching session {s['model']} -> {model}")
-        stop(echo=echo)
+        if not _stop_if_unattached(s, echo):
+            raise RuntimeError("Cannot switch while the session is attached, changing, or its state is unavailable.")
     return start(model, context=context, echo=echo, **kw)
 
 
@@ -197,7 +234,6 @@ def chat(messages, max_tokens=1024, temperature=0.2, timeout=900, session=None):
     """One chat completion against the ready session. Returns (text, usage, seconds).
     The request is registered as an in-flight client (activity.Client), so a request longer than the idle
     timeout cannot let the daemon stop its own session; the hold ends with the request (or its deadline)."""
-    from . import activity
     s = session or ready()
     if not s:
         raise RuntimeError("no ready session\n" + recovery_text())
