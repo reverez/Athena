@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 from . import context, ownership, workflows
-from .paths import TASKS, ensure_state, read_json, stamp, utc, write_json
+from .paths import HELD_OUT, TASKS, ensure_state, read_json, stamp, utc, write_json
 
 TERMINAL = ("done", "failed", "cancelled")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist",
@@ -120,7 +120,7 @@ def reviewed_candidate_matches(task):
     if proof.get("all_passed") is not True or proof.get("sha256") != expected:
         return False
     try:
-        pinned = TASKS / task["id"] / "verifier" / "checks.py"
+        pinned = verifier_path(task["id"])
         return (hashlib.sha256(pinned.read_bytes()).hexdigest() == expected
                 and candidate_digest(Path(task["workspace"])) == proof.get("candidate_sha256"))
     except (OSError, ValueError):
@@ -169,14 +169,22 @@ def create(objective, workflow, steps, mode="supervised", source=None, acceptanc
                                                        **(permissions or {})},
             "status": "queued", "runner": None, "steps": steps, "result": None, "error": None}
     if verifier is not None:
-        pinned = d / "verifier" / "checks.py"
-        pinned.parent.mkdir()
+        pinned = HELD_OUT / task["id"] / "checks.py"
+        pinned.parent.mkdir(parents=True)
         pinned.write_bytes(verifier)
         task["independent_check"] = {"sha256": hashlib.sha256(verifier).hexdigest()}
     write_json(d / "task.json", task)
     snapshot(task)
     event(task, None, "created", {"workflow": workflow, "mode": mode, "source": task["source"]})
     return task
+
+
+def verifier_path(task_id):
+    """The pinned reviewed verifier: held out of the task tree (HELD_OUT). Tasks created before the move keep their
+    legacy state/tasks/<id>/verifier/checks.py, read only when no held-out copy exists."""
+    held = HELD_OUT / task_id / "checks.py"
+    legacy = TASKS / task_id / "verifier" / "checks.py"
+    return legacy if not held.exists() and legacy.exists() else held
 
 
 def snapshot(task):

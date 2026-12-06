@@ -5,7 +5,6 @@ credentials and proxies stripped, Hermes's own tool approvals untouched, termina
 """
 import json
 import os
-import re
 import sqlite3
 import subprocess
 import time
@@ -13,10 +12,17 @@ from pathlib import Path
 
 import psutil
 
-from . import ownership
+from . import ownership, sandbox
+from .broker import client_base_url
 from .paths import ROOT, SESSION_ACTIVITY
 
 GIT_BASH = r"C:\Program Files\Git\bin\bash.exe"
+AUXILIARY_ROUTES = (
+    "vision", "compression", "approval", "review", "mcp", "title_generation",
+    "memory_query_rewrite", "tts_audio_tags", "voice_chat", "triage_specifier", "kanban_decomposer",
+    "profile_describer", "goal_judge", "group_router", "curator", "monitor", "background_review",
+    "moa_reference", "moa_aggregator",
+)
 
 
 def hermes_python():
@@ -27,7 +33,10 @@ def hermes_python():
 
 
 def profile_env(profile: Path, session, workspace: Path, max_turns: int, toolsets=("terminal",), interactive=False):
-    endpoint = f"http://127.0.0.1:{session['port']}/v1"
+    endpoint = client_base_url(session)
+    model_id = session["model_id"]
+    transport = {"base_url": endpoint, "api_key": "local-only", "api_mode": "chat_completions"}
+    route = {**transport, "model": model_id}
     python = hermes_python()
     profile.mkdir(parents=True, exist_ok=True)
     agent = {"max_turns": max_turns, "reasoning_effort": "none"}
@@ -37,23 +46,26 @@ def profile_env(profile: Path, session, workspace: Path, max_turns: int, toolset
         # turn within seconds; the hermeslab client prints local recovery steps (no fallback provider exists).
         agent.update(api_max_retries=1, auto_recovery_cycles=0)
     config = {
-        "model": {"default": session["model_id"], "provider": "custom", "base_url": endpoint,
+        "model": {"default": model_id, "provider": "custom:athena-local", "base_url": endpoint,
                   "context_length": session["context"], "api_mode": "chat_completions"},
-        "fallback_providers": [], "providers": {},
+        "providers": {"athena-local": {**transport, "default_model": model_id}},
+        "fallback_providers": [], "fallback_model": None,
         "agent": agent,
         "terminal": {"backend": "local", "cwd": str(workspace)},
-        "auxiliary": {"title_generation": {"enabled": False}},
+        "auxiliary": {task: {**route, "provider": "custom", "fallback_chain": []} for task in AUXILIARY_ROUTES},
+        "delegation": {**route, "max_concurrent_children": 1, "max_spawn_depth": 1, "fallback_providers": []},
+        "subagent_auto_approve": False,
+        "kanban": {"dispatch_in_gateway": False},
     }
+    config["auxiliary"]["title_generation"].update(enabled=False, model_upgrade_enabled=False)
     (profile / "config.yaml").write_text(json.dumps(config, indent=2), encoding="utf-8")
-    env = {k: v for k, v in os.environ.items()
-           if not re.search(r"API_KEY|ACCESS_TOKEN|AUTH_TOKEN|BASE_URL|HERMES_|OPENROUTER|NOUS_PORTAL", k, re.I)}
-    env.update(HERMES_HOME=str(profile), HERMES_DISABLE_LAZY_INSTALLS="1", HERMES_GIT_BASH_PATH=GIT_BASH,
-               PYTHONPATH=str(python.parents[2] / "workspace"), TERMINAL_CWD=str(workspace),
-               OPENAI_API_KEY="local-only", OPENAI_BASE_URL=endpoint,
-               HTTP_PROXY="http://127.0.0.1:1", HTTPS_PROXY="http://127.0.0.1:1", ALL_PROXY="http://127.0.0.1:1",
-               NO_PROXY="127.0.0.1,localhost")
+    env = sandbox.clean_env({
+        "HERMES_HOME": str(profile), "HERMES_DISABLE_LAZY_INSTALLS": "1", "HERMES_GIT_BASH_PATH": GIT_BASH,
+        "PYTHONPATH": str(python.parents[2] / "workspace"), "TERMINAL_CWD": str(workspace),
+        "OPENAI_API_KEY": "local-only", "OPENAI_BASE_URL": endpoint, "NO_PROXY": "127.0.0.1,localhost",
+    })
     base = [str(python), "-m", "hermes_cli.main", "chat", "--provider", "custom", "--base-url", endpoint,
-            "--api-key", "local-only", "-m", session["model_id"], "-t", ",".join(toolsets)]
+            "--api-key", "local-only", "-m", model_id, "-t", ",".join(toolsets)]
     return base, env
 
 

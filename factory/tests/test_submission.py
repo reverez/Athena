@@ -73,8 +73,9 @@ class SpecKitSubmissionTests(unittest.TestCase):
         self.assertEqual(task["steps"][-1]["depends_on"], ["independent-verify"])
         self.assertFalse(any(step.get("self_check") for step in task["steps"]))
         self.assertEqual(len(task["independent_check"]["sha256"]), 64)
-        self.assertEqual((self.state / "tasks" / task["id"] / "verifier" / "checks.py").read_bytes(),
-                         verifier.read_bytes())
+        held = self.state.parent / (self.state.name + "-held-out") / task["id"] / "checks.py"
+        self.assertEqual(held.read_bytes(), verifier.read_bytes())
+        self.assertFalse((self.state / "tasks" / task["id"] / "verifier").exists())
 
     def test_objective_self_check_is_opt_in(self):
         args = ("--workflow", "feature", "--objective", "Implement", "--source", str(self.source))
