@@ -107,6 +107,17 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ScopeError, "sequence gap"):
             self.check()
 
+    def test_hard_link_receipt_refused(self):
+        import os
+        self.two_steps()
+        start, _ = paths(self.root, identity(self.task, "t001", 1))
+        try:
+            os.link(start, self.root / "alias.json")
+        except OSError as exc:
+            self.skipTest("hard link creation unavailable: " + str(exc))
+        with self.assertRaisesRegex(ScopeError, "unsupported receipt object"):
+            self.check()
+
     def test_unexpected_directory_or_tampered_bytes(self):
         self.two_steps()
         extra = self.root / "foreign"
