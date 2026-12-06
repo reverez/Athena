@@ -138,7 +138,7 @@ else:
         record = self.stale_session()
         child = {"pid": 999911, "create_time": 2.0, "name": "review-gateway.exe"}
         origin = self.write_origin(record, engine_processes=[child])
-        self.assertEqual(origin, self.canonical / "state" / "session.json")
+        self.assertEqual(origin, (self.canonical / "state" / "session.json").resolve())
         local = self.worktree / "state" / "session.json"
         self.write_origin(record, path=local, status="stopped", cleanup_ok=True)
         token = lease.inspect()["recovery_token"]
