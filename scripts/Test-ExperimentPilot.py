@@ -142,6 +142,19 @@ check("below-threshold discards count as feasible",
       and not optimizer.feasible({"status": "discard", "reason": "gates failed: max_rel_error"})
       and not optimizer.feasible({"status": "crash", "reason": "timeout"}))
 
+print("== report: gates_passed_all needs every scheduled repeat")
+summ = pilot["_repeats_summary"]
+ok_rep = {"status": "ok", "seed": 1, "gates_passed": True, "metrics": {"rhs_evals": 10, "max_rel_error": 1e-6}}
+fail_rep = {**ok_rep, "gates_passed": False}
+crash_rep = {"status": "crash", "seed": 3, "reason": "exit code 1"}
+check("all scheduled repeats ok and passing -> true", summ([ok_rep] * 3, 3)["gates_passed_all"] is True)
+check("mixed: passing repeats plus a crash -> false", summ([ok_rep, ok_rep, crash_rep], 3)["gates_passed_all"] is False)
+check("mixed: passing then crash ends the phase early -> false", summ([ok_rep, crash_rep], 3)["gates_passed_all"] is False)
+check("one repeat failing its gate -> false", summ([ok_rep, fail_rep, ok_rep], 3)["gates_passed_all"] is False)
+check("fewer repeats than scheduled -> false", summ([ok_rep] * 2, 3)["gates_passed_all"] is False)
+check("no repeats (invalid candidate) -> false", summ([], 3)["gates_passed_all"] is False)
+check("spread still computed over the successful repeats", summ([ok_rep, crash_rep], 3)["rhs_evals"]["n"] == 1)
+
 # ---------------------------------------------------------------------------------------------------------------
 print("== positive run (in-process executor)")
 repo_before = {d: hashing.tree_hash(ROOT / d) for d in ("hermeslab", "benchmarks/experiments")}
@@ -163,6 +176,13 @@ check("budgets respected", rep1["used"]["iterations"] <= 24 and rep1["used"]["ev
       and rep1["used"]["inference_requests"] == 0)
 check("evaluator unchanged and ledger verified", rep1["pins"]["evaluator_unchanged"] and not rep1["integrity"]["ledger_problems"])
 check("result labelled as an offline fixture, not a capability finding", "not an Athena capability finding" in rep1["result_class"])
+check("limitations state RHS-evaluation scope, no wall-clock claim, no global-optimum claim",
+      any("not Athena inference acceleration" in x for x in rep1["limitations"])
+      and any("not a proven global optimum" in x for x in rep1["limitations"])
+      and "not established" in rep1["measured_runtime"]["note"])
+check("kept candidates report all scheduled repeats passing; gate rejections do not",
+      all(r["gates_passed_all"] for r in rep1["candidates"] if r["status"] == "keep")
+      and not any(r["gates_passed_all"] for r in rep1["candidates"] if r["reason"].startswith("gates failed")))
 check("uncertainty reported: error spread per candidate and measured runtime separate",
       rep1["best_search"]["max_rel_error"]["n"] == 3 and rep1["measured_runtime"] is not None)
 check("promotion is a recommendation only", "recommendation" in rep1["promotion"])

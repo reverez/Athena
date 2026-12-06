@@ -52,15 +52,19 @@ applied to any source tree or to the operational runtime.
 
 | Spec | Candidates | Evaluations | Wall time | Decision |
 |---|---|---|---|---|
-| `spec.json` | 13 (7 kept, 6 discarded) | 48 of 90 | 11.6 s | **promote** RK4 at 185 steps: 5,920 RHS calls instead of 128,000 (95.4 % fewer) |
+| `spec.json` | 13 (7 kept, 6 discarded) | 48 of 90 | 11.6 s | **promote** RK4 at 185 steps: 5,920 RHS evaluations instead of 128,000 (95.4 % fewer RHS evaluations on this fixture) |
 | `spec-negative.json` | 6 (all discarded on the error gate) | 21 of 90 | 4.9 s | **no-improvement**: the baseline stands |
 
 - **Search seeds:** the selected configuration sits on the gate boundary, with a worst error of 9.93e-6 against
   the 1e-5 limit. The next probe down, 177 steps, failed at 1.19e-5.
 - **Fresh seeds:** its worst error was 3.04e-6, so the reproduction gate passed. The margin depends on the seeds,
   and the fresh seeds happened to be easier. A stricter design would add an a priori safety margin.
+- **Scope of the 95.4 %:** it counts right-hand-side evaluations of this synthetic fixture. It is not Athena
+  inference acceleration, says nothing about LLM performance, and is not a proven wall-clock improvement.
+- **185 steps:** the cheapest configuration the monotone search found, to a 5 % step ratio, on the search seeds.
+  It is not a proven global optimum.
 - **Measured integration time:** the median fell from 17 ms to 1.0 ms (×16.6). That is 3 repeats on one machine,
-  with no confidence interval.
+  with no confidence interval, so a wall-clock improvement is not established.
 - **Error spread:** reported per candidate (min/median/max over 3 seeds × 8 trajectories). `rhs_evals` is exact.
 - **Integrity:** the evaluator hash was unchanged, the ledger chain verified, and the deterministic decision digest
   was identical across in-process, sandboxed and resumed runs.
@@ -77,7 +81,7 @@ applied to any source tree or to the operational runtime.
 | Candidate retention and rejection | met | 7 kept, 6 discarded with gate reasons; kept trees and every change record retained |
 | Reproducibility checks | met | fresh-seed reproduction gate; identical deterministic digest across independent and resumed runs |
 | Negative-result reporting | met | negative control reports no-improvement in `report.json` and `report.md` |
-| Track cost, runtime, resources and uncertainty (#24) | partly met | cost exact; runtime, memory and error spread reported; no confidence intervals or repeated-run statistics yet |
+| Track cost, runtime, resources and uncertainty (#24) | partly met | cost exact; runtime, memory and error spread reported; no confidence intervals or repeated-run statistics yet. `gates_passed_all` in the report is true only when every scheduled repeat ran, succeeded and passed |
 
 Tests: `scripts/Test-ExperimentPilot.py` checks the optimiser against an oracle, positive and negative runs,
 proposer isolation, reproducibility, resume, writes outside the run directory, and a run through the sandbox.

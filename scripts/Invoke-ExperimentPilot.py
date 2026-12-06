@@ -39,7 +39,10 @@ def _spread(values):
     return {"n": len(vals), "min": min(vals), "median": statistics.median(vals), "max": max(vals)}
 
 
-def _repeats_summary(repeats):
+def _repeats_summary(repeats, scheduled):
+    """Spread of each metric over the successful repeats. ``gates_passed_all`` is true only when every one of the
+    ``scheduled`` repeats ran, succeeded and passed its gates: a crash, a missing repeat or a gate failure on any
+    repeat makes it false, even if the remaining repeats passed."""
     ok = [r for r in repeats if r.get("status") == "ok"]
     m = [r["metrics"] for r in ok]
     return {"repeats": len(repeats), "ok": len(ok), "seeds": [r.get("seed") for r in repeats],
@@ -49,7 +52,9 @@ def _repeats_summary(repeats):
             "peak_wset_mib": _spread([x.get("peak_wset_mib") for x in m]),
             "evaluator_seconds": round(sum((r.get("timing") or {}).get("seconds") or 0 for r in repeats), 3),
             "config": ({"method": m[0].get("method"), "steps": m[0].get("steps")} if m else None),
-            "gates_passed_all": bool(ok) and all(r.get("gates_passed") for r in ok)}
+            "scheduled": scheduled,
+            "gates_passed_all": (scheduled > 0 and len(repeats) == scheduled
+                                 and all(r.get("status") == "ok" and r.get("gates_passed") is True for r in repeats))}
 
 
 def deterministic_digest(records):
@@ -80,10 +85,11 @@ def build_report(run_dir, resolved):
     base = next((r for r in records if r["kind"] == "baseline"), None)
     repro = next((r for r in records if r["kind"] == "reproduction"), None)
     cands = [r for r in records if r["kind"] == "candidate"]
-    base_sum = _repeats_summary(base["repeats"]) if base else None
+    n_search, n_repro = len(spec["seeds"]["search"]), len(spec["seeds"]["reproduction"])
+    base_sum = _repeats_summary(base["repeats"], n_search) if base else None
     rows = []
     for c in cands:
-        s = _repeats_summary(c.get("repeats") or [])
+        s = _repeats_summary(c.get("repeats") or [], n_search)
         rows.append({"candidate": c["candidate"], "parent": c.get("parent"), "proposal": c.get("description"),
                      "status": c["status"], "reason": c.get("reason"), "stat": c.get("stat"),
                      "improvement_pct": c.get("improvement_pct"), **s})
@@ -97,7 +103,8 @@ def build_report(run_dir, resolved):
                     "best_sim_ms_median": best_row["sim_ms"]["median"],
                     "speedup_median_ratio": round(base_sum["sim_ms"]["median"] / max(best_row["sim_ms"]["median"],
                                                                                     1e-9), 2),
-                    "note": "measured wall time of the integration only (machine-dependent, 3 repeats, no CI)"}
+                    "note": ("measured wall time of the integration only; machine-dependent, 3 repeats, no "
+                             "confidence interval: a wall-clock improvement is not established")}
     negative = None
     if decision == "no-improvement":
         negative = ("No candidate passed the gates with at least the required improvement; the baseline stands. "
@@ -124,8 +131,8 @@ def build_report(run_dir, resolved):
         "baseline": base_sum, "best_search": best_row,
         "reproduction": None if not repro else {
             "passed": repro.get("passed"), "reason": repro.get("reason"), "seeds": repro.get("seeds"),
-            "baseline": _repeats_summary(repro.get("baseline_repeats") or []),
-            "candidate": _repeats_summary(repro.get("repeats") or []),
+            "baseline": _repeats_summary(repro.get("baseline_repeats") or [], n_repro),
+            "candidate": _repeats_summary(repro.get("repeats") or [], n_repro),
             "improvement_pct": repro.get("improvement_pct")},
         "measured_runtime": measured, "negative_result": negative,
         "candidates": rows,
@@ -136,6 +143,10 @@ def build_report(run_dir, resolved):
         "promotion": "recommendation recorded in the ledger only; nothing applied outside the run directory",
         "limitations": [
             "Synthetic problem; demonstrates the workflow, not a performance claim about Athena.",
+            "The cost reduction is in right-hand-side evaluations of this fixture. It is not Athena inference "
+            "acceleration and not a proven wall-clock improvement.",
+            "The best configuration is the cheapest the monotone search found to a 5 % step ratio on the search "
+            "seeds, not a proven global optimum; it sits close to the error gate on those seeds.",
             "Search assumes the error falls monotonically with the step count.",
             "The evaluator process has the user's filesystem permissions (job object bounds resources only); "
             "the post-run evaluator and candidate hash checks detect, not prevent, tampering.",
