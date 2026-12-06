@@ -87,6 +87,7 @@ InferSSD legacy controls: Get-LabStatus.ps1, Get-LabStatus.ps1 -Verify, Start-La
 - Session `receipt.json` has `engine` (owned engine working set, peak, private, read/write, GPU dedicated/shared) and `memory_accounting` (drop at admission vs minimum, engine non-budget peak, other processes and cache, prediction error). `supervisor.json` of benchmark arms has the same.
 - Re-admission decisions: `state/readmission.jsonl`.
 - Engine log metrics (read-only): `python -B scripts/Analyze-EngineLogs.py <engine.log>`.
+- Session lifecycle (read-only, roadmap M2): `python -B scripts/Analyze-SessionLifecycle.py [--since 20261206] [--json out.json]` splits each `state/sessions/<id>` receipt into startup, serve, busy time (owned-engine reads at or above the daemon's 32 MiB/s busy threshold), gaps between busy periods, idle tail and shutdown, with a what-if table for candidate idle timeouts. The gaps count engine reads only, so tool runs and typing show as gaps; treat the what-if as an upper bound, not a prediction of user impact.
 - Resource matrix: `python -B scripts/Run-ResourceMatrix.py --plan benchmarks/resource-matrix/plan-20261205.json [--only A1-base,...]`; sequential, waits for no lease and no engine, skips (never forces) budgets admission would not select.
 - Results and recommended configuration: [reports/resource-optimisation-20261205.md](../reports/resource-optimisation-20261205.md).
 
