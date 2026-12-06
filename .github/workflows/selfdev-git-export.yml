@@ -1,0 +1,23 @@
+name: Self-development Git source export
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/selfdev_git_export/**'
+      - '.github/workflows/selfdev-git-export.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/selfdev_git_export -p "test_*.py" -v
