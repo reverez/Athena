@@ -51,6 +51,9 @@ jobs:
       - name: Session activity and idle shutdown
         run: python -B scripts/Test-SessionActivity.py
 
+      - name: Recovery barrier visibility and guarded clear
+        run: python -B scripts/Test-RecoveryVisibility.py
+
       - name: Process ownership
         run: python -B scripts/Test-LauncherOwnership.py
 

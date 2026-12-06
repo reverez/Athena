@@ -21,7 +21,7 @@ from pathlib import Path
 
 import psutil
 
-from . import __version__, context, lease, registry, session, tasks, workflows
+from . import __version__, context, lease, recovery, registry, session, tasks, workflows
 from .engine import engines_running, port_free
 from .paths import DEFAULT_PORT, ROOT, SCRIPTS, STATE, TASKS, ensure_state
 
@@ -79,6 +79,10 @@ def cmd_status(a):
     elif s and s.get("status") in ("stopped", "failed", "lost") and s.get("reason"):
         sess_txt += f" ({s['reason']})"
     check("session", True if not s or s["status"] in ("ready", "stopped", "failed") else s["status"] != "lost", sess_txt)
+    rec = recovery.inspect()
+    check("recovery barrier", not rec["present"], recovery.summary(rec))
+    if s and s.get("recovery_required"):
+        check("last session cleanup", False, "not proven: " + "; ".join(s.get("cleanup_problems") or []))
     check("inference lease", True, f"held by {h['purpose']} pid {h['owner']['pid']}" if h else "free")
     check("engines", True, ", ".join(f"{e['name']}:{e['pid']}" for e in others) or "none running")
     ts = tasks.all_tasks()
@@ -87,14 +91,18 @@ def cmd_status(a):
         counts[t["status"]] = counts.get(t["status"], 0) + 1
     check("tasks", True, ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none")
     if a.json:
-        echo(json.dumps([{"check": n, "ok": o, "detail": d} for n, o, d in checks], indent=2))
+        echo(json.dumps([{"check": n, "ok": o, "detail": d, **({"recovery": rec} if n == "recovery barrier" else {})}
+                         for n, o, d in checks], indent=2, default=str))
         return 0
     echo(f"Hermes-Lab {__version__}  ({ROOT})")
     for n, o, d in checks:
         mark = "ok " if o else ("-- " if o is None else "!! ")
         echo(f"  {mark}{n:26} {d}")
-    ready = all(o for n, o, d in checks if o is not None and n.startswith(("model", "strata", "inferssd", "hermes", "free disk")))
+    ready = all(o for n, o, d in checks if o is not None and n.startswith(("model", "strata", "inferssd", "hermes", "free disk",
+                                                                          "recovery barrier")))
     echo(f"\nready to start: {'yes' if ready else 'no'}")
+    if rec["present"]:
+        echo("\n" + recovery.instructions(rec))
     return 0 if ready else 1
 
 

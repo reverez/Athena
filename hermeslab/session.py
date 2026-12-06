@@ -6,10 +6,19 @@ import time
 import urllib.error
 import urllib.request
 
-from . import lease, ownership, registry
+from . import lease, ownership, recovery, registry
 from .engine import engines_running, port_free
 from .paths import (DEFAULT_PORT, ROOT, SESSION, SESSION_ACTIVITY, SESSION_STOP, STATE, ensure_state, read_json,
                     write_json, utc)
+
+
+class RecoveryBlocked(lease.RecoveryRequired):
+    """start() refusal while the recovery barrier exists; the message carries the explicit recovery steps."""
+
+    def __init__(self, info):
+        RuntimeError.__init__(self, recovery.instructions(info))
+        self.holder = self.marker = info
+        self.info = info
 
 
 def current():
@@ -34,6 +43,9 @@ def touch():
 def start(model, context=None, port=DEFAULT_PORT, ram_budget="auto", idle_minutes=20, max_hours=4,
           wait=True, timeout=540, echo=print):
     ensure_state()
+    info = recovery.inspect(port=port)
+    if info["present"]:  # checked before anything else; never cleared or worked around here
+        raise RecoveryBlocked(info)
     model = registry.resolve(model)
     registry.launchable(model)
     s = current()
