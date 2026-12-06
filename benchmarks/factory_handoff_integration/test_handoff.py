@@ -125,6 +125,95 @@ class HandoffIntegrationTests(unittest.TestCase):
         report = audit(scope, self.before["inventory"], capture(self.root)["inventory"])
         self.assertEqual(report["violations"], ["README.md", "unexpected.py"])
 
+    def runtime_create(self):
+        # A fresh interpreter is necessary: paths.STATE is bound on import.
+        # This creates a disposable queued fixture, never starts its runner.
+        import json
+        import os
+        import subprocess
+        import sys
+        state = Path(self.temp) / "test-state"
+        script = """
+import json
+import os
+from pathlib import Path
+from hermeslab import paths, tasks
+data = json.loads(input())
+assert paths.STATE == Path(os.environ["HERMESLAB_STATE"])
+assert tasks.TASKS.is_relative_to(paths.STATE)
+assert tasks.HELD_OUT == paths.STATE.parent / (paths.STATE.name + "-held-out")
+d = data["draft"]
+task = tasks.create(d["objective"], d["workflow"], d["steps"],
+                    mode=d["mode"], source=data["source"],
+                    acceptance=d["acceptance"], criteria=d["criteria"],
+                    permissions=d["permissions"], verifier_script=data["verifier"])
+print(json.dumps({"task": task, "baseline": str(tasks.TASKS / task["id"] / "baseline"),
+                  "verifier": str(tasks.verifier_path(task["id"]))}))
+"""
+        payload = {"draft": self.packet["draft"], "source": str(self.root),
+                   "verifier": str(self.verifier)}
+        env = {**os.environ, "HERMESLAB_STATE": str(state),
+               "PYTHONDONTWRITEBYTECODE": "1"}
+        run = subprocess.run([sys.executable, "-B", "-c", script],
+                             input=json.dumps(payload), text=True,
+                             capture_output=True, env=env, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        created = json.loads(run.stdout)
+        self.assertTrue(Path(created["task"]["workspace"]).is_relative_to(state))
+        self.assertTrue(Path(created["baseline"]).is_relative_to(state))
+        self.assertTrue(Path(created["verifier"]).is_relative_to(
+            state.parent / (state.name + "-held-out")))
+        return created
+
+    def test_actual_task_create_copies_reviewed_fixture(self):
+        self.review(self.root)
+        created = self.runtime_create()
+        task = created["task"]
+        self.assertEqual(task["status"], "queued")
+        self.assertIsNone(task["runner"])
+        self.assertEqual(task["mode"], "supervised")
+        self.assertEqual(task["independent_check"]["sha256"], self.expected["verifier_sha256"])
+        self.assertEqual(sha(Path(created["verifier"]).read_bytes()),
+                         self.expected["verifier_sha256"])
+        self.assertEqual(capture(task["workspace"])["inventory"], self.before["inventory"])
+        self.assertEqual(capture(created["baseline"])["inventory"], self.before["inventory"])
+        self.review(Path(task["workspace"]))
+        self.review(Path(created["baseline"]))
+        agents = [s for s in task["steps"] if s["kind"] == "agent"]
+        self.assertEqual(agents, self.agents())
+        gates = [s for s in task["steps"] if s.get("independent_check")]
+        self.assertEqual(len(gates), 1)
+        self.assertEqual(task["steps"][-1]["depends_on"], [gates[0]["id"]])
+        self.assertTrue(all(s["status"] == "pending" for s in task["steps"]))
+        self.assertFalse(task["permissions"]["network"])
+        self.assertFalse(task["permissions"]["apply_to_source"])
+
+    def test_actual_task_create_filtered_copy_is_not_full_inventory(self):
+        # Current task.create intentionally skips .git. G1's full inventory
+        # must not be silently reinterpreted as that filtered copy.
+        self.write(self.root, ".git/fixture.txt", b"synthetic metadata")
+        self.expected["inventory_sha256"] = capture(self.root)["inventory_sha256"]
+        self.review(self.root)
+        created = self.runtime_create()
+        for root in (created["task"]["workspace"], created["baseline"]):
+            self.assertNotIn(".git/fixture.txt", capture(root)["inventory"])
+            with self.assertRaises(ValueError):
+                self.review(Path(root))
+
+    def test_actual_task_create_verifier_changed_after_review(self):
+        self.review(self.root)
+        self.verifier.write_bytes(b"# changed after review\n")
+        created = self.runtime_create()
+        # Characterization: current create pins the bytes it reads, not the
+        # separately reviewed pin. A real submit guard must refuse this drift
+        # before publishing/running an authorized task.
+        self.assertNotEqual(created["task"]["independent_check"]["sha256"],
+                            self.expected["verifier_sha256"])
+        self.assertEqual(sha(Path(created["verifier"]).read_bytes()),
+                         created["task"]["independent_check"]["sha256"])
+        with self.assertRaises(ValueError):
+            self.review(self.root)
+
 
 if __name__ == "__main__":
     unittest.main()
