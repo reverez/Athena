@@ -344,7 +344,8 @@ with tempfile.TemporaryDirectory() as temp:
             # With no standard library names the verifier runs: it imports the standard library, installed modules
             # and the candidate's own module, and its own failure decides. An installed module's name (psutil, in the
             # interpreter's own site-packages, which -I keeps) is not refused, but the copy comes last on the import path, so the candidate file cannot replace it.
-            for files in ({}, {"psutil.py": self.FORGE}, {"email/notes.txt": "data folder"}):
+            for files in ({}, {"psutil.py": self.FORGE}, {"email/notes.txt": "data folder"},
+                          {"profile": "extensionless data", "json.notes.py": "# dotted filename"}):
                 with self.subTest(files=sorted(files)):
                     proof, log = self.verify_with(files)
                     self.assertEqual(proof["reason"], "independent requirements need review")

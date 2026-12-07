@@ -106,14 +106,21 @@ def stdlib_shadows(root):
     here. Names it lists but does not ship on this platform (pwd, grp, fcntl, posix on Windows) would still
     fall through to the copy, and pathlib imports some of them, so any such name is refused outright.
     """
-    suffixes = tuple(importlib.machinery.all_suffixes())
+    suffixes = sorted(importlib.machinery.all_suffixes(), key=len, reverse=True)
     found = set()
     for entry in Path(root).iterdir():
-        name = entry.name.split(".", 1)[0] if entry.is_file() and entry.name.endswith(suffixes) else entry.name
-        if name not in sys.stdlib_module_names:
+        if entry.is_file():
+            suffix = next((suffix for suffix in suffixes if entry.name.endswith(suffix)), None)
+            if suffix:
+                name = entry.name.removesuffix(suffix)
+                if name in sys.stdlib_module_names:
+                    found.add(name)
             continue
-        package = entry.is_dir() and any((entry / ("__init__" + x)).is_file() for x in suffixes)
-        if entry.is_file() or package or importlib.util.find_spec(name) is None:
+        name = entry.name
+        if not entry.is_dir() or name not in sys.stdlib_module_names:
+            continue
+        package = any((entry / ("__init__" + suffix)).is_file() for suffix in suffixes)
+        if package or importlib.util.find_spec(name) is None:
             found.add(name)  # a plain folder only matters when no standard module of that name is installed
     return sorted(found)
 
