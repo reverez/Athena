@@ -21,7 +21,7 @@ from pathlib import Path
 
 import psutil
 
-from . import __version__, context, lease, recovery, registry, session, tasks, workflows
+from . import __version__, context, lease, recovery, registry, session, tasks, verification, workflows
 from .engine import engines_running, port_free
 from .paths import DEFAULT_PORT, ROOT, SCRIPTS, STATE, TASKS, ensure_state
 
@@ -168,7 +168,11 @@ def cmd_agent(a):
     echo(f"Hermes agent on {s['model']} in {ws}. Hermes's own approvals apply."
          + (" Continuing the most recent conversation." if a.resume else ""))
     echo(hermes.NO_FALLBACK_NOTE + f' To resume later, use  hermeslab agent --continue --workspace "{ws}".')
-    return hermes.interactive(s, ws, STATE / "agent-home", resume=a.resume, echo=echo)
+    echo("Direct interactive mode leaves Hermes's completion claims unverified.")
+    try:
+        return hermes.interactive(s, ws, STATE / "agent-home", resume=a.resume, echo=echo)
+    finally:
+        echo("Independent verification was not performed for this conversation.")
 
 
 # ---------------------------------------------------------------------------- tasks
@@ -198,7 +202,8 @@ def submit_spec_kit(a):
         raise RuntimeError(f"invalid Spec Kit draft: {e}") from e
     return tasks.create(draft["objective"], draft["workflow"], draft["steps"], mode=draft["mode"],
                         source=source, acceptance=draft["acceptance"], criteria=[*draft["criteria"], *(a.criterion or [])],
-                        permissions=draft["permissions"], verifier_script=a.verification_script)
+                        permissions=draft["permissions"], verifier_script=a.verification_script,
+                        verifier_format=a.verification_format)
 
 
 def cmd_submit(a):
@@ -214,7 +219,7 @@ def cmd_submit(a):
                                 self_check=a.self_check)
         t = tasks.create(a.objective, a.workflow, steps, mode=a.mode, source=a.source, acceptance=acceptance,
                          criteria=a.criterion or [], permissions={"max_agent_turns": a.max_turns},
-                         verifier_script=a.verification_script)
+                         verifier_script=a.verification_script, verifier_format=a.verification_format)
     echo(f"created {t['id']} ({t['workflow']}, {t['mode']}) with {len(t['steps'])} steps")
     if a.run:
         return _run(t["id"], a.detach, a.stop_after)
@@ -261,6 +266,10 @@ def cmd_show(a):
         bits = [f"model {s['model']}" if s.get("model") else "", f"attempt {s['attempts']}" if s["attempts"] else "",
                 r.get("reason") or r.get("error") or ""]
         echo(f"  [{s['status']:8}] {s['id']:12} {s['title']}  " + "  ".join(b for b in bits if b))
+    if t["status"] == "done":
+        structured = (t.get("independent_check") or {}).get("format") == verification.FORMAT
+        verified = structured and tasks.reviewed_candidate_matches(t)
+        echo("completion: independently verified" if verified else "completion: requirement claims are unverified")
     if t.get("error"):
         echo(f"error: {t['error']}")
     for w in t.get("warnings", []):
@@ -347,7 +356,7 @@ def cmd_apply(a):
         echo(f"task is {t['status']}; only done tasks can be applied")
         return 1
     if t.get("independent_check") and not tasks.reviewed_candidate_matches(t):
-        echo("refusing: candidate or verifier changed after independent verification")
+        echo("refusing: independent evidence or evaluated bytes changed after verification")
         return 1
     changed = json.loads((TASKS / a.id / "deliverables" / "changed-files.json").read_text(encoding="utf-8"))
     src, ws, base = Path(t["source"]), Path(t["workspace"]), TASKS / a.id / "baseline"
@@ -449,6 +458,8 @@ def main(argv=None):
     p.add_argument("--accept", action="append", help="acceptance command, e.g. \"python -B -m unittest -v\"")
     p.add_argument("--criterion", action="append", help="extra acceptance criterion in words")
     p.add_argument("--verification-script", help="reviewed Python check file outside the copied source project")
+    p.add_argument("--verification-format", choices=(verification.FORMAT,),
+                   help="require assertion receipts from reviewed unittest.TestCase tests")
     p.add_argument("--mode", choices=("plan", "supervised", "autonomous"), default="supervised")
     p.add_argument("--max-turns", type=int, default=14)
     p.add_argument("--self-check", action="store_true",

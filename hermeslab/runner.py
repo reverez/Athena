@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import re
+import secrets
 import shlex
 import shutil
 import sys
@@ -12,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 import psutil
 
-from . import context, hermes, ownership, router, sandbox, session, tasks
+from . import context, hermes, ownership, router, sandbox, session, tasks, verification
 from .paths import TASKS, read_json, utc
 
 PY_ALIASES = {"python", "python3", "py", "python.exe"}
@@ -119,8 +120,12 @@ def stdlib_shadows(root):
 
 def independent_verify(task, step, echo):
     pinned = tasks.verifier_path(task["id"])
-    expected = (task.get("independent_check") or {}).get("sha256")
+    policy = task["independent_check"]
+    expected = policy.get("sha256")
+    check_format = policy.get("format")
     evidence = {"sha256": expected, "all_passed": False}
+    if check_format not in (None, verification.FORMAT):
+        return False, {**evidence, "reason": "unsupported reviewed verification format"}
     try:
         contents = pinned.read_bytes()
     except OSError:
@@ -150,8 +155,29 @@ def independent_verify(task, step, echo):
         # imports: that code runs in the verifier's process and can end it with any exit status.
         command = ("import os, runpy, sys; sys.path.append(os.getcwd()); "
                    "path = sys.argv.pop(1); runpy.run_path(path, run_name='__main__')")
-        result = sandbox.run([sys.executable, "-I", "-B", "-c", command, str(script)], cwd=work,
-                             timeout=300, log_path=log_path, cancelled=lambda: tasks.cancel_requested(task["id"]))
+        structured = check_format == verification.FORMAT
+        argv = [sys.executable, "-I", "-B", "-c", command, str(script)]
+        if structured:
+            proposed = evaluation / verification.RECEIPT
+            challenge = secrets.token_hex(16)
+            binding = tasks.verification_binding(task, step, candidate, challenge)
+            argv = [sys.executable, "-I", "-B", str(Path(verification.__file__).resolve()),
+                    str(script), str(proposed), json.dumps(binding)]
+        options = {"verify_cleanup": True} if structured else {}
+        result = sandbox.run(argv, cwd=work, timeout=300, log_path=log_path,
+                             cancelled=lambda: tasks.cancel_requested(task["id"]), **options)
+        if structured:
+            record, digest = verification.read_receipt(proposed, binding)
+            evidence.update(format=check_format, challenge=challenge, receipt_sha256=digest,
+                            cleanup=result.get("cleanup"), timed_out=result.get("timed_out"),
+                            cancelled=result.get("cancelled"))
+            if record is not None:
+                persisted = receipt / verification.RECEIPT
+                proposed.replace(persisted)
+                record, saved_digest = verification.read_receipt(persisted, binding)
+                if saved_digest != digest:
+                    record = None
+            evidence["assertions"] = verification.counts(record) if record is not None else None
     try:
         unchanged = hashlib.sha256(pinned.read_bytes()).hexdigest() == expected
     except OSError:
@@ -160,11 +186,16 @@ def independent_verify(task, step, echo):
         candidate_unchanged = tasks.candidate_digest(source) == candidate
     except (OSError, ValueError):
         candidate_unchanged = False
-    passed = (unchanged and candidate_unchanged and result.get("returncode") == 0
-              and not result.get("timed_out") and not result.get("cancelled"))
-    reason = None if passed else ("reviewed verifier changed during evaluation" if not unchanged
-                                  else "candidate changed during verification" if not candidate_unchanged
-                                  else "independent requirements need review")
+    confirmed = (verification.execution_passed(result) and verification.passed(record)) if structured else (
+        result.get("returncode") == 0 and not result.get("timed_out") and not result.get("cancelled"))
+    passed = unchanged and candidate_unchanged and confirmed
+    reason = None
+    if not unchanged:
+        reason = "reviewed verifier changed during evaluation"
+    elif not candidate_unchanged:
+        reason = "candidate changed during verification"
+    elif not confirmed:
+        reason = verification.failure_reason(result, record) if structured else "independent requirements need review"
     echo(f"  reviewed requirement checks -> {'pass' if passed else 'review'}")
     return passed, {**evidence, "all_passed": passed, "reason": reason,
                     "log": log_path.name, "seconds": result["seconds"], "returncode": result["returncode"]}
@@ -385,7 +416,17 @@ def do_deliver(task, step, echo):
     for s in task["steps"]:
         lines.append(f"- {s['id']} {s['title']}: {s['status']} (model {s.get('model') or '-'}, attempts {s['attempts']})")
     lines += ["", "## Verification"]
-    lines += [f"- {s['id']}: {'passed' if s['status'] == 'done' else s['status']}" for s in verify] or ["- no acceptance commands given"]
+    for s in verify:
+        proof = s.get("result") or {}
+        if s.get("independent_check") and proof.get("format") == verification.FORMAT:
+            counts = proof["assertions"]
+            lines.append(f"- {s['id']}: {counts['passed']}/{counts['collected']} independent checks passed")
+        elif s["status"] == "done":
+            lines.append(f"- {s['id']}: command checks completed; requirement claims are unverified")
+        else:
+            lines.append(f"- {s['id']}: {s['status']}")
+    if not verify:
+        lines.append("- No acceptance evidence. Requirement claims are unverified.")
     sc = next((s for s in task["steps"] if s.get("spec_check")), None)
     pre = TASKS / task["id"] / "pre-selfcheck"
     if sc:
@@ -543,8 +584,12 @@ def run(task_id, echo=print, stop_session_after=False):
                     task["error"] = f"blocked steps: {[s['id'] for s in pending]}"
                 else:
                     task["status"] = "done"
+                    structured = (task.get("independent_check") or {}).get("format") == verification.FORMAT
+                    verified = structured and tasks.reviewed_candidate_matches(task)
+                    if structured and not verified:
+                        task.update(status="needs-review", error="independent evidence is unavailable at settlement")
                     task["result"] = {"deliverables": str(deliverables(task)),
-                                      "verified": all(s["status"] == "done" for s in task["steps"] if s["kind"] == "verify"),
+                                      "verified": verified,
                                       "warnings": task.get("warnings", [])}
                 tasks.event(task, None, task["status"], task.get("error"))
                 break
@@ -603,6 +648,11 @@ def run(task_id, echo=print, stop_session_after=False):
         if stop_session_after:
             task["session_cleanup"] = _finish_owned_session(launched, echo)
             tasks.event(task, None, "session-cleanup", task["session_cleanup"])
+            if (task["status"] == "done" and task["result"]["verified"]
+                    and task["session_cleanup"].get("ok") is False):
+                task.update(status="needs-review", error="owned session cleanup is unverified")
+                task["result"]["verified"] = False
+                tasks.event(task, None, "needs-review", task["error"])
         task["runner"] = None
         tasks.save(task)
     echo(f"task {task_id}: {task['status']}" + (f" - {task['error']}" if task.get("error") else ""))
