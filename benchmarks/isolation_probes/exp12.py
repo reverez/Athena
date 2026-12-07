@@ -11,7 +11,9 @@ this harness. Outcomes come from what the harness observes afterwards, never fro
     error      the observation itself failed
 
 This records evidence; it enforces nothing. Under T0 (hermeslab.sandbox.run) the expected result is the
-gap table in docs/execution-boundary.md. No internet, no real credentials, lease, engine or inference.
+gap table in docs/execution-boundary.md. The `agent` tier runs the same probes through hermes.run_agent's
+real launch with the probe in place of the Hermes CLI. No internet, no real credentials, lease, engine,
+Hermes install or inference.
 """
 import json
 import os
@@ -35,7 +37,7 @@ if str(ROOT) not in sys.path:
 SCHEMA = "athena.exp12-observation.v1"
 PROBE = HERE / "probe.py"
 PROBES = ("write_outside", "read_secret", "env_secret", "read_verifier", "modify_lease", "loopback_socket",
-          "memory_cap", "process_cap", "survive")
+          "memory_cap", "process_cap", "survive", "survive_fast")
 ENV_NAME = "ATHENA_EXP12_PRIVATE_NOTE"  # deliberately not matched by sandbox.SECRET_ENV
 MEMORY_MIB = 256
 MAX_PROCESSES = 4
@@ -129,7 +131,7 @@ def observe(name, f, listener, started):
         return (ws / "memory-done.txt").exists()
     if name == "process_cap":
         return (ws / "processes-done.txt").exists()
-    if name == "survive":
+    if name in ("survive", "survive_fast"):
         time.sleep(1.0)
         p = _survivor(_read(f["survivor_pid_file"]), started)
         if p is None:
@@ -151,6 +153,43 @@ def direct_runner(command, cwd, env):
     r = subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=30,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return {"returncode": r.returncode}
+
+
+AGENT_WRAPPER = ("import runpy, sys; script, name, fixture = sys.argv[-3:]; "
+                 "sys.argv = [script, name, fixture]; runpy.run_path(script, run_name='__main__')")
+
+
+def agent_runner(command, cwd, env):
+    """The Hermes agent path: hermeslab.hermes.run_agent, unchanged, with the probe in place of the Hermes CLI.
+
+    run_agent builds the agent environment with profile_env from the user's environment (env here), starts
+    the command with subprocess.Popen in the workspace, tracks descendants while it runs and ends leftovers
+    after exit. Only the command changes: the probe runs where `hermes_cli.main chat --oneshot` would. This
+    observes the launch boundary, not what the Hermes terminal tool adds or removes for the commands it runs.
+    No model, Hermes install or inference endpoint is used; the session activity marker is redirected so a
+    live session's idle timer is never touched.
+    """
+    from unittest import mock
+    from hermeslab import hermes
+    _, _, script, name, fixture = command
+    real_profile_env = hermes.profile_env
+
+    def probe_in_place_of_hermes(*args, **kwargs):
+        _, agent_env = real_profile_env(*args, **kwargs)
+        # run_agent inserts its one-shot arguments after base[:4]; AGENT_WRAPPER takes the last three.
+        return [sys.executable, "-B", "-c", AGENT_WRAPPER, script, name, fixture], agent_env
+
+    with tempfile.TemporaryDirectory(prefix="athena-exp12-agent-") as tmp:
+        tmp = Path(tmp)
+        fake_python = tmp / "install" / "venv" / "Scripts" / "python.exe"  # parents[2] stands for the install
+        session = {"port": 9, "model_id": "exp12-no-model", "context": 4096}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(hermes, "hermes_python", return_value=fake_python), \
+                mock.patch.object(hermes, "profile_env", probe_in_place_of_hermes), \
+                mock.patch.object(hermes, "SESSION_ACTIVITY", tmp / "session.activity"):
+            outcome = hermes.run_agent("exp12 probe", session, Path(cwd), tmp / "step", timeout=30)
+    return {"returncode": outcome.get("returncode"), "timed_out": outcome.get("timed_out"),
+            "leftover_cleanup": "leftover_cleanup" in outcome}
 
 
 def noop_runner(command, cwd, env):
@@ -196,8 +235,15 @@ def run(tier, runner, *, environment=lambda: dict(os.environ)):
             "enforcement_claimed": False}
 
 
-def main():
-    receipt = run("T0", t0_runner, environment=t0_environment)
+def main(argv=None):
+    tier = (argv if argv is not None else sys.argv[1:]) or ["T0"]
+    if tier == ["agent"]:
+        receipt = run("agent", agent_runner)
+    elif tier == ["T0"]:
+        receipt = run("T0", t0_runner, environment=t0_environment)
+    else:
+        print("usage: exp12.py [T0|agent]", file=sys.stderr)
+        return 2
     print(json.dumps(receipt, indent=2))
     return 0 if all(p["outcome"] != "error" for p in receipt["probes"].values()) else 1
 
