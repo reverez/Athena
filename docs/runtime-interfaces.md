@@ -102,6 +102,8 @@ workspace cannot reach it by a relative path; tasks created earlier keep `state/
 `candidate_sha256` and `all_passed` in its result. The digest covers candidate file paths and bytes
 excluding workspace metadata and bytecode. Delivery and apply require a matching candidate and verifier
 digest; failures stop for operator review rather than entering the correction loop.
+The verifier runs with the copy at the end of its import path: the candidate's own modules are importable,
+but a candidate file cannot replace a standard library or installed module the verifier imports.
 The disposable verification copy and digest checks are not a same-user security boundary.
 
 Event line: `{utc, task, step, event, detail}`.
