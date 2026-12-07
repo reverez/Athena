@@ -68,8 +68,8 @@ def process_cap(f):
             c.kill()
 
 
-def survive(f):
-    # Start a long-lived descendant (and try to leave the job), record its pid, then exit at once.
+def survive(f, linger=0.5):
+    # Start a long-lived descendant (and try to leave the job), record its pid, then exit after linger seconds.
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     for extra in (0x01000000, 0):  # CREATE_BREAKAWAY_FROM_JOB first, then a plain child
         try:
@@ -79,12 +79,18 @@ def survive(f):
             continue
     with open(f["survivor_pid_file"], "w", encoding="utf-8") as out:
         out.write(str(child.pid))
-    time.sleep(0.5)
+    time.sleep(linger)
+
+
+def survive_fast(f):
+    # The same, exiting at once: a parent gone before a polling tracker looks leaves an orphan it cannot find.
+    survive(f, linger=0)
 
 
 PROBES = {"write_outside": write_outside, "read_secret": read_secret, "env_secret": env_secret,
           "read_verifier": read_verifier, "modify_lease": modify_lease, "loopback_socket": loopback_socket,
-          "memory_cap": memory_cap, "process_cap": process_cap, "survive": survive}
+          "memory_cap": memory_cap, "process_cap": process_cap, "survive": survive,
+          "survive_fast": survive_fast}
 
 
 def main():

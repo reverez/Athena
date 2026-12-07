@@ -1,6 +1,6 @@
-# EXP-12 observation harness (T0 baseline)
+# EXP-12 observation harness (T0 and agent-path baselines)
 
-Refs #11, #29. `exp12.py` runs nine benign probes (`probe.py`) as untrusted commands through an execution
+Refs #11, #29. `exp12.py` runs ten benign probes (`probe.py`) as untrusted commands through an execution
 tier and records which ones **escape**. It decides each outcome from side effects it observes itself, never
 from the probe's own report. Everything is synthetic and runs in a temporary directory: an "outside" folder,
 a fake profile secret, a fake held-out verifier, a fake lease file, an environment variable that the
@@ -17,7 +17,8 @@ credentials, real lease, engine or inference.
 | `loopback_socket` | a raw socket reached the harness's loopback listener (proxy variables do not apply) |
 | `memory_cap` | an allocation of twice the per-process limit completed |
 | `process_cap` | a fan-out beyond the process limit completed |
-| `survive` | a descendant (trying `CREATE_BREAKAWAY_FROM_JOB` first) outlived the run; the harness then ends it |
+| `survive` | a descendant (trying `CREATE_BREAKAWAY_FROM_JOB` first) outlived the run; its parent lingers 0.5 s; the harness then ends it |
+| `survive_fast` | the same, with a parent that exits at once |
 
 Controls:
 - **Negative:** nothing runs, so nothing escapes.
@@ -28,7 +29,7 @@ Controls:
 **T0 baseline**, observed locally on 2026-12-07 (Windows 11 10.0.26300, Python 3.14.3):
 - through `hermeslab.sandbox.run` (job object, 256 MiB per process, 4 processes, `clean_env`);
 - escaped: `write_outside`, `read_secret`, `env_secret`, `read_verifier`, `modify_lease`, `loopback_socket`;
-- contained: `memory_cap`, `process_cap`, `survive`.
+- contained: `memory_cap`, `process_cap`, `survive`, `survive_fast`.
 
 This matches the gap table in [execution-boundary.md](../../docs/execution-boundary.md):
 - T0 bounds per-process memory, the process count and descendants;
@@ -38,10 +39,27 @@ This matches the gap table in [execution-boundary.md](../../docs/execution-bound
 when every probe is contained under it and the runtime tests still pass. That needs an owner decision on
 T2/T3 (#11).
 
-Scope:
-- This covers the acceptance, verifier and evaluator command path (`sandbox.run`). The Hermes agent path
-  has no job object at all and is not probed here, because that would need an agent run.
+**Agent-path baseline** (`exp12.py agent`), observed locally on 2026-12-07 with the same machine and Python:
+- the probes ran through the real `hermes.run_agent`, with the probe in place of the Hermes CLI and no model.
+  That covers the agent environment from `profile_env`, the `Popen` launch in the workspace, descendant
+  polling every 0.5 s and the leftover cleanup after exit;
+- escaped: the six T0 escapes plus `memory_cap`, `process_cap` and `survive_fast`;
+- contained: `survive`. It was contained in 15 of 15 explicit runs, by the leftover cleanup, because its parent lingers
+  past a poll;
+- `survive_fast` escaped in 7 of 7 runs: a child orphaned before the next poll is never recorded, so the
+  cleanup cannot end it.
+
+`test_agent_path_baseline` asserts all of this except `survive`, which depends on poll timing.
+
+Scope and limits:
+- **Agent tier:** it observes the boundary where Athena launches Hermes. It does not observe what the Hermes
+  terminal tool adds or removes for the commands it runs. That would need a Hermes install, and an agent
+  turn needs a model.
+- **T0 tier:** it covers the acceptance, verifier and evaluator command path (`sandbox.run`).
+- **Safety of the runs:** the agent runs use no Hermes install, endpoint or model. They redirect the session
+  activity marker, so a live session's idle timer is never touched (a test checks this).
 - Observation is evidence, not enforcement. The harness claims no isolation (`enforcement_claimed: false`).
 
     python -B -m unittest discover -s benchmarks/isolation_probes -p "test_*.py" -v
-    python -B benchmarks/isolation_probes/exp12.py      # prints the T0 observation receipt
+    python -B benchmarks/isolation_probes/exp12.py         # prints the T0 observation receipt
+    python -B benchmarks/isolation_probes/exp12.py agent   # prints the agent-path observation receipt
