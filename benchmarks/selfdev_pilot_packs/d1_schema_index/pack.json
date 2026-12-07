@@ -1,0 +1,47 @@
+{
+  "base_sha": "e8ee0dfeef9fb16cf2bf74567edc8adca26964b4",
+  "budget": {
+    "apply_to_source": false,
+    "attempts": 1,
+    "attended": true,
+    "hard_minutes": 30,
+    "network": false,
+    "target_minutes": 20
+  },
+  "claim": "lead-selfdev-pilot-d1",
+  "exclusions": [
+    "Identifiers that begin with 'hermeslab.' are out of scope.",
+    "Edit no file other than docs/runtime-interfaces.md, and create no new files.",
+    "No external links and no claims of live validation or measured results.",
+    "Describe only what the defining code shows; do not invent verification steps or guarantees."
+  ],
+  "issue": 28,
+  "lane": "D1",
+  "milestone": "m1",
+  "objective": "In docs/runtime-interfaces.md, add one new section headed exactly '## Receipt schema identifiers' at the end of the file. Give it one short introductory sentence and one Markdown table whose header row is '| Identifier | Defined in | Purpose |'. Add exactly one row for every schema identifier in the provided source files: a string literal that begins with 'athena.' and is used as the schema value of a receipt or record. In each row put the identifier in one backtick code span, the repository-relative path of the file that defines it in one backtick code span, and as the purpose one plain sentence of 8 to 200 characters, without '|' and without repeating the identifier, saying what that receipt or record holds, taken from the defining code. Do not change, reorder or remove any existing text of the document.",
+  "public_check_ids": [
+    "schema-section-present"
+  ],
+  "schema": "athena.selfdev-taskpack/1",
+  "source_sha256": {
+    "benchmarks/isolation_probes/exp12.py": "9cfe5d61ad30e860dcbc0624a89f28c87d77510a31c7b628d555f154d6e1c8f4",
+    "benchmarks/selfdev_git_export/export.py": "3fd0281cf88334c8271bacedeb50a9e92b066edd0a9b3fbf0b58386041402b6a",
+    "benchmarks/selfdev_pipeline/pilot.py": "4a08f82d08711001c8da557fdaa150aca576a8a260c62928e70799a044d3674d",
+    "benchmarks/selfdev_pipeline/pipeline.py": "050d48ee4f36c91e14b864b571604edf87cd8c3260d6c53dddc0c5e0c6edcbc7",
+    "benchmarks/selfdev_settlement/settlement.py": "16181f2ef359d386e9c64682ff75cc76f4a793fbceb70d5aa7c437db9566acf0",
+    "benchmarks/selfdev_taskpack/taskpack.py": "6e1669f2a550a17c58f946d10586945378da951c0603cd6d5aa4294c27597fc9",
+    "docs/runtime-interfaces.md": "2b568e6248323585aab960ce23de19b580e9fe214250d156f7c3366c0088a5c0",
+    "factory/scope_audit.py": "a6a21360ce57af4474c9a762b8f1015b656426d8cc5b58f69161dba99d4159b4",
+    "factory/scope_history.py": "cd0335c9167919e1867e51fb0c70341002df67b130cc94944073b9dd0c602e53",
+    "factory/scope_inspect.py": "137fcb5249f9e95e521cbb5b1062a4de195ed735e1406843b30d489a917c75b6",
+    "factory/scope_plan.py": "f3062e73bb8225aca02f937ec5a382d5096b02a8f36b4e3f54ef37c4ba41b3c5",
+    "factory/scope_receipts.py": "79e98b043fb015e50c85e5d15f6fc0f19203ba6ded127cdac722b5ee2b41b32d",
+    "factory/scope_task.py": "4a6342b3152696360743c704a40450c00f95680276f11c73853e1614f3e9e37f",
+    "hermeslab/experiments/ledger.py": "61b03d594a36030aaf4d660248f000f90de0bd228865e478ed8e1a308955f020",
+    "hermeslab/experiments/spec.py": "5a859e90d45c21ed11dafcb5b279fffdd1a1a47da1366cbadf78ce4f361da572"
+  },
+  "stable_sha": "9a3f14d2f4410e9d78ac2e21cd363797e36fd835",
+  "writable_paths": [
+    "docs/runtime-interfaces.md"
+  ]
+}

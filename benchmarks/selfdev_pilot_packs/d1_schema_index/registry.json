@@ -1,0 +1,8 @@
+{
+  "schema-section-present": [
+    "python",
+    "-B",
+    "-c",
+    "import pathlib,sys; t=pathlib.Path('docs/runtime-interfaces.md').read_text(encoding='utf-8'); sys.exit(0 if t.splitlines().count('## Receipt schema identifiers') == 1 else 1)"
+  ]
+}

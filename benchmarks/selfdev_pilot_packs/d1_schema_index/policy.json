@@ -1,0 +1,26 @@
+{
+  "check_ids": [
+    "schema-section-present"
+  ],
+  "max_agent_turns": 10,
+  "source_paths": [
+    "benchmarks/isolation_probes/exp12.py",
+    "benchmarks/selfdev_git_export/export.py",
+    "benchmarks/selfdev_pipeline/pilot.py",
+    "benchmarks/selfdev_pipeline/pipeline.py",
+    "benchmarks/selfdev_settlement/settlement.py",
+    "benchmarks/selfdev_taskpack/taskpack.py",
+    "docs/runtime-interfaces.md",
+    "factory/scope_audit.py",
+    "factory/scope_history.py",
+    "factory/scope_inspect.py",
+    "factory/scope_plan.py",
+    "factory/scope_receipts.py",
+    "factory/scope_task.py",
+    "hermeslab/experiments/ledger.py",
+    "hermeslab/experiments/spec.py"
+  ],
+  "writable_paths": [
+    "docs/runtime-interfaces.md"
+  ]
+}
