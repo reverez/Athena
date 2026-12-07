@@ -1,5 +1,7 @@
 # Prioritized implementation backlog (proposed)
 
+> **Implementation order (7 December 2026):** Follow the [foundation-first execution order](foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29). The original milestone, phase and package IDs below are retained for traceability; their numerical sequence is not a dispatch queue. Existing evidence, acceptance criteria and safety/owner gates remain unchanged.
+
 Status: **proposed** (Deliverable I). Ordering favours what can be reused immediately and what directly improves verified work. Nothing here is authorised to run; each package that downloads, installs or runs inference needs the usual approval and the lease. Owner suggestions follow [runtime-interfaces ownership](../runtime-interfaces.md#parallel-file-ownership).
 
 | ID | Package | Phase | Value | Effort |

@@ -1,5 +1,7 @@
 # Model ecosystem evaluation plan (proposed)
 
+> **Implementation order (7 December 2026):** Follow the [foundation-first execution order](../strategy/foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29). The original milestone, phase and package IDs below are retained for traceability; their numerical sequence is not a dispatch queue. Existing evidence, acceptance criteria and safety/owner gates remain unchanged.
+
 Integrate under existing M1 performance and M3 intelligence workstreams. Do not renumber roadmap. Preserve current native Strata tuning and baseline controls. Use [RIEF methodology](../evaluation.md).
 
 ## MS0: compatibility and resource inventory — read-only first

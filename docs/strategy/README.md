@@ -1,5 +1,7 @@
 # Strategic architecture workstream
 
+> **Implementation order (7 December 2026):** Follow the [foundation-first execution order](foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29). The original milestone, phase and package IDs below are retained for traceability; their numerical sequence is not a dispatch queue. Existing evidence, acceptance criteria and safety/owner gates remain unchanged.
+
 Created 2026-12-05 from the user-supplied "HERMES-LAB — STRATEGIC ARCHITECTURE AND OPEN-SOURCE INTEGRATION HANDOFF" (32 sections). **Everything here is proposed research and direction unless a line says otherwise.** It does not change runtime behaviour, the manifest, the journal or any accepted ADR. Implemented behaviour is in [architecture](../architecture.md), [runtime interfaces](../runtime-interfaces.md), [release readiness](../release-readiness.md) and the code.
 
 ## Documents

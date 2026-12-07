@@ -1,5 +1,7 @@
 # Hermes-Lab living documentation
 
+> **Implementation order (7 December 2026):** Follow the [foundation-first execution order](strategy/foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29). The original milestone, phase and package IDs below are retained for traceability; their numerical sequence is not a dispatch queue. Existing evidence, acceptance criteria and safety/owner gates remain unchanged.
+
 Baseline: 3 December 2026. Architecture is an evolving prototype, not a frozen mandate.
 
 | Document | Purpose |

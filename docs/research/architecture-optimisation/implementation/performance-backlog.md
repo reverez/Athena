@@ -1,5 +1,7 @@
 # Inference performance backlog (ranked)
 
+> **Implementation order (7 December 2026):** Follow the [foundation-first execution order](../../../strategy/foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29). The original milestone, phase and package IDs below are retained for traceability; their numerical sequence is not a dispatch queue. Existing evidence, acceptance criteria and safety/owner gates remain unchanged.
+
 Date: 2026-12-06. Status: offline planning artefact for the inference-optimization workstream (#19, with #18, #20, #21). It is not an accepted ADR, not a configuration change and not permission to run anything. Every plan below is marked `NOT AUTHORIZED TO RUN`; each needs explicit owner approval, the canonical checkout, one attended lease and the resource supervisor. No downloads, cloud fallback, expert pruning, raw NVMe queries or simultaneous engines.
 
 This complements, and does not repeat, the decode-throughput research in PR #51 (`decode-throughput-research.md`: roofline, instrumentation list, upstream sources) and the protocol rules in [experimental-protocols.md](experimental-protocols.md) (EXP-01..13: ABA order, one variable, prompt hashes, quality gate, proven cleanup). New here: a request-level time attribution of the real agent workload, an output-predictability estimate, a correction to the capability audit, a single ranked list and four plan files the existing matrix runner can execute unchanged.

@@ -254,6 +254,8 @@ Never use raw storage/NVMe queries on the reference machine. Do not weaken appro
 
 ## Roadmap
 
+> **Current implementation priority (7 December 2026):** use the [foundation-first execution order](docs/strategy/foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29) before historical roadmap numbering. Preserve all existing release and safety gates.
+
 These are the product milestones tracked in [issue #29](https://github.com/reverez/Athena/issues/29), distinct from the historical M0–M6 engineering roadmap and architecture-optimisation phases.
 
 | Milestone | Scope | Current evidence class |

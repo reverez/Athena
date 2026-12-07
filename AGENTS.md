@@ -1,5 +1,7 @@
 # Athena — instructions for coding agents (Codex, Claude and others)
 
+> **Current implementation priority (7 December 2026):** use the [foundation-first execution order](docs/strategy/foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29) before historical roadmap numbering. Preserve all existing release and safety gates.
+
 Athena is a local-first autonomous engineering and research platform; its current operational layer is
 Hermes-Lab (`hermeslab/` package, `hermeslab.ps1`). Mission and status: [README](README.md),
 [status](docs/status.md), [roadmap](docs/roadmap.md). `CLAUDE.md` holds the same rules for Claude Code.

@@ -1,5 +1,7 @@
 # Hermes-Lab developer instructions
 
+> **Current implementation priority (7 December 2026):** use the [foundation-first execution order](docs/strategy/foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29) before historical roadmap numbering. Preserve all existing release and safety gates.
+
 Start with docs/README.md, docs/status.md and docs/roadmap.md. Read focused docs and exact experiment receipts as needed instead of loading the whole history. manifest.json and reports/development-journal.md record the latest known state; inspect live processes before editing or running inference.
 
 Native Windows inference only, no WSL/Linux/Docker, cloud fallback, expert pruning, duplicate weights, unreviewed unrestricted generated code or weakened approvals. Keep work within Hermes-Lab and isolated profiles. Do not interrupt other agents or unrelated processes. Use supervised scripts, independent quality gates and bounded resources. Record actual flags, raw results and failures. Preserve evidence and update relevant docs, manifest and journal when milestones change.
