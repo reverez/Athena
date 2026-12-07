@@ -77,7 +77,7 @@ imported in place of the standard library module, and it can print a pass and ex
 exactly that, before this verifier began removing the workspace from `sys.path`.
 
 Every independent verifier is exposed until the runner stops putting the workspace ahead of the standard
-library. The fix is tracked separately. Until then, the attempt still becomes ineligible: the step-scope
+library. The runner fix is PR #139, which appends the workspace instead. Until then, the attempt still becomes ineligible: the step-scope
 history review refuses any file outside the agent's allowed paths.
 
 ## Preconditions (all required before `start`)
