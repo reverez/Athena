@@ -1,6 +1,6 @@
 # Foundation-first execution order — 7 December 2026
 
-**Owner direction:** prioritize durable, model-independent foundations and quality-adjusted performance before broad feature expansion. This is the current implementation-priority overlay requested by the owner, not a change to release acceptance, experimental evidence, model defaults or execution authority. Planning snapshot: main `9a3f14d2f4410e9d78ac2e21cd363797e36fd835`; candidate #128 `e8ee0df`; see live [#29](https://github.com/reverez/Athena/issues/29). Reconcile changed heads/claims before editing. Stable-main promotion remains owner-gated.
+**Owner direction:** prioritize durable, model-independent foundations and quality-adjusted performance before broad feature expansion. This is the current implementation-priority overlay requested by the owner, not a change to release acceptance, experimental evidence, model defaults or execution authority. Planning snapshot: main `9a3f14d2f4410e9d78ac2e21cd363797e36fd835`; candidate #128 `895e637` (prior tested snapshot `e8ee0df`; recheck latest CI); see live [#29](https://github.com/reverez/Athena/issues/29). Reconcile changed heads/claims before editing. Stable-main promotion remains owner-gated.
 
 ## 1. One roadmap, three numbering systems
 
@@ -54,19 +54,19 @@ Ranks are precedence within actionable work, not a directive to reopen/close iss
 | 11 | #17 | F1 | Effective local routes, broker/profile ownership, stub tool streaming/cancel; measured canary later. |
 | 12 | #62 | F1 | Disconnect cancel, metadata slot and failed-broker recovery before activation. |
 | 13 | #132 | F1/F2 | Purpose timing, safe dedup/cache continuity and deterministic metadata; #131 interface for specialist. |
-| 14 | #13 | F2 | Reuse existing Spec Kit mapping/offline blueprint; pinned install decision only if necessary. |
-| 15 | #135 | F2 | Generic deterministic GUI scaffold, .py/.pyw syntax, held-out tests. |
-| 16 | #15 | F2 | Compact repository map, bounded patch worker, safe serial Hermes delegation, #17/#14 contract. |
-| 17 | #141 | F2 | Small coding specialist shortlist/adapter offline now; qualified real comparison after approvals. |
-| 18 | #18 | F2 | Intermediate compatibility/prefill diagnosis; preserve negative results; no speculative download. |
-| 19 | #131 | F2 | Cost-aware router/managed interactive path; stubs now, qualify and measure before default change. |
-| 20 | #19 | F2 | PB/EXP measured cache/prefill/decode/physical-I/O optimization; after Phase 0 for live. |
-| 21 | #20 | F2 | Existing simulator + actual trace calibration, no unvalidated policy promotion. |
-| 22 | #143 | F3 | Durable campaign DAG/watchdog/quarantine, reuse pilot/runner and F1 contracts. |
-| 23 | #21 | F4 | Actual 16/32/64K and staged endurance; separate from configured context; #12 and isolation for unrestricted campaign. |
-| 24 | #144 | F4 | First attended and later bounded unattended pilot; #128, #11, #143, #21 and #12 gates. |
-| 25 | #16 | F5 | End-to-end application, independent held-out acceptance and packaging; #13–15/#135/#17/#12. |
-| 26 | #23 | F1/F5 | Existing deterministic ledger/contract foundation can support optimization measurements early; full acceptance before #24/#26/#27. |
+| 14 | #23 | F1/F5 | Existing deterministic ledger/contract foundation can support optimization measurements early; full acceptance before #24/#26/#27. |
+| 15 | #13 | F2 | Reuse existing Spec Kit mapping/offline blueprint; pinned install decision only if necessary. |
+| 16 | #135 | F2 | Generic deterministic GUI scaffold, .py/.pyw syntax, held-out tests. |
+| 17 | #15 | F2 | Compact repository map, bounded patch worker, safe serial Hermes delegation, #17/#14 contract. |
+| 18 | #141 | F2 | Small coding specialist shortlist/adapter offline now; qualified real comparison after approvals. |
+| 19 | #18 | F2 | Intermediate compatibility/prefill diagnosis; preserve negative results; no speculative download. |
+| 20 | #131 | F2 | Cost-aware router/managed interactive path; stubs now, qualify and measure before default change. |
+| 21 | #19 | F2 | PB/EXP measured cache/prefill/decode/physical-I/O optimization; after Phase 0 for live. |
+| 22 | #20 | F2 | Existing simulator + actual trace calibration, no unvalidated policy promotion. |
+| 23 | #143 | F3 | Durable campaign DAG/watchdog/quarantine, reuse pilot/runner and F1 contracts. |
+| 24 | #21 | F4 | Actual 16/32/64K and staged endurance; separate from configured context; #12 and isolation for unrestricted campaign. |
+| 25 | #144 | F4 | First attended and later bounded unattended pilot; #128 (including #140 D1 pack), #139 verifier fix, #11, #143, #21 and #12 gates. |
+| 26 | #16 | F5 | End-to-end application, independent held-out acceptance and packaging; #13–15/#135/#17/#12. |
 | 27 | #24 | F5 | Reuse merged ODE pilot; independently reproduce and accept; no need for new proposer before baseline. |
 | 28 | #25 | F5 | Consolidate #90 source/claim implementation after stable E01 interface. |
 | 29 | #26 | F5 | Pinned computational reproduction and fresh-seed oracle, #23/#24/#25. |
@@ -83,7 +83,7 @@ Review exact heads and ancestry against current base; do not assume a similar fi
 |---|---|---|
 | F0 | #139, #99, #138 | #139 priority verifier defect; targeted tests and review; #99 lifecycle evidence/reconcile; #138 incident record, not benchmark acceptance. |
 | F1/F2 | #78, #96, #101, #88, #79, #83, #81, #142 | #78 paired RIEF; #96 independent quality; #101 prefill receipt; #88 speculation cost; #79 delegation; #83 consolidated context/evidence vs #81 ancestry; #142 external reuse study. Review/reconcile relevant foundations before new code; no direct safety promotion. |
-| F3 | #128, #110, #126, #127, #129, #134, #130, #97, #104, #106, #108, #102, #116, #84 | #128 is combined candidate, not stable release; exact #97 included, #104/#106/#108 sources via #110; #102 methodological provenance compare separately; #130 T0 observation independent, #84 synthetic evidence not enforcement; #116 strategy for #143/#144. Reuse candidate and avoid duplicate merges. |
+| F3 | #128, #110, #126, #127, #129, #134, #130, #97, #104, #106, #108, #102, #116, #84 | #128 is combined candidate, not stable release; #140 first D1 pilot pack merged into candidate (not main), still no live model run; exact #97 included, #104/#106/#108 sources via #110; #102 methodological provenance compare separately; #130 T0 observation independent, #84 synthetic evidence not enforcement; #116 strategy for #143/#144. Reuse candidate and avoid duplicate merges. |
 | F5/M2 | #64, #100, #105 | Factory pilot/spec handoff; review actual #16 dependencies, avoid duplicate task publication. |
 | F5/M4/M5 | #77, #85, #89, #90, #87, #91, #92, #93, #94 | #90 consolidates research source/claim stack; exact ancestry/equivalence review; riffle-shuffle, oracle, E02 paired evidence and observation receipt remain offline foundations. No scientific claim from fixture alone. |
 | F6 | #80 | Gated search and promotion fixtures; preserve, defer new search until prerequisites. |
@@ -103,3 +103,7 @@ Review exact heads and ancestry against current base; do not assume a similar fi
 For each work package, record exact input contract and scope, chosen dependency, existing reusable code, change, positive and negative tests, independent or fresh-context self-review (label honestly), combined CI, changed docs and rollback. Stop adding duplicate wrappers once actual integration is sufficient. Pending owner approval must not halt unrelated safe offline work. Keep stable main/canonical runtime separate from candidate branches; no live launch, download, security change, owner promotion or release tag authorized by this plan.
 
 Priority order is intentionally not a completion percentage. A later issue can have offline code ready while an earlier live gate is blocked. A safety gate cannot be bypassed by a high estimated speedup. 
+
+## 8. Audit coverage and limitations
+
+At the pinned main commit, the complete tracked Markdown/manifest inventory was read from Git objects in a read-only scan: 98 documents, 730833 bytes. The planning, governance, release, model, research, evidence and work-package registers were cross-referenced; key priority/acceptance sources and current candidate/incident PR descriptions were inspected substantively. The [machine-readable audit index](foundation-first-audit.json) records each document path/blob and every returned issue/PR, including closed records, with execution-lane mapping for every open item. This is a dependency/planning audit, not a line-by-line source security audit of every file or a reproduction of every raw benchmark. Historical receipts/templates/closed diffs are inventoried, not rewritten or revalidated. Main remains unchanged. The candidate is moving concurrently; #140 is an example of new work incorporated during this audit. Recheck live #29 and exact branch heads before implementation. No runtime, model, config or evidence was changed.

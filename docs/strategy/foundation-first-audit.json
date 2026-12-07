@@ -1,0 +1,1546 @@
+{
+  "schema": "athena.foundation-first-audit.v1",
+  "main": "9a3f14d2f4410e9d78ac2e21cd363797e36fd835",
+  "source_tree": "7d08b6d0f11508362b3e8e3cb057fea5e2d75f75",
+  "candidate_snapshot": "895e6374fd8b54afdc49365df16cc219b55a04e3",
+  "scope": "tracked Markdown and manifest inventory; issue/PR register metadata, open issue ordering; targeted substantive planning review, not exhaustive per-line code/receipt review",
+  "docs": [
+    {
+      "path": ".github/ISSUE_TEMPLATE/experiment.md",
+      "sha": "a7299d094802a851b7954827b8afe32447cac906",
+      "bytes": 501,
+      "role": "governance templates"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/task.md",
+      "sha": "50c8537565ec0779189cdd1eb164cb879eff8172",
+      "bytes": 257,
+      "role": "governance templates"
+    },
+    {
+      "path": ".github/pull_request_template.md",
+      "sha": "895353756056764cb7f57bc21f0b915d2982e166",
+      "bytes": 635,
+      "role": "governance templates"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha": "6f38d81bfcda6b72d00b633e3a9becb3158ac89b",
+      "bytes": 2629,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "CLAUDE.md",
+      "sha": "f5dbb744f354acb53fd06cb860877c45a8e287a7",
+      "bytes": 1531,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "README.md",
+      "sha": "f328c046fc932da15bdc3f2154c4918c372c983a",
+      "bytes": 20458,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "benchmarks/README.md",
+      "sha": "09af68b47f3c61ac6951a966af7c032ed01256fd",
+      "bytes": 472,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/experiments/ode-pilot/README.md",
+      "sha": "a038f3a46cc3eec7146d2f845ca757d3b273824c",
+      "bytes": 725,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/README.md",
+      "sha": "6fef75fa1c6de5027a70586193343c1dd3677278",
+      "bytes": 6455,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/ingest-analysis/fixture/TASK.md",
+      "sha": "b471b7e530a12645a49794807889621d4dbefe68",
+      "bytes": 1882,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/library-fines/fixture/TASK.md",
+      "sha": "337b3e379c853069b3b6aaf68a23453f56726fbb",
+      "bytes": 1982,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/meter-billing/fixture/TASK.md",
+      "sha": "6a18f67c8361d70a5617b449c9465a674702c6e9",
+      "bytes": 2332,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/parcel-ledger/fixture/TASK.md",
+      "sha": "db6855506ebba1dbe2eca0385abcfbf1185222c8",
+      "bytes": 1151,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/room-booking/fixture/TASK.md",
+      "sha": "1a9feb114a7db6962ac459e9757622ddb7202b37",
+      "bytes": 2704,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/sensor-refactor/fixture/TASK.md",
+      "sha": "4f07e4bacae806c09dbaf1679f51e7c41b91e2ef",
+      "bytes": 1289,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/shift-roster/fixture/TASK.md",
+      "sha": "2572be9798967f253870cfd234203d7d63959a07",
+      "bytes": 1519,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/stock-reorder/fixture/TASK.md",
+      "sha": "be4955ac65c5e82a196d0d5c18fce6c5bf90ea82",
+      "bytes": 1637,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/multifile/ticket-quote/fixture/TASK.md",
+      "sha": "11d8697626b35fce2c3666120d22632b9838d214",
+      "bytes": 2050,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "benchmarks/results/strata-registered-20261203/2026-12-03-community-rtx-5070-laptop-gpu-qwen3-8-flash-next-iq3-xxs/README.md",
+      "sha": "65a880d9f9bcacc6bc11753b6ed0551d297d5a4d",
+      "bytes": 3072,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "docs/README.md",
+      "sha": "6c45aa2abea767b6fe9fd19dac8692825541fe07",
+      "bytes": 3872,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/architecture.md",
+      "sha": "8e62b10e55d091d829968a999cf6dc242c807cb5",
+      "bytes": 5421,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/charter.md",
+      "sha": "b90cfc922b7a2ff0071451577a80c4ff341f789d",
+      "bytes": 2824,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/contributing.md",
+      "sha": "fb3f93b5d298ed70a972c8b9eae18f11411324ab",
+      "bytes": 4601,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/decisions/README.md",
+      "sha": "d883ee45a468b3b153e5039d61992b16e4e88950",
+      "bytes": 9688,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/development-operating-model.md",
+      "sha": "ac91fd3162b82a7dcbe13ffbe4c738d6eea6c709",
+      "bytes": 9941,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/evaluation.md",
+      "sha": "e91c7bdb76a7025b975acdd889cf9bfebe2e713d",
+      "bytes": 4004,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/evidence.md",
+      "sha": "2fa701284d919d273b53c51c531a1de2faf60716",
+      "bytes": 4034,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/execution-boundary.md",
+      "sha": "1912e5c70a2ed61ef20b6a80346a8510a69c3c5c",
+      "bytes": 9894,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/experiment-engine.md",
+      "sha": "bcbfba6f727543de56876346b0c15ca8b9b8ed15",
+      "bytes": 5096,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/experiment-pilot.md",
+      "sha": "fbc4cee3ef50b2e9d53b336e131ebb4a7f980255",
+      "bytes": 8515,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/git-workflow.md",
+      "sha": "efd86a28646053d1880bd234d76f3d2f4b8cf88f",
+      "bytes": 6089,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/ideas/README.md",
+      "sha": "7e6861e2315fb6cee80075cc54213b98db9e204d",
+      "bytes": 5277,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/integrations/README.md",
+      "sha": "d74611f107fd2a9057485573e8b4d031339b9511",
+      "bytes": 2728,
+      "role": "reuse research"
+    },
+    {
+      "path": "docs/integrations/capability-atlas/README.md",
+      "sha": "d36ce0f748072efcfe24ae474c49fcc2214b0b56",
+      "bytes": 11005,
+      "role": "reuse research"
+    },
+    {
+      "path": "docs/integrations/capability-atlas/adoption-plan.md",
+      "sha": "93156686661acf67cf620dc3b8466f8a07aac13f",
+      "bytes": 16041,
+      "role": "reuse research"
+    },
+    {
+      "path": "docs/integrations/capability-atlas/literature.md",
+      "sha": "032e83c176568ea9e4e125ffa52b5f600ab59a34",
+      "bytes": 15845,
+      "role": "reuse research"
+    },
+    {
+      "path": "docs/integrations/capability-atlas/source-evaluations.md",
+      "sha": "ad3ce3ffd952db7a52e655f10aee883d5949d395",
+      "bytes": 37591,
+      "role": "reuse research"
+    },
+    {
+      "path": "docs/integrations/ecosystem-atlas.md",
+      "sha": "5a659ceb773c6fd0f990eb91864e4e4c5a0068bd",
+      "bytes": 11535,
+      "role": "reuse research"
+    },
+    {
+      "path": "docs/integrations/hermes.md",
+      "sha": "975e673f9e8d118910af496d5ae46288ee6c85a2",
+      "bytes": 11322,
+      "role": "reuse research"
+    },
+    {
+      "path": "docs/licensing.md",
+      "sha": "02ffd7bd1ec1e1fc28ba1beb6996629af7a5e6a4",
+      "bytes": 1894,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/model-ecosystem/README.md",
+      "sha": "785ccd447dc359a0fce2250235b4faefa7d209a7",
+      "bytes": 1864,
+      "role": "model qualification"
+    },
+    {
+      "path": "docs/model-ecosystem/architecture-proposal.md",
+      "sha": "14d7bc77aac23aaf69a0ed05e45c619cd85935ac",
+      "bytes": 3331,
+      "role": "model qualification"
+    },
+    {
+      "path": "docs/model-ecosystem/candidates.md",
+      "sha": "e3d34e826f12ef84565a90e162f92e2c7077a461",
+      "bytes": 6740,
+      "role": "model qualification"
+    },
+    {
+      "path": "docs/model-ecosystem/experiment-plan.md",
+      "sha": "6b7abc15346d7069b45dea3416c077b102a1c89a",
+      "bytes": 5417,
+      "role": "model qualification"
+    },
+    {
+      "path": "docs/model-ecosystem/expert-cache-simulator.md",
+      "sha": "9ed35cedb036883e75f537d2ce399f52297ca66a",
+      "bytes": 12277,
+      "role": "model qualification"
+    },
+    {
+      "path": "docs/model-ecosystem/gpt-oss-20b-compatibility.md",
+      "sha": "72866a48c8ccba93b16c6eac9895fe7d6b3c4ea0",
+      "bytes": 15632,
+      "role": "model qualification"
+    },
+    {
+      "path": "docs/model-ecosystem/reconciliation.md",
+      "sha": "8b6341767dbbc928902b7f69c49bf957b99c5d30",
+      "bytes": 2637,
+      "role": "model qualification"
+    },
+    {
+      "path": "docs/operations.md",
+      "sha": "d227625e765e3718466e9df3a6dc7ce6fc9d0824",
+      "bytes": 10629,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/release-a-integration.md",
+      "sha": "ae2bd63d201dd110048e97157531201afd5d10ab",
+      "bytes": 6665,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/release-readiness.md",
+      "sha": "88a508412c34f5c09013f20ddb71090074c4312f",
+      "bytes": 5847,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/reproducibility.md",
+      "sha": "d86693d911f37b657747b113ef3ee3a6db2d8c30",
+      "bytes": 5538,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/research.md",
+      "sha": "f0dddaed5903e6a066054383e608a85d0039acb3",
+      "bytes": 6217,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/README.md",
+      "sha": "a1f84664c3bb2a2261ddce4f321dc9a5ad10730f",
+      "bytes": 9095,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/academic-atlas.md",
+      "sha": "45fe6feaa51845a3af2236111cbbfb9b348b4a6a",
+      "bytes": 4457,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/assurance/windows-sandboxing.md",
+      "sha": "e35f48803176ea2d78bfb272da114447ef906753",
+      "bytes": 6335,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/decode-throughput-research.md",
+      "sha": "2a065942120e2d0d138edc2d78f266c8ed5acee0",
+      "bytes": 19869,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/diagrams.md",
+      "sha": "dc42525ec599274f74f06f124848f30f65460766",
+      "bytes": 5553,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/implementation/experimental-protocols.md",
+      "sha": "b8fca75c46ab3d0166e6f85919e05d20cb4fed93",
+      "bytes": 11032,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/implementation/opportunity-register.md",
+      "sha": "24dce3204b4ff7a96503686f87f70a10848bb15c",
+      "bytes": 13086,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/implementation/performance-backlog.md",
+      "sha": "3533857008300333d3a3c90724d92fc8fc654444",
+      "bytes": 23948,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/implementation/phase-0-work-package.md",
+      "sha": "43da65694f19d08a315d3b08281a25713e403eda",
+      "bytes": 8217,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/implementation/roadmap.md",
+      "sha": "f26e0e66dcba4fa6c2fccf12d99bbdadefc30b7a",
+      "bytes": 4318,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/inference/installed-capability-audit.md",
+      "sha": "a896dd9c210c55342a17a2a60390f7c59e05000b",
+      "bytes": 13515,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/inference/speculation-and-context-reuse.md",
+      "sha": "3fd263af25da7c346e4bd3412516dd23f8a83f1b",
+      "bytes": 6816,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/inference/ssd-inference-and-expert-caching.md",
+      "sha": "08bbea99daa4395932db2f94a67baab2a4322fde",
+      "bytes": 9127,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/orchestration/broker-and-hermes.md",
+      "sha": "e7a8e614ea68a4226951548c0e9436df69790ec6",
+      "bytes": 7442,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/orchestration/repository-understanding-and-swe-workflows.md",
+      "sha": "3ae6c2b7d367df5d8683843bdcbf1c792004d00a",
+      "bytes": 4941,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/research/architecture-optimisation/source-registry.md",
+      "sha": "12f8d8e7c66f17b7a40707b4a87a5f73ba1399f0",
+      "bytes": 6943,
+      "role": "optimization protocol and research"
+    },
+    {
+      "path": "docs/roadmap.md",
+      "sha": "8bb44fec697c6be2d7a63edbb5089e551a2dbc92",
+      "bytes": 4270,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/runtime-interfaces.md",
+      "sha": "11fdbdfd204b8631152ae9eb5fdd625a77964c46",
+      "bytes": 8128,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/safety-policy.md",
+      "sha": "af02c2ed69e163725411c15130e00a76365ee9aa",
+      "bytes": 4228,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/software-factory/README.md",
+      "sha": "bc4ee8a3dd5d764cdf226561c0361112d8c41255",
+      "bytes": 12182,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/status.md",
+      "sha": "650ff6de78b5db83737f37d9c490be8fa96a0356",
+      "bytes": 9389,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/strategy/README.md",
+      "sha": "00e2f2ced9537b0d96661aa96c1a86b7bfc0f216",
+      "bytes": 6586,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/strategy/backlog.md",
+      "sha": "eaafca9a6cfadce755dfcb12f938b30cc3f6d775",
+      "bytes": 12192,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/strategy/downstream-study-protocols.md",
+      "sha": "d50d244d309fbf93a14126566d7aeb0df1a8ff39",
+      "bytes": 11328,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/strategy/evaluation-strategy.md",
+      "sha": "80b17b76596f8cb1c69694d318b2c532b24c9cb7",
+      "bytes": 4217,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/strategy/product-milestone-foundations.md",
+      "sha": "2dc067a4b858b88db0e3a6ab2682cfc875749ea9",
+      "bytes": 24165,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/strategy/r02-riffle-shuffle-reproduction.md",
+      "sha": "e5a6e910a7c5cdf67c45f522c0ae5f4057eb6b44",
+      "bytes": 8528,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/strategy/target-architecture.md",
+      "sha": "37360177eb42d62d99d9ef4bb0196268cd5718c5",
+      "bytes": 7471,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/strategy/vision.md",
+      "sha": "295cb0ec84217ed1f467a0caafd0a347fd2577c0",
+      "bytes": 5784,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/strategy/workflows.md",
+      "sha": "451a6d09bad5128facbb3794632566a786f44cc4",
+      "bytes": 8693,
+      "role": "strategy/acceptance"
+    },
+    {
+      "path": "docs/templates/README.md",
+      "sha": "3f33d8e143efd1ec1f5892d4082cd22a60c29159",
+      "bytes": 1680,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "docs/user-guide.md",
+      "sha": "cbcb032f7969eda048b0b8cee24552d0f02fbe39",
+      "bytes": 10377,
+      "role": "governance/runtime/release"
+    },
+    {
+      "path": "factory/fixtures/README.md",
+      "sha": "2f1c4e933e76f3b5a23255c519f71f11004b9d57",
+      "bytes": 612,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/fixtures/speckit-upstream-shape/plan.md",
+      "sha": "66b5e53ce27cd0410574a14fc8d499c4876c60ba",
+      "bytes": 752,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/fixtures/speckit-upstream-shape/spec.md",
+      "sha": "07d508f4a87dafdf7c2ea34fea5d0cae3889ba59",
+      "bytes": 1481,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/fixtures/speckit-upstream-shape/tasks.md",
+      "sha": "b55a4a0a53fb369f89c05105d29c6c8fddd4d2f3",
+      "bytes": 1343,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/fixtures/speckit-wordfreq/plan.md",
+      "sha": "48929efcbb01da54f2d7c502718948a64aecfffe",
+      "bytes": 639,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/fixtures/speckit-wordfreq/spec.md",
+      "sha": "f2dc7d93d1ec8cbdfde8d1b0d143f50bea23a527",
+      "bytes": 1179,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/fixtures/speckit-wordfreq/tasks.md",
+      "sha": "7df6fa44f0b35c36061079df712b7737a0e09b62",
+      "bytes": 506,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/templates/plan.md",
+      "sha": "fb4f15d7c69d33df845a03b19543316c3d3e75b6",
+      "bytes": 746,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/templates/spec.md",
+      "sha": "7048e44c690ba8a750f3ee55281cc91e1ee36b47",
+      "bytes": 949,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "factory/templates/tasks.md",
+      "sha": "04dfd646fd0dd53f4d588ad14a21535fb79c9c08",
+      "bytes": 565,
+      "role": "fixture/template/evaluation"
+    },
+    {
+      "path": "manifest.json",
+      "sha": "3c523df45bcea8eba7654ccbbd0afef95207ab6b",
+      "bytes": 31633,
+      "role": "historical evidence/state"
+    },
+    {
+      "path": "reports/development-journal.md",
+      "sha": "5d2dacdef683062e1a926fe6a97a0a49ceb5e4b1",
+      "bytes": 57444,
+      "role": "historical evidence/state"
+    },
+    {
+      "path": "reports/incident-20261206-interactive-idle-timeout.md",
+      "sha": "e559a33e07a096e258e222988d442e897d58f392",
+      "bytes": 6159,
+      "role": "historical evidence/state"
+    },
+    {
+      "path": "reports/resource-optimisation-20261205.md",
+      "sha": "2e5a069585e93619cb13f92d39d9d97749aeccc0",
+      "bytes": 9621,
+      "role": "historical evidence/state"
+    }
+  ],
+  "issues": [
+    {
+      "id": 4,
+      "title": "A01 — [P0-1/9] Validate interactive Hermes lifecycle and resume CPU scheduler",
+      "state": "open",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "F0",
+      "rank": 4
+    },
+    {
+      "id": 5,
+      "title": "A02 — [P0-2] Unify daemon cleanup and recovery protection",
+      "state": "closed",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 6,
+      "title": "A03 — [P0-3/6] Apply cleanup contract to all launchers and gateway leftovers",
+      "state": "open",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "F0",
+      "rank": 5
+    },
+    {
+      "id": 7,
+      "title": "A04 — [P0-4] Surface recovery state in status and start",
+      "state": "closed",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 8,
+      "title": "A05 — [P0-5] Harden machine-wide lease, stale-owner race and recovery barrier durability",
+      "state": "closed",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 9,
+      "title": "A06 — [P0-7] Unique experiment receipt identifiers",
+      "state": "closed",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 10,
+      "title": "A07 — [P0-8] Attended Qwen3.6 live safety canary",
+      "state": "closed",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 11,
+      "title": "A08 — Native Windows execution isolation feasibility and release boundary",
+      "state": "open",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "F3/P0",
+      "rank": 7
+    },
+    {
+      "id": 12,
+      "title": "A09 — Release gate: tag a verified supervised operational alpha",
+      "state": "open",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "F0",
+      "rank": 6
+    },
+    {
+      "id": 13,
+      "title": "S01 — Spec Kit integration and offline Python/CLI blueprint (WP-03/10)",
+      "state": "open",
+      "milestone": "M2 — Software Factory",
+      "stage": "F2",
+      "rank": 15
+    },
+    {
+      "id": 14,
+      "title": "S02 — Verifier-owned requirement checks and regression quality (WP-02)",
+      "state": "open",
+      "milestone": "M2 — Software Factory",
+      "stage": "F1",
+      "rank": 8
+    },
+    {
+      "id": 15,
+      "title": "S03 — Reuse Hermes delegation, context and editing workers (WP-08/12; EXP-13)",
+      "state": "open",
+      "milestone": "M2 — Software Factory",
+      "stage": "F2",
+      "rank": 17
+    },
+    {
+      "id": 16,
+      "title": "S04 — Deliver first end-to-end software factory pilot",
+      "state": "open",
+      "milestone": "M2 — Software Factory",
+      "stage": "F5",
+      "rank": 26
+    },
+    {
+      "id": 17,
+      "title": "I01 — Local-only Hermes profile and shared inference broker (WP-01/07)",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F1",
+      "rank": 11
+    },
+    {
+      "id": 18,
+      "title": "I02 — Intermediate model viability: Qwen3.6 vs GPT-OSS-20B (WP-04/13)",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F2",
+      "rank": 19
+    },
+    {
+      "id": 19,
+      "title": "I03 — Prefill/cache and decode optimization experiments (EXP-01/02/05/06/07/09)",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F2",
+      "rank": 21
+    },
+    {
+      "id": 20,
+      "title": "I04 — Expert-cache trace replay and offline simulation (EXP-04/OPP-16/17)",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F2",
+      "rank": 22
+    },
+    {
+      "id": 21,
+      "title": "I05 — Actual context, resource accounting and endurance validation",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F4",
+      "rank": 24
+    },
+    {
+      "id": 22,
+      "title": "I06 — Paired RIEF productivity baseline against Claude Code + Opus (WP-06)",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F1/F4",
+      "rank": 9
+    },
+    {
+      "id": 23,
+      "title": "E01 — Generalized Autoresearch experiment contract and ledger (WP-05)",
+      "state": "open",
+      "milestone": "M4 — Autonomous Experimentation",
+      "stage": "F1/F5",
+      "rank": 14
+    },
+    {
+      "id": 24,
+      "title": "E02 — Simulation optimization pilot and conventional optimizer (WP-11)",
+      "state": "open",
+      "milestone": "M4 — Autonomous Experimentation",
+      "stage": "F5",
+      "rank": 27
+    },
+    {
+      "id": 25,
+      "title": "R01 — Source store, claim ledger and research workflow (WP-15)",
+      "state": "open",
+      "milestone": "M5 — Research Laboratory",
+      "stage": "F5",
+      "rank": 28
+    },
+    {
+      "id": 26,
+      "title": "R02 — Computational research reproduction and scientific validation pilot",
+      "state": "open",
+      "milestone": "M5 — Research Laboratory",
+      "stage": "F5",
+      "rank": 29
+    },
+    {
+      "id": 27,
+      "title": "O01 — Advanced experiment search: AIDE/OpenEvolve feasibility (WP-14)",
+      "state": "open",
+      "milestone": "M6 — Continuous Optimization",
+      "stage": "F6",
+      "rank": 30
+    },
+    {
+      "id": 28,
+      "title": "O02 — Controlled Athena self-optimization and long-horizon execution",
+      "state": "open",
+      "milestone": "M6 — Continuous Optimization",
+      "stage": "F6",
+      "rank": 31
+    },
+    {
+      "id": 29,
+      "title": "ATHENA — Master roadmap, agent ownership and development coordination",
+      "state": "open",
+      "milestone": null,
+      "stage": "governance",
+      "rank": 1
+    },
+    {
+      "id": 61,
+      "title": "L1 — Ledger keeps a complete unterminated final record instead of truncating it",
+      "state": "closed",
+      "milestone": null,
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 62,
+      "title": "L2 — Broker activation: upstream cancel on disconnect, /v1/models slot, recovery after _fail",
+      "state": "open",
+      "milestone": null,
+      "stage": "F1",
+      "rank": 12
+    },
+    {
+      "id": 63,
+      "title": "L4 — Detect Hermes auxiliary tasks missing from AUXILIARY_ROUTES on upgrade",
+      "state": "closed",
+      "milestone": null,
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 66,
+      "title": "Experiment ledger: detect deletion of a committed suffix before resuming",
+      "state": "closed",
+      "milestone": "M4 — Autonomous Experimentation",
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 70,
+      "title": "Resource matrix must stop on any supervisor warning before the next arm",
+      "state": "closed",
+      "milestone": null,
+      "stage": "retained regression evidence",
+      "rank": null
+    },
+    {
+      "id": 131,
+      "title": "I07 — Interactive Hermes: integrate cost-aware task/model routing at safe boundaries",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F2",
+      "rank": 20
+    },
+    {
+      "id": 132,
+      "title": "I08 — Eliminate avoidable Hermes auxiliary, tool and context latency",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F1/F2",
+      "rank": 13
+    },
+    {
+      "id": 133,
+      "title": "I09 — Reproducible interactive GUI coding latency benchmark and bottleneck attribution",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F1/F4",
+      "rank": 10
+    },
+    {
+      "id": 135,
+      "title": "S05 — Blueprint-first small-app generation and deterministic Python/.pyw quality gates",
+      "state": "open",
+      "milestone": "M2 — Software Factory",
+      "stage": "F2",
+      "rank": 16
+    },
+    {
+      "id": 136,
+      "title": "A10 — [P0] Prevent agent application cleanup from terminating unowned processes",
+      "state": "open",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "F0",
+      "rank": 2
+    },
+    {
+      "id": 137,
+      "title": "A11 — [P0] Fail-closed completion: prevent masked test failures and unsupported success claims",
+      "state": "open",
+      "milestone": "M1 — Operational Alpha",
+      "stage": "F0",
+      "rank": 3
+    },
+    {
+      "id": 141,
+      "title": "I10 — Qualify a memory-resident small coding specialist and minimal worker adapter",
+      "state": "open",
+      "milestone": "M3 — Efficient Intelligence",
+      "stage": "F2",
+      "rank": 18
+    },
+    {
+      "id": 143,
+      "title": "F03 — Durable self-assembly campaign coordinator, watchdog and quarantined integration",
+      "state": "open",
+      "milestone": null,
+      "stage": "F3",
+      "rank": 23
+    },
+    {
+      "id": 144,
+      "title": "F04 — Attended self-development calibration and bounded unattended campaign acceptance",
+      "state": "open",
+      "milestone": null,
+      "stage": "F4",
+      "rank": 25
+    }
+  ],
+  "prs": [
+    {
+      "id": 1,
+      "title": "Architecture optimisation research (R01–R12) and WP-04 Qwen3.6 scripts",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 2,
+      "title": "docs(phase-0): consolidate remaining lifecycle and recovery work",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 3,
+      "title": "fix(session): no false idle shutdown of active sessions (P0); self-check, resource accounting and re-admission",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 30,
+      "title": "fix(experiments): unique receipt directories for same-second runs (P0-7)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 31,
+      "title": "fix(daemon): release the lease only after proven cleanup and a written receipt (P0-2)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 32,
+      "title": "feat(experiments): offline expert-cache simulator with calibration gate (OPP-16, #20)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 33,
+      "title": "feat(factory): Spec Kit adapter, task-contract mapping and offline Python CLI blueprint (S01, #13)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 34,
+      "title": "feat(recovery): show the recovery barrier in status and start; guard clearing (P0-4)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 35,
+      "title": "docs(model-ecosystem): read-only GPT-OSS-20B compatibility check (WP-13)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 36,
+      "title": "feat(experiments): experiment spec, hash-pinned evaluator and reproducible ledger (WP-05, offline)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 37,
+      "title": "docs(coordination): document GitHub claims and handoffs",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 38,
+      "title": "fix(session): address runtime lifecycle review on PR #3",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 39,
+      "title": "fix(daemon): address cleanup and lease handoff review on PR #31",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 40,
+      "title": "fix(lease): serialize machine-wide inference ownership and recovery",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 41,
+      "title": "fix(experiments): gate decisions on measured decode calibration",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 42,
+      "title": "fix(recovery): connect status and guarded clearing to the lease authority",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 43,
+      "title": "fix(launchers): verify inference cleanup before releasing ownership",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 44,
+      "title": "feat(factory): validate and submit supervised Spec Kit drafts",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 45,
+      "title": "fix(experiments): verify replay integrity and evaluation budgets",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 46,
+      "title": "docs: capability and open-source reuse research atlas",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 47,
+      "title": "feat(verification): gate delivery with pinned requirement checks",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 48,
+      "title": "fix(runtime): honor isolated stop requests during startup",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 49,
+      "title": "fix(lease): verify originating session during stale recovery",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 50,
+      "title": "fix(runtime): integrate the offline Phase 0 reliability stack",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 51,
+      "title": "docs: decode throughput roofline and exact-expert acceleration research",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 52,
+      "title": "feat(inference): add the offline loopback broker and pin Hermes routes",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 53,
+      "title": "fix(broker): fail closed on incomplete OpenAI event streams",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 54,
+      "title": "feat(factory): integrate supervised factory and reviewed verification",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 55,
+      "title": "feat(experiments): integrate durable evaluation and integrity gates",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 56,
+      "title": "fix(ownership): distinguish exited children from cleanup refusals",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 57,
+      "title": "feat(cache): integrate offline expert-cache simulation and calibration gates",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 58,
+      "title": "chore(integration): combined offline preview of #52-#57 for the first supervised deployment",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 59,
+      "title": "exp(experiments): offline ODE integrator cost pilot on engine 1.1.0 (#24)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 60,
+      "title": "docs(perf): ranked inference performance backlog and offline experiment plans",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 64,
+      "title": "feat(factory): stockroom pilot, validator and two-stage scorecard (#16 offline prep)",
+      "state": "open",
+      "stage": "F5M2"
+    },
+    {
+      "id": 65,
+      "title": "fix(experiments): keep a complete unterminated final ledger record (#61)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 67,
+      "title": "fix: #58 review follow-ups (exited_record race, hermetic RAM probe, runbook)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 68,
+      "title": "feat(hermes): detect unrouted Hermes auxiliary tasks on upgrade (#63)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 69,
+      "title": "ci: run the offline experiment pilot tests (#59)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 71,
+      "title": "fix(experiments): detect deletion of a committed ledger suffix (#66)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 72,
+      "title": "docs(security): Release A execution boundary and threat model (#11)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 73,
+      "title": "docs(readme): scientific project overview, architecture and benchmarks",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 74,
+      "title": "docs: formalize provider-neutral development and independent review workflow",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 75,
+      "title": "docs(brand): Athena classical wisdom-first research identity",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 76,
+      "title": "docs(strategy): establish implementation foundations for M1–M6",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 77,
+      "title": "feat(research): isolated source and claim evidence foundation (#25)",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 78,
+      "title": "feat(rief): paired productivity accounting and receipt evidence binding (#22)",
+      "state": "open",
+      "stage": "F1F2"
+    },
+    {
+      "id": 79,
+      "title": "feat(factory): scoped delegation and observed snapshot verifier bridge (#15)",
+      "state": "open",
+      "stage": "F1F2"
+    },
+    {
+      "id": 80,
+      "title": "test(optimization): gated search comparison and candidate-bound promotion review fixtures (#27/#28)",
+      "state": "open",
+      "stage": "F6"
+    },
+    {
+      "id": 81,
+      "title": "feat(eval): context and endurance protocol with deterministic offline scaffold (#21)",
+      "state": "open",
+      "stage": "F1F2"
+    },
+    {
+      "id": 82,
+      "title": "docs(strategy): downstream research and controlled optimization study protocols",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 83,
+      "title": "feat(eval): consolidated context fixtures, calibration and evidence gates (#21)",
+      "state": "open",
+      "stage": "F1F2"
+    },
+    {
+      "id": 84,
+      "title": "feat(assurance): synthetic EXP-12 isolation evidence foundation",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 85,
+      "title": "feat(research): persistent source revisions and byte-verified excerpts (#25)",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 86,
+      "title": "docs(research): source-specific R02 scientific reproduction preregistration",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 87,
+      "title": "feat(reproduction): exact riffle-shuffle candidate scaffold (#26)",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 88,
+      "title": "feat(perf): PB-11 offline speculative-window cost foundation",
+      "state": "open",
+      "stage": "F1F2"
+    },
+    {
+      "id": 89,
+      "title": "test(research): verify source store and evidence validator across pinned PRs",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 90,
+      "title": "feat(research): consolidate source store and claim validation into review pipeline (#25)",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 91,
+      "title": "test(reproduction): exact oracle and strict evaluator scaffold (#26)",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 92,
+      "title": "feat(evaluation): E02 paired fresh-seed uncertainty foundation",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 93,
+      "title": "test(research): bind seeded baseline observations to pinned E01 ledger receipts",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 94,
+      "title": "feat(research): exact deterministic observation receipt bridge scaffold (#26)",
+      "state": "open",
+      "stage": "F5M4M5"
+    },
+    {
+      "id": 95,
+      "title": "fix(cache): bind simulator receipts to exact parsed bytes (#20)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 96,
+      "title": "test(factory): paired reviewed-verifier quality assessment scaffold (#14)",
+      "state": "open",
+      "stage": "F1F2"
+    },
+    {
+      "id": 97,
+      "title": "feat(factory): audit reviewed step allowed_files against trusted inventories (#16)",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 98,
+      "title": "docs(release): clarify operator guardrails after attended P0-1 validation",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 99,
+      "title": "test(runtime): characterize interactive restart and local profile risks (#4)",
+      "state": "open",
+      "stage": "F0"
+    },
+    {
+      "id": 100,
+      "title": "feat(factory): requirements-to-draft review and traceability scaffold (#16)",
+      "state": "open",
+      "stage": "F5M2"
+    },
+    {
+      "id": 101,
+      "title": "feat(eval): matched Qwen prefill receipt review foundation (#18)",
+      "state": "open",
+      "stage": "F1F2"
+    },
+    {
+      "id": 102,
+      "title": "feat(workflow): supervised Athena self-development methodology and source-only task packs",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 103,
+      "title": "fix(agent): re-attach open Hermes, pre-seed telemetry, warn on fallback (P0-1 follow-ups, #4)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 104,
+      "title": "feat(selfdev): consolidated task-pack, runtime draft and receipt-bound candidate delivery",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 105,
+      "title": "test(factory): exercise pinned G1 and G2 handoff on real fixture trees (#16)",
+      "state": "open",
+      "stage": "F5M2"
+    },
+    {
+      "id": 106,
+      "title": "test(selfdev): capture approved source bytes from a pinned Git commit",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 107,
+      "title": "docs(integration): reconcile remaining seven documentation PRs",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 108,
+      "title": "test(selfdev): compose candidate delivery and single-session settlement review",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 109,
+      "title": "fix(runtime): publish tasks only after baseline and creation evidence (#16)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 110,
+      "title": "test(selfdev): integrated source, task, scope projection and settlement foundations",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 111,
+      "title": "fix(runtime): revalidate reattachment and expected local routes after #103",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 112,
+      "title": "fix(runtime): verify Hermes reattachment authority and managed recovery",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 113,
+      "title": "fix(integration): reviewed runtime regression and safe task publication fixes",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 114,
+      "title": "fix(integration): reviewed experiment ledger tail and checkpoint recovery",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 115,
+      "title": "fix(integration): reviewed offline ODE pilot and checkpoint reporting (#24)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 116,
+      "title": "docs(strategy): research-backed unattended M2–M6 candidate assembly architecture",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 117,
+      "title": "fix(hermes): use conversation activity for attached idle shutdown",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 118,
+      "title": "fix(matrix): stop on any supervisor warning before the next arm (#70)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 119,
+      "title": "docs(records): P0-1 attended validation, #103 and #118 (#4, #12)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 120,
+      "title": "feat(bench): two original held-out multi-file tasks; validator requires mutants to pass public tests",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 121,
+      "title": "feat(lifecycle): read-only session lifecycle analysis (roadmap M2)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 122,
+      "title": "feat(bench): held-out room-booking task (API contract change + interacting bugs)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 123,
+      "title": "feat(bench): content pins for multi-file tasks (paired RIEF manifest, #22)",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 124,
+      "title": "fix(runtime): retry state replace on Windows sharing violations",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 125,
+      "title": "feat(bench): repository-analysis task ingest-analysis + versioned analysis prompt",
+      "state": "closed",
+      "stage": "historical; no reopening"
+    },
+    {
+      "id": 126,
+      "title": "feat(selfdev): Lead pipeline binding capture, staging, copy and settlement to one custody record",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 127,
+      "title": "feat(selfdev): integrate #97 scope history into the Lead pipeline",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 128,
+      "title": "integration(selfdev): candidate #110 → #126 → #127 (with #97) on main 9a3f14d",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 129,
+      "title": "feat(selfdev): attended-pilot wiring of the pipeline to the native task store",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 130,
+      "title": "feat(assurance): EXP-12 T0 observation harness with controls (#11)",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 134,
+      "title": "fix(selfdev): close gaps from fresh-context reviews of #97/#110/#126/#127",
+      "state": "open",
+      "stage": "F3"
+    },
+    {
+      "id": 138,
+      "title": "docs: completed Hermes calculator post-mortem and performance priorities",
+      "state": "open",
+      "stage": "F0"
+    },
+    {
+      "id": 139,
+      "title": "fix(runner): candidate files must not replace the independent verifier's modules",
+      "state": "open",
+      "stage": "F0"
+    },
+    {
+      "id": 140,
+      "title": "feat(selfdev): first attended D1 pilot pack (d1-schema-index) with held-out verifier and runbook",
+      "state": "closed",
+      "stage": "F3"
+    },
+    {
+      "id": 142,
+      "title": "docs: external solutions for efficient verified local coding",
+      "state": "open",
+      "stage": "F1F2"
+    }
+  ],
+  "open_unclassified": []
+}
