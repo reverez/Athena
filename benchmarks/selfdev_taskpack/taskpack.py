@@ -81,6 +81,13 @@ def paths(values, label):
     require(not any("/".join(p.split("/")[:i]) in keys
                     for p in folded for i in range(1, len(p.split("/")))),
             f"file/directory collision in {label}")
+    spellings = {}
+    for name in values:
+        parts = name.split("/")
+        for i in range(1, len(parts)):
+            folder = "/".join(parts[:i])
+            spellings.setdefault(folder.lower(), set()).add(folder)
+    require(all(len(v) == 1 for v in spellings.values()), f"case-aliased directory in {label}")
     return set(values)
 
 

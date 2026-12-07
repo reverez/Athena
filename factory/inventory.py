@@ -27,6 +27,47 @@ class Limits:
                 raise ScopeError("capture limits must be positive integers")
 
 
+ERROR_HANDLE_EOF = 38
+
+
+def extra_streams(path):
+    """Named (alternate) data streams on a file or directory; NTFS only, empty elsewhere.
+
+    The content inventory covers only the default stream, and the native workspace copy carries named
+    streams along, so a hidden stream would travel unreviewed. Fails closed if streams cannot be listed.
+    """
+    if os.name != "nt":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class FindStreamData(ctypes.Structure):
+        _fields_ = [("StreamSize", ctypes.c_longlong), ("cStreamName", ctypes.c_wchar * 296)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.FindFirstStreamW.restype = wintypes.HANDLE
+    k32.FindFirstStreamW.argtypes = (wintypes.LPCWSTR, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    k32.FindNextStreamW.argtypes = (wintypes.HANDLE, ctypes.c_void_p)
+    k32.FindClose.argtypes = (wintypes.HANDLE,)
+    data = FindStreamData()
+    handle = k32.FindFirstStreamW(str(path), 0, ctypes.byref(data), 0)
+    if handle in (None, wintypes.HANDLE(-1).value):
+        if ctypes.get_last_error() == ERROR_HANDLE_EOF:
+            return []
+        raise ScopeError("data streams could not be listed")
+    names = []
+    try:
+        while True:
+            names.append(data.cStreamName)
+            if not k32.FindNextStreamW(handle, ctypes.byref(data)):
+                if ctypes.get_last_error() != ERROR_HANDLE_EOF:
+                    raise ScopeError("data streams could not be listed")
+                break
+    finally:
+        k32.FindClose(handle)
+    return [n for n in names if n != "::$DATA"]
+
+
 def plain(st):
     return not (stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & REPARSE)
 
@@ -61,6 +102,11 @@ def assert_dir(path):
     if not plain(st) or not stat.S_ISDIR(st.st_mode):
         raise ScopeError("workspace directory is a link, reparse point or non-directory")
     return st
+
+
+def no_streams(path):
+    if extra_streams(path):
+        raise ScopeError("alternate data stream in workspace")
 
 
 def check_root(root):
@@ -109,6 +155,7 @@ def capture_once(root, limits):
     while stack:
         folder = stack.pop()
         initial = assert_dir(folder)
+        no_streams(folder)
         rel_dir = folder.relative_to(root).as_posix()
         directories[rel_dir] = directory_identity(initial)
         with os.scandir(folder) as entries:
@@ -127,6 +174,7 @@ def capture_once(root, limits):
                 st = path.lstat()
                 if not plain(st):
                     raise ScopeError("link or reparse point in workspace")
+                no_streams(path)
                 if stat.S_ISDIR(st.st_mode):
                     stack.append(path)
                 else:

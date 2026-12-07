@@ -116,5 +116,52 @@ class RuntimeHandoffTests(unittest.TestCase):
             review_staging({**self.staged, "submission_authorized": True}, **self.options())
 
 
+class CopyObjectFindingTests(unittest.TestCase):
+    """Fresh-context review of #110: links and streams in the stage or the native copy (M1, M2, S4)."""
+    setUp = RuntimeHandoffTests.setUp
+    prepare_source = RuntimeHandoffTests.prepare_source
+    options = RuntimeHandoffTests.options
+    copy = RuntimeHandoffTests.copy
+    review = RuntimeHandoffTests.review
+
+    def test_hard_link_in_the_copy_is_refused(self):
+        import os
+        self.copy()
+        os.link(self.workspace / "docs/example.md", self.parent / "outside-name.md")
+        with self.assertRaises(ExportError):
+            self.review()
+
+    def test_junction_in_the_copy_is_refused(self):
+        import _winapi
+        import shutil
+        self.copy()
+        target = self.parent / "elsewhere-utils"
+        shutil.copytree(self.workspace / "utils", target)
+        shutil.rmtree(self.workspace / "utils")
+        _winapi.CreateJunction(str(target), str(self.workspace / "utils"))
+        self.addCleanup(lambda: (self.workspace / "utils").exists() and (self.workspace / "utils").rmdir())
+        with self.assertRaises(ExportError):
+            self.review()
+
+    def test_alternate_data_streams_are_refused(self):
+        # The native copy carries named streams along; neither the stage nor the copy may hold one.
+        with open(str(self.source / "docs" / "example.md") + ":hidden", "wb") as stream:
+            stream.write(b"HIDDEN PAYLOAD")
+        with self.assertRaisesRegex(ExportError, "alternate data stream"):
+            review_staging(self.staged, **self.options())
+        self.copy()
+        with open(str(self.workspace / "docs" / "example.md") + ":hidden", "rb") as stream:
+            self.assertEqual(stream.read(), b"HIDDEN PAYLOAD")  # what the native copy does
+        with self.assertRaisesRegex(ExportError, "alternate data stream"):
+            self.review()
+
+    def test_directory_stream_in_the_copy_is_refused(self):
+        self.copy()
+        with open(str(self.workspace / "utils") + ":dirhidden", "wb") as stream:
+            stream.write(b"H")
+        with self.assertRaisesRegex(ExportError, "alternate data stream"):
+            self.review()
+
+
 if __name__ == "__main__":
     unittest.main()

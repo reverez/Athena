@@ -25,6 +25,7 @@ def example():
     p, b, c, options, task = fixture_receipt()
     simple_task, session, observer = settlement_fixture()
     task["session_cleanup"] = simple_task["session_cleanup"]
+    task.update(created=simple_task["created"], updated=simple_task["updated"])
     expected_id = options.pop("expected_task_id")
     observer["task_id"] = expected_id
     return p, b, c, options, task, session, observer

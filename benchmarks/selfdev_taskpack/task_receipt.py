@@ -9,6 +9,20 @@ from hermeslab import workflows
 TASK_ID = re.compile(r"t-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}")
 MUTABLE = {"status", "attempts", "model", "route_reason", "started", "finished",
            "result", "feedback", "model_override", "notes"}
+# Every top-level key the native runtime writes into task.json. Anything else (for example an
+# "applied_to_source" claim) is refused rather than ignored.
+TASK_KEYS = frozenset(("schema", "id", "created", "updated", "objective", "workflow", "mode", "source",
+                       "workspace", "source_copy", "acceptance", "criteria", "permissions",
+                       "independent_check", "status", "runner", "steps", "result", "error",
+                       "approved_gates", "awaiting_gate", "session_cleanup", "warnings"))
+
+
+def same(a, b):
+    """Type-strict equality: canonical digests distinguish 0/False, 1/True and 1/1.0."""
+    try:
+        return pack_digest(a) == pack_digest(b)
+    except (TypeError, ValueError):
+        return False
 
 
 def review_task_receipt(pack, baseline, candidate, *, pack_options, draft,
@@ -29,6 +43,7 @@ def review_task_receipt(pack, baseline, candidate, *, pack_options, draft,
     require(isinstance(task, dict) and task.get("id") == expected_task_id
             and type(task.get("schema")) is int and task["schema"] == 1,
             "task identity mismatch")
+    require(set(task) <= TASK_KEYS, "unexpected task fields:" + ",".join(sorted(set(task) - TASK_KEYS)))
     require(task.get("status") == "done" and "runner" in task and task["runner"] is None
             and task.get("error") is None and not task.get("warnings"),
             "task not settled successfully")
@@ -38,14 +53,19 @@ def review_task_receipt(pack, baseline, candidate, *, pack_options, draft,
     require(isinstance(draft, dict) and matches(SHA, expected_draft_sha256)
             and pack_digest(draft) == expected_draft_sha256, "draft pin mismatch")
     for key in ("objective", "workflow", "mode", "acceptance", "criteria", "permissions"):
-        require(key in draft and task.get(key) == draft[key], "task draft mismatch:" + key)
+        require(key in draft and key in task and same(task[key], draft[key]), "task draft mismatch:" + key)
     require(task["mode"] == "supervised" and task["workflow"] == "feature",
             "unsupported workflow")
     gates = task.get("approved_gates")
-    require(isinstance(gates, list) and "decomposition" in gates,
-            "missing declared decomposition review")
-    evaluator = pack_options["private_reference"]["evaluator_sha256"]
-    require(task.get("independent_check") == {"sha256": evaluator},
+    require(isinstance(gates, list) and gates == ["decomposition"] and task.get("awaiting_gate") is None,
+            "approved gates must be exactly the declared decomposition review")
+    copied = task.get("source_copy")
+    require(isinstance(copied, dict) and copied.get("skipped_large") == [],
+            "the native copy skipped source files")
+    private = pack_options.get("private_reference") if isinstance(pack_options, dict) else None
+    require(isinstance(private, dict) and matches(SHA, private.get("evaluator_sha256")),
+            "private evaluator reference required")
+    require(same(task.get("independent_check"), {"sha256": private["evaluator_sha256"]}),
             "task evaluator pin mismatch")
     expected_steps = workflows.with_independent_check(draft["steps"])
     steps = task.get("steps")
@@ -56,9 +76,10 @@ def review_task_receipt(pack, baseline, candidate, *, pack_options, draft,
         require(isinstance(step, dict), "malformed task step")
         # Compare all immutable fields, including absence of unexpected semantic
         # fields. Dynamic runner metadata is not an authorization mechanism.
-        require({k: v for k, v in step.items() if k not in MUTABLE}
-                == {k: v for k, v in expected.items() if k not in MUTABLE},
+        require(same({k: v for k, v in step.items() if k not in MUTABLE},
+                     {k: v for k, v in expected.items() if k not in MUTABLE}),
                 "step contract mismatch:" + expected["id"])
+        require(not step.get("model_override"), "model override outside the reviewed routing:" + expected["id"])
         require(step.get("status") == "done" and type(step.get("attempts")) is int
                 and 1 <= step["attempts"] <= expected["max_attempts"],
                 "step unfinished or attempt cap exceeded:" + expected["id"])

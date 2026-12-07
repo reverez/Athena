@@ -27,8 +27,9 @@ VERIFIER = b"print('1/1 requirements passed')\n"
 
 
 def read_tree(root):
-    root = Path(root)
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    """The bounded capture the pilot uses: no links, reparse points, hard links or case aliases."""
+    from pilot import observe
+    return observe(root)
 
 
 class HistoryTests(unittest.TestCase):
@@ -129,11 +130,14 @@ class HistoryTests(unittest.TestCase):
         artifacts, digest = self.run_task(task, workspace, out_of_scope=out_of_scope, verify_writes=verify_writes)
         if settlement:
             task["session_cleanup"] = settlement_fixture()[0]["session_cleanup"]
+            task["updated"] = self.at(task, 150)
         raw = json.dumps(task).encode("utf-8")  # the final receipt, pinned once by the reviewer
         final = read_tree(workspace)
         ctx = final[pipeline.CONTEXT]
-        finish_pin = pipeline.close_attempt(prep["record"], prep["record_sha256"], run, run_pin, task,
+        finish_pin = pipeline.close_attempt(prep["record"], prep["record_sha256"], run, run_pin, task_raw=raw,
+                                            task_pin=sha(raw), verifier_bytes=VERIFIER,
                                             attempt_dir=self.state / "attempts", final=final)
+        self.finish_pin, self.final = finish_pin, final
         hist = pipeline.review_history(prep["record"], prep["record_sha256"], run, run_pin, task_raw=raw,
                                        task_pin=sha(raw), verifier_bytes=VERIFIER,
                                        transition_dir=self.state / "transitions",
@@ -146,12 +150,24 @@ class HistoryTests(unittest.TestCase):
                     delivery_pins={k: sha(v) for k, v in artifacts.items()})
         if settlement:
             evidence = self.settlement({"task_pin": sha(raw)})
+            session = json.loads(evidence["session_raw"])
+            session.update(started=self.at(task, 60), ready_at=self.at(task, 61), ended=self.at(task, 120))
+            evidence["session_raw"] = json.dumps(session).encode("utf-8")
+            evidence["session_pin"] = sha(evidence["session_raw"])
             observer = json.loads(evidence["observer_raw"])
+            observer.update(slot_started=self.at(task, -30), slot_ended=self.at(task, 160),
+                            observed_at=self.at(task, 170), session_sha256=evidence["session_pin"])
             observer["task_id"] = task["id"]
             evidence["observer_raw"] = json.dumps(observer).encode("utf-8")
             evidence["observer_pin"] = sha(evidence["observer_raw"])
             args["settlement"] = evidence
         return prep, task, run, run_pin, hist, args
+
+    @staticmethod
+    def at(task, seconds):
+        import datetime
+        return (datetime.datetime.fromisoformat(task["created"])
+                + datetime.timedelta(seconds=seconds)).isoformat(timespec="seconds")
 
     def settle(self, prep, run, run_pin, args, **changes):
         return pipeline.settle_projected(prep["record"], prep["record_sha256"], run, run_pin, self.pack,
@@ -163,7 +179,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(hist["report"]["inspect_status"], "initial_transition_matched")
         self.assertEqual(hist["report"]["settled_scoped_steps"], ["implement"])
         report = self.settle(prep, run, run_pin, args)
-        self.assertEqual(report["status"], "settled_review_required")
+        self.assertEqual(report["status"], "settled_with_history_review_required")
         self.assertEqual(report["review"]["changed_paths"], ["docs/example.md"])
         self.assertEqual(report["history_sha256"], hist["history_sha256"])
         self.assertFalse(report["promotion_authorized"])
@@ -318,13 +334,29 @@ class HistoryTests(unittest.TestCase):
         task, workspace, _ = self.create(prep)
         self.inspect(task)
         opened = self.open(prep, task, workspace)
+        def close(run=opened["run"], run_pin=opened["run_sha256"], receipt=task, attempt_dir=None):
+            raw = json.dumps(receipt).encode("utf-8")
+            return pipeline.close_attempt(prep["record"], prep["record_sha256"], run, run_pin, task_raw=raw,
+                                          task_pin=sha(raw), verifier_bytes=VERIFIER,
+                                          attempt_dir=attempt_dir or self.state / "attempts",
+                                          final=read_tree(workspace))
         with self.assertRaisesRegex(PipelineError, "finished"):
-            pipeline.close_attempt(prep["record"], prep["record_sha256"], opened["run"], opened["run_sha256"],
-                                   task, attempt_dir=self.state / "attempts", final=read_tree(workspace))
-        edited = dict(opened["run"], agent_step="other")
+            close()
         with self.assertRaisesRegex(PipelineError, "retained pin"):
-            pipeline.close_attempt(prep["record"], prep["record_sha256"], edited, opened["run_sha256"],
-                                   task, attempt_dir=self.state / "attempts", final=read_tree(workspace))
+            close(run=dict(opened["run"], agent_step="other"))
+        done = copy.deepcopy(task)
+        for step in done["steps"]:
+            step.update(status="done", attempts=1)
+        done.update(status="done", runner=None)
+        with self.assertRaisesRegex(PipelineError, "one agent attempt"):
+            close(receipt=dict(done, steps=[dict(s, attempts=True) for s in done["steps"]]))
+        with self.assertRaisesRegex(PipelineError, "another task"):
+            close(receipt=dict(done, id="t-20261207-000000-ffff"))
+        with self.assertRaisesRegex(PipelineError, "frozen plan"):
+            close(receipt=dict(done, source=str(self.tmp)))
+        with self.assertRaisesRegex(PipelineError, "attempt_dir differs"):
+            close(receipt=done, attempt_dir=self.state / "transitions")
+        self.assertEqual(list((self.state / "attempts").glob("*.finish.json")), [])
 
     # settle_projected
     def test_settle_refuses_inventory_change_after_history(self):
@@ -390,6 +422,93 @@ class HistoryTests(unittest.TestCase):
         prep, task, run, run_pin, hist, args = self.full_chain()
         with self.assertRaisesRegex(PipelineError, "another task"):
             self.settle(prep, run, run_pin, args, task_id="t-20261207-000000-ffff")
+
+    # adversarial review findings (fresh-context review of 78d8056)
+    def test_freeze_refuses_aliases_of_the_native_workspace(self):
+        import _winapi
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep, freeze=False)
+        task_dir = workspace.parent
+        alias = self.tmp / "alias" / task["id"]
+        alias.parent.mkdir()
+        _winapi.CreateJunction(str(task_dir), str(alias))
+        self.addCleanup(lambda: alias.exists() and alias.rmdir())
+        for name, path in (("junction", str(alias / "workspace")),
+                           ("unresolved", str(task_dir) + "\.\workspace"),
+                           ("case", str(workspace).swapcase())):
+            with self.subTest(name), self.assertRaisesRegex(PipelineError, "native task directory"):
+                self.freeze(prep, dict(task, workspace=path))
+        with self.assertRaisesRegex(PipelineError, "record's stage"):
+            self.freeze(prep, dict(task, source=task["source"] + "\\."))
+        with self.assertRaisesRegex(PipelineError, "private reference"):
+            pipeline.freeze_task(
+                prep["record"], prep["record_sha256"], prep["staged"], task, prep["draft"],
+                dict(self.private, reviewer_id="other"), verifier_bytes=VERIFIER)
+
+    def test_receipt_directories_are_distinct_outside_the_task_and_recorded(self):
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep)
+        self.inspect(task)
+        with self.assertRaisesRegex(PipelineError, "receipt directories"):
+            self.open(prep, task, workspace, attempt_dir=self.state / "transitions")
+        inside = workspace.parent / "receipts"
+        inside.mkdir()
+        with self.assertRaisesRegex(PipelineError, "receipt directories"):
+            self.open(prep, task, workspace, attempt_dir=inside)
+        opened = self.open(prep, task, workspace)
+        self.assertEqual(opened["run"]["attempt_dir"], str((self.state / "attempts").resolve()))
+
+    def test_run_and_prepared_records_are_bound_to_their_custody_record(self):
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep)
+        self.inspect(task)
+        prepared = dict(self.frozen["prepared"], record_sha256="0" * 64)
+        with self.assertRaisesRegex(PipelineError, "another custody record"):
+            self.open(prep, task, workspace, frozen={"prepared": prepared, "prepared_sha256": pack_digest(prepared)})
+        opened = self.open(prep, task, workspace)
+        run = dict(opened["run"], record_sha256="0" * 64)
+        done = copy.deepcopy(task)
+        raw = json.dumps(done).encode("utf-8")
+        with self.assertRaisesRegex(PipelineError, "another custody record"):
+            pipeline.review_history(prep["record"], prep["record_sha256"], run, pack_digest(run), task_raw=raw,
+                                    task_pin=sha(raw), verifier_bytes=VERIFIER,
+                                    transition_dir=self.state / "transitions", attempt_dir=self.state / "attempts",
+                                    finish_sha256="0" * 64, context_bytes=b"x", final={"a": b"b"})
+
+    def test_history_review_refuses_wrong_finish_context_final_or_task(self):
+        prep, task, run, run_pin, hist, args = self.full_chain()
+        raw = args["task_raw"]
+
+        def review(**changes):
+            kw = dict(task_raw=raw, task_pin=sha(raw), verifier_bytes=VERIFIER,
+                      transition_dir=self.state / "transitions", attempt_dir=self.state / "attempts",
+                      finish_sha256=self.finish_pin, context_bytes=args["context_bytes"], final=self.final)
+            kw.update(changes)
+            return pipeline.review_history(prep["record"], prep["record_sha256"], run, run_pin, **kw)
+        self.assertEqual(review()["history_sha256"], hist["history_sha256"])
+        for name, changes in (("finish", dict(finish_sha256="0" * 64)),
+                              ("context", dict(context_bytes=b"other context\n")),
+                              ("final", dict(final={**self.final, "docs/example.md": b"later\n"}))):
+            with self.subTest(name), self.assertRaises(ScopeError):
+                review(**changes)
+        other = json.dumps(dict(task, id="t-20261207-000000-ffff")).encode("utf-8")
+        with self.assertRaisesRegex(PipelineError, "another task"):
+            review(task_raw=other, task_pin=sha(other))
+        duplicated = b'{"status": "running", ' + raw[1:]
+        with self.assertRaisesRegex(PipelineError, "strict JSON"):
+            review(task_raw=duplicated, task_pin=sha(duplicated))
+
+    def test_settle_statuses_distinguish_the_history_path(self):
+        prep, task, run, run_pin, hist, args = self.full_chain()
+        report = self.settle(prep, run, run_pin, args)
+        self.assertEqual(report["status"], "settled_with_history_review_required")
+        self.assertTrue(report["history_reviewed"])
+
+    def test_private_digest_is_canonical_or_refused(self):
+        with self.assertRaisesRegex(PipelineError, "canonical"):
+            pipeline.private_digest({"x": float("nan")})
+        with self.assertRaisesRegex(PipelineError, "canonical"):
+            pipeline.private_digest({"x": object()})
 
 
 if __name__ == "__main__":

@@ -94,8 +94,9 @@ class PipelineTests(unittest.TestCase):
         task = {**{k: copy.deepcopy(draft[k]) for k in
                    ("objective", "workflow", "mode", "acceptance", "criteria", "permissions")},
                 "schema": 1, "id": TASK_ID, "status": "done", "runner": None, "error": None,
+                "created": "2026-12-06T15:09:30+00:00", "updated": "2026-12-06T15:11:00+00:00",
                 "result": {"verified": True, "warnings": []}, "approved_gates": ["decomposition"],
-                "steps": steps, "independent_check": {"sha256": self.private["evaluator_sha256"]},
+                "steps": steps, "independent_check": {"sha256": self.private["evaluator_sha256"]}, "source_copy": {"bytes": 0, "skipped_large": []},
                 "session_cleanup": settlement_fixture()[0]["session_cleanup"]}
         raw = json.dumps(task).encode("utf-8")
         return dict(baseline=base, candidate=cand, candidate_inventory_sha256=pack_digest(cand_map),

@@ -13,6 +13,7 @@ def raw(value):
 
 def fixture():
     task = {"id": ID, "schema": 1, "status": "done", "runner": None, "error": None,
+            "created": "2026-12-06T15:09:30+00:00", "updated": "2026-12-06T15:11:00+00:00",
             "result": {"verified": True, "warnings": []},
             "session_cleanup": {"status": "stopped", "ok": True, "receipt": REF, "abort": None}}
     session = {"receipt_written": True, "cleanup_ok": True, "lease_released": True,
@@ -96,6 +97,42 @@ class SettlementTests(unittest.TestCase):
             t, s, o = fixture()
             with self.assertRaises(Invalid):
                 check(t, s, o | patch)
+
+
+class SettlementReviewFindingTests(unittest.TestCase):
+    """Fresh-context review of #110 (separate Claude agent; self-review, not external review)."""
+
+    def test_observer_must_bind_the_session_bytes(self):
+        # M4: an observer declaration about other session bytes.
+        t, s, o = fixture()
+        tb, sb = raw(t), raw(s)
+        ob = raw(dict(o, task_sha256=sha(tb), session_sha256=sha(sb + b" ")))
+        with self.assertRaisesRegex(Invalid, "observer evidence binding"):
+            review(tb, sb, ob, task_pin=sha(tb), session_pin=sha(sb), observer_pin=sha(ob),
+                   expected_task_id=ID, expected_receipt_path=REF)
+
+    def test_session_interval_order(self):
+        # M14: ready before start.
+        t, s, o = fixture()
+        with self.assertRaisesRegex(Invalid, "session interval"):
+            check(t, s | {"ready_at": "2026-12-06T15:09:59+00:00"}, o)
+
+    def test_session_and_slot_must_fall_within_the_task_lifetime(self):
+        # S1: settlement evidence from another time is not this task's.
+        old = {"started": "2025-01-01T00:00:00+00:00", "ready_at": "2025-01-01T00:00:01+00:00",
+               "ended": "2025-01-01T00:01:00+00:00"}
+        slot = {"slot_started": "2024-12-31T23:59:00+00:00", "slot_ended": "2025-01-01T00:01:01+00:00",
+                "observed_at": "2025-01-01T00:01:02+00:00"}
+        for name, (tc, sc, oc) in {
+                "old session and slot": ({}, old, slot),
+                "task created after the session started": ({"created": "2026-12-06T15:10:30+00:00"}, {}, {}),
+                "task updated before the session ended": ({"updated": "2026-12-06T15:10:30+00:00"}, {}, {}),
+                "task updated after the slot": ({"updated": "2026-12-06T15:11:05+00:00"}, {}, {}),
+                "no task times": ({"created": None}, {}, {})}.items():
+            with self.subTest(name):
+                t, s, o = fixture()
+                with self.assertRaises(Invalid):
+                    check(t | tc, s | sc, o | oc)
 
 
 if __name__ == "__main__":
