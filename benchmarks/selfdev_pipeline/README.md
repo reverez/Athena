@@ -45,6 +45,53 @@ Not covered: task-lock and workspace custody; authenticated receipts; physical c
 pause; Release A/T0 acceptance. The tests supply workspace byte maps (their tree reader follows file
 links); a bounded live inventory capture that refuses links and hardlinks is separate pilot wiring.
 
+## Attended-pilot wiring (`pilot.py`)
+
+`pipeline.py` reviews byte maps that a trusted caller supplies. `pilot.py` is that caller for one attended
+task. It observes everything from disk and keeps each result in a write-once custody directory:
+
+| Step | Operator before it | What it does |
+|---|---|---|
+| `start` | reviewed pack, policy, registry, private reference and their pins | `prepare`; retains the inputs, record, draft and stage |
+| `create` | none | native `tasks.create` from the reviewed draft (the Lead creates the task, not the agent), then `freeze_task` on the published `task.json` |
+| `gate` | `hermeslab task run <id>` to the decomposition gate | bounded capture of the workspace, `open_attempt` on the published task; retains the context bytes and run record |
+| `review` | `hermeslab task approve <id>`, run to completion | `close_attempt` and `review_history` on the published final `task.json` bytes; retains those bytes |
+| `settle` | none | requires the published task unchanged since review, captures the workspace, the native deliverables and candidate digest, the baseline, and the workspace again, then `settle_projected` |
+
+    python benchmarks/selfdev_pipeline/pilot.py start --custody <dir> --pack pack.json --pack-sha256 <pin> --policy policy.json --registry registry.json --registry-sha256 <pin> --private-reference private.json --repo <repo> --scratch <dir>
+    python benchmarks/selfdev_pipeline/pilot.py create --custody <dir> --verifier verifier.py
+    python benchmarks/selfdev_pipeline/pilot.py gate --custody <dir> --verifier verifier.py
+    python benchmarks/selfdev_pipeline/pilot.py review --custody <dir> --verifier verifier.py
+    python benchmarks/selfdev_pipeline/pilot.py settle --custody <dir> --verifier verifier.py --python-executable <interpreter>
+
+Capture uses `factory.inventory` (two bounded passes, refusing links, reparse points, hard links and
+case aliases), then reads each file's bytes, checks them against the inventory and captures once more.
+Single files (task, verifier, deliverables, custody entries) are read only as plain single-link files.
+The custody directory must be disjoint from the task store, the repository and the staging parent.
+
+Not provided: protection of the custody directory from other local writers (it is a plain directory),
+process quiescence during a step, runner execution, gate approval, inference, cleanup and promotion.
+This wiring was not run live. 15 offline tests (`test_pilot.py`) drive it against the native task store
+on disk:
+- real `tasks.create`, `runner.do_inspect`, `runner.do_deliver` and `tasks.save`;
+- a scripted agent edit and scripted verification verdicts.
+
+They refuse:
+- custody inside the task store;
+- a repeated step, or a step run out of order;
+- a hard link in the workspace;
+- a task edited after `create`;
+- an out-of-scope edit;
+- a task re-published after review;
+- workspace drift after review;
+- edited deliverables;
+- edited retained context, or an edited custody entry;
+- a published task carrying another task's ID;
+- capture races (simulated);
+- hard-linked single files.
+
+Each of the nine checks in `pilot.py` was disabled in turn, and a test caught every one.
+
 Run from the repository root (the history tests also need `psutil`, as in CI):
 
     python -B -m unittest discover -s benchmarks/selfdev_pipeline -p "test_*.py" -v
