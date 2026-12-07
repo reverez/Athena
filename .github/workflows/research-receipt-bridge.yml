@@ -1,0 +1,22 @@
+name: Research receipt bridge controls
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/research_receipt_bridge/**'
+      - '.github/workflows/research-receipt-bridge.yml'
+  push:
+    paths:
+      - 'benchmarks/research_receipt_bridge/**'
+      - '.github/workflows/research-receipt-bridge.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/research_receipt_bridge -p "test_*.py" -v
