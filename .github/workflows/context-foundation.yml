@@ -1,0 +1,22 @@
+name: Context fixture foundation
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/context_foundation/**'
+      - '.github/workflows/context-foundation.yml'
+  push:
+    paths:
+      - 'benchmarks/context_foundation/**'
+      - '.github/workflows/context-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s benchmarks/context_foundation -p "test_*.py" -v
