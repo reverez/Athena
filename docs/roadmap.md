@@ -1,5 +1,7 @@
 # Adaptive roadmap
 
+> **Implementation order (7 December 2026):** Follow the [foundation-first execution order](strategy/foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29). The original milestone, phase and package IDs below are retained for traceability; their numerical sequence is not a dispatch queue. Existing evidence, acceptance criteria and safety/owner gates remain unchanged.
+
 The order below is a recommendation based on the recorded baseline, not an immutable project plan. Reprioritize when evidence changes. Link new directions to the idea and decision registers.
 
 ## M0 — feasibility (bounded scope achieved)

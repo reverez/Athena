@@ -1,5 +1,7 @@
 # Product milestone foundations — implementation and acceptance preparation
 
+> **Implementation order (7 December 2026):** Follow the [foundation-first execution order](foundation-first-execution-order.md) and [master tracker #29](https://github.com/reverez/Athena/issues/29). The original milestone, phase and package IDs below are retained for traceability; their numerical sequence is not a dispatch queue. Existing evidence, acceptance criteria and safety/owner gates remain unchanged.
+
 Status: **proposed implementation preparation**, 2026-12-06. This is not a release verdict, authorization to run inference, or an alternative tracker. The canonical product roadmap and ownership remain in [#29](https://github.com/reverez/Athena/issues/29); existing issue acceptance criteria take precedence. The historical [roadmap](../roadmap.md) uses different numbering. Read [target architecture](target-architecture.md), [evaluation](../evaluation.md), [Git workflow](../git-workflow.md) and [safety policy](../safety-policy.md) before implementation.
 
 ## 1. Integration spine and order
