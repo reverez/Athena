@@ -161,4 +161,7 @@ field. `review_task` and `review_inspected_task` take `terminal=True` to review 
 finish receipt and history review happen after the task finishes, and any later write by verification
 or delivery outside the agent's allowed files makes the attempt ineligible. `terminal=True` never makes a
 task resumable. The default (`terminal=False`) keeps the recovery profile unchanged. The Lead pipeline in
-`benchmarks/selfdev_pipeline` drives these calls; the history profile admits one agent attempt.
+`benchmarks/selfdev_pipeline` drives these calls; the history profile admits one agent attempt. It
+freezes the plan with `freeze_plan` right after task creation, on the pristine task, after reviewing the
+workspace and baseline copies the task names, and requires that pin at the gate; the finished-task review
+reads the exact final task receipt bytes, and settlement requires those same bytes.

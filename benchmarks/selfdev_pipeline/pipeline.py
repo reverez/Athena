@@ -18,11 +18,16 @@ With the #97 scope history, the chain also records the coordinator's inspect tra
 agent attempt, reviews the finished task's history and projects the full workspace inventory to
 source-only delivery before settle:
 
-    open_attempt     at the supervised decomposition gate (inspect done, agent not started): records the exact
-                     inspect transition and opens the agent-attempt receipt; returns the run record and its pin
+    freeze_task      right after task creation, before any step runs: the copy review on the task's own
+                     workspace and baseline, then the pristine static plan frozen into a prepared-task record
+    open_attempt     at the supervised decomposition gate (inspect done, agent not started): the task must still
+                     match the frozen plan; records the exact inspect transition and opens the agent-attempt
+                     receipt; returns the run record and its pin
     close_attempt    after the task finishes: writes the agent-attempt finish receipt from the final inventory
-    review_history   #97 finished-task review of plan, inspect transition and attempt history
-    settle_projected scope projection of the full inventory to source-only bytes, then settle
+    review_history   #97 finished-task review of the exact final task receipt bytes; returns a history pin that
+                     binds those bytes, the run record and the report
+    settle_projected the same receipt bytes and static plan required, scope projection of the full inventory to
+                     source-only bytes, then settle
 
 This is reviewer tooling, not a runner. It never creates, publishes, runs or applies a task, starts
 inference, cleans up, or authorizes anything: every result carries submission/publication/promotion
@@ -52,13 +57,15 @@ from task_receipt import review_task_receipt  # noqa: E402
 from composition import review_completed_slot  # noqa: E402
 from scope_projection import CONTEXT, project  # noqa: E402
 from factory.scope_audit import manifest_digest  # noqa: E402
-from factory.scope_plan import STEP_STATIC, plan_digest  # noqa: E402
+from factory.scope_plan import STEP_STATIC, freeze_plan, plan_digest  # noqa: E402
 from factory.scope_inspect import record_inspect, review_inspected_task  # noqa: E402
 from factory.scope_receipts import begin, finish  # noqa: E402
 from hermeslab.workflows import with_independent_check  # noqa: E402
 
 RECORD_SCHEMA = "athena.selfdev-custody-record.v1"
+PREPARED_SCHEMA = "athena.selfdev-prepared-task.v1"
 RUN_SCHEMA = "athena.selfdev-run-record.v1"
+HISTORY_SCHEMA = "athena.selfdev-history-binding.v1"
 DRAFT_TASK_FIELDS = ("objective", "workflow", "mode", "acceptance", "criteria", "permissions")
 POLICY_KEYS = {"source_paths", "writable_paths", "check_ids", "max_agent_turns"}
 SETTLEMENT_KEYS = {"session_raw", "session_pin", "observer_raw", "observer_pin", "receipt_path"}
@@ -149,7 +156,8 @@ def prepare(pack, *, expected_pack_sha256, policy, check_registry, expected_regi
     return {"status": "prepared_review_required", "record": record, "record_sha256": record_digest(record),
             "draft": reviewed["draft"], "staged": staged, "submission_authorized": False,
             "remaining": ["owner authorization of the live slot (Release A/T0)",
-                          "task creation from the draft through the managed launcher, then check_copy",
+                          "task creation from the draft through the managed launcher, then check_copy "
+                          "(freeze_task with the #97 history)",
                           "independent retention of the record and its pin outside candidate custody"]}
 
 
@@ -235,15 +243,23 @@ def _static_steps(steps):
     return [{k: v for k, v in s.items() if k in STEP_STATIC} for s in steps]
 
 
-def open_attempt(record, record_sha256, task, draft, private_reference, *, verifier_bytes,
-                 transition_dir, attempt_dir, after_inspect, context_bytes):
-    """At the supervised decomposition gate: inspect done, agent not started, gate not yet approved.
+def _check_prepared(record, record_sha256, prepared, prepared_sha256, task_id):
+    _check_record(record, record_sha256)
+    require(isinstance(prepared, dict) and prepared.get("schema") == PREPARED_SCHEMA and _is_sha(prepared_sha256)
+            and pack_digest(prepared) == prepared_sha256, "prepared-task record differs from its retained pin")
+    require(prepared.get("record_sha256") == record_sha256, "prepared task belongs to another custody record")
+    require(prepared.get("task_id") == task_id, "prepared task record belongs to another task")
 
-    after_inspect is the full workspace {path: bytes} observed by the reviewer at the gate. The original
-    baseline is the record's frozen source, never the caller's. The task must be the draft as created
-    (static fields and the step graph with the independent check), with one agent step limited to one
-    attempt. Writes the #97 inspect transition and the agent start receipt (write-once, outside the
-    workspace) and returns the run record and its pin. The operator approves the gate afterwards.
+
+def freeze_task(record, record_sha256, staged, task, draft, private_reference, *, verifier_bytes):
+    """Right after task creation, before any step runs: bind the created task to the custody record.
+
+    The copy review runs here, on the workspace and baseline the task itself names (the runtime layout
+    <tasks>/<id>/workspace and <tasks>/<id>/baseline), so it cannot be skipped or pointed at other
+    directories. The task must be the reviewed draft with its independent check, sourced from the record's
+    stage, with one agent step limited to one attempt, and pristine (queued, no runner, no gate, every step
+    pending with zero attempts). Returns the prepared-task record and its pin: the frozen static plan
+    (identity, source, workspace, source_copy, steps) and the copy review. Retain both outside candidate custody.
     """
     _check_record(record, record_sha256)
     require(isinstance(draft, dict) and pack_digest(draft) == record["draft_sha256"], "draft differs from the record")
@@ -254,27 +270,62 @@ def open_attempt(record, record_sha256, task, draft, private_reference, *, verif
     require(isinstance(task, dict) and all(task.get(k) == draft[k] for k in DRAFT_TASK_FIELDS)
             and _static_steps(task.get("steps") or []) == _static_steps(with_independent_check(draft["steps"])),
             "task is not the reviewed draft with its independent check")
-    require(task.get("status") == "awaiting-approval" and "decomposition" not in task.get("approved_gates", []),
-            "open the attempt at the unapproved decomposition gate")
     agents = [s for s in task["steps"] if s.get("kind") == "agent"]
     require(len(agents) == 1 and agents[0].get("max_attempts") == 1
             and task["permissions"].get("max_attempts") == 1,
             "the history profile admits exactly one agent step with one attempt")
-    agent = agents[0]
-    require(sorted(agent.get("allowed_files") or []) == record["policy"]["writable_paths"],
+    require(sorted(agents[0].get("allowed_files") or []) == record["policy"]["writable_paths"],
             "agent scope differs from the record")
+    require(isinstance(task.get("source"), str)
+            and Path(task["source"]).resolve() == Path(record["stage_root"]).resolve(),
+            "task source is not the record's stage")
+    require(isinstance(task.get("workspace"), str) and isinstance(task.get("id"), str), "task workspace required")
+    workspace = Path(task["workspace"])
+    require(workspace.name == "workspace" and workspace.parent.name == task["id"],
+            "task workspace is outside the runtime task layout")
+    copy_report = check_copy(record, record_sha256, staged, workspace_root=workspace,
+                             baseline_root=workspace.parent / "baseline")
+    initial = manifest_digest(record["source_sha256"])
+    plan = freeze_plan(task, initial_sha256=initial, verifier_bytes=verifier_bytes)
+    prepared = {"schema": PREPARED_SCHEMA, "record_sha256": record_sha256, "task_id": task["id"],
+                "plan_sha256": plan, "initial_sha256": initial, "agent_step": agents[0]["id"],
+                "workspace_root": copy_report["workspace_root"], "baseline_root": copy_report["baseline_root"],
+                "copy_sha256": pack_digest(copy_report)}
+    return {"status": "frozen_review_required", "prepared": prepared, "prepared_sha256": pack_digest(prepared),
+            "execution_authorized": False,
+            "remaining": ["inspect, then open_attempt at the decomposition gate"]}
+
+
+def open_attempt(record, record_sha256, prepared, prepared_sha256, task, *, verifier_bytes,
+                 transition_dir, attempt_dir, after_inspect, context_bytes):
+    """At the supervised decomposition gate: inspect done, agent not started, gate not yet approved.
+
+    The task must still match the plan frozen by freeze_task (same task, source, workspace, copy and steps).
+    after_inspect is the full workspace {path: bytes} observed by the reviewer at the gate. The original
+    baseline is the record's frozen source, never the caller's. Writes the #97 inspect transition and the
+    agent start receipt (write-once, outside the workspace) and returns the run record and its pin. The
+    operator approves the gate afterwards.
+    """
+    require(isinstance(task, dict), "task required")
+    _check_prepared(record, record_sha256, prepared, prepared_sha256, task.get("id"))
+    require(plan_digest(task, initial_sha256=prepared["initial_sha256"], verifier_bytes=verifier_bytes)
+            == prepared["plan_sha256"], "task differs from the frozen plan")
+    require(task.get("status") == "awaiting-approval" and task.get("awaiting_gate") == "decomposition"
+            and "runner" in task and task["runner"] is None
+            and "decomposition" not in (task.get("approved_gates") or []),
+            "open the attempt at the unapproved decomposition gate with no runner")
+    agent = next(s for s in task["steps"] if s.get("id") == prepared["agent_step"])
     after = _hashes(after_inspect, "after_inspect")
     require(type(context_bytes) is bytes and after.get(CONTEXT) == sha(context_bytes),
             "context bytes differ from the observed workspace")
-    initial = manifest_digest(record["source_sha256"])
-    plan = plan_digest(task, initial_sha256=initial, verifier_bytes=verifier_bytes)
+    plan, initial = prepared["plan_sha256"], prepared["initial_sha256"]
     inspect_pin = record_inspect(task, transition_dir, expected_plan_sha256=plan, initial_sha256=initial,
                                  verifier_bytes=verifier_bytes, before=dict(record["source_sha256"]),
                                  after=after, context_bytes=context_bytes)
     start_pin = begin(attempt_dir, task_id=task["id"], step_id=agent["id"], attempt=1,
                       allowed_files=list(agent["allowed_files"]), before=after)
-    run = {"schema": RUN_SCHEMA, "record_sha256": record_sha256, "task_id": task["id"],
-           "agent_step": agent["id"], "plan_sha256": plan, "initial_sha256": initial,
+    run = {"schema": RUN_SCHEMA, "record_sha256": record_sha256, "prepared_sha256": prepared_sha256,
+           "task_id": task["id"], "agent_step": agent["id"], "plan_sha256": plan, "initial_sha256": initial,
            "inspect_sha256": inspect_pin, "context_sha256": sha(context_bytes), "start_sha256": start_pin}
     return {"status": "attempt_opened_review_required", "run": run, "run_sha256": pack_digest(run),
             "approval_authorized": False,
@@ -296,10 +347,29 @@ def close_attempt(record, record_sha256, run, run_sha256, task, *, attempt_dir, 
                   start_sha256=run["start_sha256"], after=_hashes(final, "final"), outcome="completed")
 
 
-def review_history(record, record_sha256, run, run_sha256, task, *, verifier_bytes, transition_dir,
-                   attempt_dir, finish_sha256, context_bytes, final):
-    """#97 finished-task review of the plan, inspect transition and agent attempt. Returns report and pin."""
-    require(isinstance(task, dict), "task required")
+def _final_task(task_raw, task_pin):
+    require(type(task_raw) is bytes and _is_sha(task_pin) and sha(task_raw) == task_pin,
+            "final task bytes differ from their pin")
+    try:
+        task = json.loads(task_raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise PipelineError("final task bytes are not JSON") from None
+    require(isinstance(task, dict), "final task receipt must be an object")
+    return task
+
+
+def _history_binding(run_sha256, task_pin, history_report):
+    return {"schema": HISTORY_SCHEMA, "run_sha256": run_sha256, "task_sha256": task_pin,
+            "report_sha256": pack_digest(history_report)}
+
+
+def review_history(record, record_sha256, run, run_sha256, *, task_raw, task_pin, verifier_bytes,
+                   transition_dir, attempt_dir, finish_sha256, context_bytes, final):
+    """#97 finished-task review of the exact final task receipt bytes (task_raw, pinned by the reviewer).
+
+    Returns the report, its pin and history_sha256: the pin of {run, final task bytes, report}, which
+    settle_projected requires, so settlement reviews the same receipt that passed this review."""
+    task = _final_task(task_raw, task_pin)
     _check_run(record, record_sha256, run, run_sha256, task.get("id"))
     require(_is_sha(finish_sha256), "finish receipt pin required")
     report = review_inspected_task(
@@ -308,19 +378,31 @@ def review_history(record, record_sha256, run, run_sha256, task, *, verifier_byt
         context_bytes=context_bytes, current=_hashes(final, "final"), terminal=True,
         expected=[{"step_id": run["agent_step"], "attempt": 1, "start_sha256": run["start_sha256"],
                    "finish_sha256": finish_sha256}])
-    return {"report": report, "report_sha256": pack_digest(report)}
+    return {"report": report, "report_sha256": pack_digest(report), "task_sha256": task_pin,
+            "history_sha256": pack_digest(_history_binding(run_sha256, task_pin, report))}
 
 
 def settle_projected(record, record_sha256, run, run_sha256, pack, draft, private_reference, *, baseline,
-                     before_delivery, after_delivery, history_report, history_sha256, context_bytes,
-                     runtime_candidate_sha256, task_raw, task_pin, task_id, python_executable,
+                     before_delivery, after_delivery, history_report, history_sha256, verifier_bytes,
+                     context_bytes, runtime_candidate_sha256, task_raw, task_pin, task_id, python_executable,
                      delivery_artifacts, delivery_pins, settlement=None):
-    """Project the full inventory (source plus the coordinator context only) to source bytes, then settle.
+    """Require the receipt reviewed by review_history, project the full inventory to source bytes, then settle.
 
-    before_delivery/after_delivery: full workspace {path: bytes} captured before and after delivery
-    review; they must be identical. The candidate is derived here, never supplied by the caller."""
+    history_sha256 is review_history's retained pin: task_raw must be the exact final task bytes that passed
+    the history review (terminal metadata such as source or workspace included, not only the candidate
+    files), and its static plan must still be the frozen one. before_delivery/after_delivery: full workspace
+    {path: bytes} the reviewer captures after the runtime's deliver step, at the start and end of this
+    delivery review (not before native delivery); they must be identical. The candidate is derived here,
+    never supplied by the caller."""
     _check_run(record, record_sha256, run, run_sha256, task_id)
     require(run["agent_step"] == "implement", "projection supports the reviewed implement step only")
+    task = _final_task(task_raw, task_pin)
+    require(task.get("id") == task_id, "final task receipt belongs to another task")
+    require(isinstance(history_report, dict) and _is_sha(history_sha256)
+            and pack_digest(_history_binding(run_sha256, task_pin, history_report)) == history_sha256,
+            "final task receipt or history report differs from the reviewed history")
+    require(plan_digest(task, initial_sha256=run["initial_sha256"], verifier_bytes=verifier_bytes)
+            == run["plan_sha256"], "final task static plan differs from the frozen plan")
     policy = record["policy"]
     projection = project(
         pack, baseline, before_delivery, after_delivery,
@@ -328,7 +410,8 @@ def settle_projected(record, record_sha256, run, run_sha256, pack, draft, privat
                           allowed_source_paths=list(policy["source_paths"]),
                           allowed_writable_paths=list(policy["writable_paths"]),
                           allowed_check_ids=list(policy["check_ids"]), private_reference=private_reference),
-        history_report=history_report, expected_history_sha256=history_sha256, expected_task_id=task_id,
+        history_report=history_report, expected_history_sha256=pack_digest(history_report),
+        expected_task_id=task_id,
         expected_plan_sha256=run["plan_sha256"], expected_inspect_sha256=run["inspect_sha256"],
         context_bytes=context_bytes, expected_context_sha256=run["context_sha256"],
         expected_runtime_sha256=runtime_candidate_sha256)

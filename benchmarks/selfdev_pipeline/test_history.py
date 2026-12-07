@@ -19,6 +19,7 @@ from pipeline import PipelineError  # noqa: E402
 import test_pipeline  # noqa: E402  (helpers only; its tests run from their own module)
 from test_settlement import fixture as settlement_fixture  # noqa: E402
 from taskpack import PackError, pack_digest, sha  # noqa: E402
+from export import ExportError  # noqa: E402
 from factory.scope_audit import ScopeError  # noqa: E402
 from hermeslab import context, runner, tasks, workflows  # noqa: E402
 
@@ -55,7 +56,7 @@ class HistoryTests(unittest.TestCase):
             self.addCleanup(p.stop)
 
     # the live slot, scripted
-    def create(self, prep):
+    def create(self, prep, freeze=True):
         d = copy.deepcopy(prep["draft"])  # the reviewer keeps its own draft; create shares step objects
         task = tasks.create(d["objective"], d["workflow"], d["steps"], mode=d["mode"],
                             source=prep["staged"]["source_root"], acceptance=d["acceptance"],
@@ -63,9 +64,15 @@ class HistoryTests(unittest.TestCase):
                             verifier_script=str(self.verifier_file))
         workspace = Path(task["workspace"])
         baseline = self.state / "tasks" / task["id"] / "baseline"
-        pipeline.check_copy(prep["record"], prep["record_sha256"], prep["staged"],
-                            workspace_root=workspace, baseline_root=baseline)
+        if freeze:
+            self.frozen = self.freeze(prep, task)
         return task, workspace, baseline
+
+    def freeze(self, prep, task, **changes):
+        args = dict(verifier_bytes=VERIFIER)
+        args.update(changes)
+        return pipeline.freeze_task(prep["record"], prep["record_sha256"], prep["staged"], task, prep["draft"],
+                                    self.private, **args)
 
     def inspect(self, task):
         ok, _ = runner.do_inspect(task, task["steps"][0], lambda *a, **k: None)
@@ -73,13 +80,15 @@ class HistoryTests(unittest.TestCase):
         task["steps"][0].update(status="done", attempts=1)
         task.update(status="awaiting-approval", awaiting_gate="decomposition")
 
-    def open(self, prep, task, workspace, **changes):
+    def open(self, prep, task, workspace, frozen=None, **changes):
+        frozen = frozen or self.frozen
         full = read_tree(workspace)
         args = dict(verifier_bytes=VERIFIER, transition_dir=self.state / "transitions",
                     attempt_dir=self.state / "attempts", after_inspect=full,
                     context_bytes=full[pipeline.CONTEXT])
         args.update(changes)
-        return pipeline.open_attempt(prep["record"], prep["record_sha256"], task, prep["draft"], self.private, **args)
+        return pipeline.open_attempt(prep["record"], prep["record_sha256"], frozen["prepared"],
+                                     frozen["prepared_sha256"], task, **args)
 
     def run_task(self, task, workspace, *, out_of_scope=False, verify_writes=False):
         task["approved_gates"] = ["decomposition"]
@@ -118,24 +127,24 @@ class HistoryTests(unittest.TestCase):
         opened = self.open(prep, task, workspace)
         run, run_pin = opened["run"], opened["run_sha256"]
         artifacts, digest = self.run_task(task, workspace, out_of_scope=out_of_scope, verify_writes=verify_writes)
+        if settlement:
+            task["session_cleanup"] = settlement_fixture()[0]["session_cleanup"]
+        raw = json.dumps(task).encode("utf-8")  # the final receipt, pinned once by the reviewer
         final = read_tree(workspace)
         ctx = final[pipeline.CONTEXT]
         finish_pin = pipeline.close_attempt(prep["record"], prep["record_sha256"], run, run_pin, task,
                                             attempt_dir=self.state / "attempts", final=final)
-        hist = pipeline.review_history(prep["record"], prep["record_sha256"], run, run_pin, task,
-                                       verifier_bytes=VERIFIER, transition_dir=self.state / "transitions",
+        hist = pipeline.review_history(prep["record"], prep["record_sha256"], run, run_pin, task_raw=raw,
+                                       task_pin=sha(raw), verifier_bytes=VERIFIER,
+                                       transition_dir=self.state / "transitions",
                                        attempt_dir=self.state / "attempts", finish_sha256=finish_pin,
                                        context_bytes=ctx, final=final)
-        raw = json.dumps(task).encode("utf-8")
         args = dict(baseline=read_tree(baseline), before_delivery=final, after_delivery=read_tree(workspace),
-                    history_report=hist["report"], history_sha256=hist["report_sha256"], context_bytes=ctx,
-                    runtime_candidate_sha256=digest, task_raw=raw, task_pin=sha(raw), task_id=task["id"],
-                    python_executable=sys.executable, delivery_artifacts=artifacts,
+                    history_report=hist["report"], history_sha256=hist["history_sha256"], verifier_bytes=VERIFIER,
+                    context_bytes=ctx, runtime_candidate_sha256=digest, task_raw=raw, task_pin=sha(raw),
+                    task_id=task["id"], python_executable=sys.executable, delivery_artifacts=artifacts,
                     delivery_pins={k: sha(v) for k, v in artifacts.items()})
         if settlement:
-            task["session_cleanup"] = settlement_fixture()[0]["session_cleanup"]
-            raw = json.dumps(task).encode("utf-8")
-            args.update(task_raw=raw, task_pin=sha(raw))
             evidence = self.settlement({"task_pin": sha(raw)})
             observer = json.loads(evidence["observer_raw"])
             observer["task_id"] = task["id"]
@@ -156,7 +165,7 @@ class HistoryTests(unittest.TestCase):
         report = self.settle(prep, run, run_pin, args)
         self.assertEqual(report["status"], "settled_review_required")
         self.assertEqual(report["review"]["changed_paths"], ["docs/example.md"])
-        self.assertEqual(report["history_sha256"], hist["report_sha256"])
+        self.assertEqual(report["history_sha256"], hist["history_sha256"])
         self.assertFalse(report["promotion_authorized"])
         self.assertNotIn("#97 pre-delivery history review and full-inventory scope projection", report["unresolved"])
 
@@ -167,36 +176,106 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(report["review"]["status"], "combined_evidence_review_required")
 
     # open_attempt
-    def test_open_refuses_wrong_verifier_and_changed_task(self):
+    # freeze_task
+    def test_freeze_refuses_wrong_verifier_changed_task_and_two_attempts(self):
         prep = self.prepare()
-        task, workspace, _ = self.create(prep)
-        self.inspect(task)
+        task, _, _ = self.create(prep, freeze=False)
         with self.assertRaisesRegex(PipelineError, "verifier bytes"):
-            self.open(prep, task, workspace, verifier_bytes=b"print('other')\n")
+            self.freeze(prep, task, verifier_bytes=b"print('other')\n")
         changed = copy.deepcopy(task)
         changed["steps"][1]["instructions"] = "Also rewrite the helper."
         with self.assertRaisesRegex(PipelineError, "reviewed draft"):
-            pipeline.open_attempt(prep["record"], prep["record_sha256"], changed, prep["draft"], self.private,
-                                  verifier_bytes=VERIFIER, transition_dir=self.state / "transitions",
-                                  attempt_dir=self.state / "attempts", after_inspect=read_tree(workspace),
-                                  context_bytes=read_tree(workspace)[pipeline.CONTEXT])
-        self.assertEqual(list((self.state / "transitions").iterdir()), [])
-
-    def test_open_refuses_an_approved_gate_and_two_attempts(self):
-        prep = self.prepare()
-        task, workspace, _ = self.create(prep)
-        self.inspect(task)
-        task["approved_gates"] = ["decomposition"]
-        with self.assertRaisesRegex(PipelineError, "unapproved decomposition gate"):
-            self.open(prep, task, workspace)
+            self.freeze(prep, changed)
         self.pack["budget"]["attempts"] = 2
         self.pin = pack_digest(self.pack)
         self.private = dict(self.private, manifest_sha256=self.pin)
         prep2 = self.prepare()
-        task2, workspace2, _ = self.create(prep2)
-        self.inspect(task2)
+        task2, _, _ = self.create(prep2, freeze=False)
         with self.assertRaisesRegex(PipelineError, "one attempt"):
-            self.open(prep2, task2, workspace2)
+            self.freeze(prep2, task2)
+
+    def test_freeze_refuses_source_and_workspace_substitution(self):
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep, freeze=False)
+        other = self.tmp / "other-stage"
+        other.mkdir()
+        with self.assertRaisesRegex(PipelineError, "record's stage"):
+            self.freeze(prep, dict(task, source=str(other)))
+        # another directory with identical bytes, outside the task's own layout
+        elsewhere = self.tmp / "elsewhere" / "workspace"
+        elsewhere.mkdir(parents=True)
+        for rel, data in read_tree(workspace).items():
+            (elsewhere / rel).parent.mkdir(parents=True, exist_ok=True)
+            (elsewhere / rel).write_bytes(data)
+        with self.assertRaisesRegex(PipelineError, "runtime task layout"):
+            self.freeze(prep, dict(task, workspace=str(elsewhere)))
+
+    def test_freeze_runs_the_copy_review_itself(self):
+        # the copy review cannot be skipped: a workspace drifting from the record fails freeze
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep, freeze=False)
+        (workspace / "docs/example.md").write_bytes(b"edited before freeze\n")
+        with self.assertRaises(ExportError):
+            self.freeze(prep, task)
+
+    def test_freeze_refuses_a_task_that_already_started(self):
+        prep = self.prepare()
+        task, _, _ = self.create(prep, freeze=False)
+        # state only, workspace untouched, so the copy review passes and the pristine check decides
+        for name, change in (("gate", lambda t: t.update(status="awaiting-approval", awaiting_gate="decomposition")),
+                             ("runner", lambda t: t.update(runner={"pid": 1})),
+                             ("attempt", lambda t: t["steps"][0].update(status="done", attempts=1))):
+            with self.subTest(name):
+                changed = copy.deepcopy(task)
+                change(changed)
+                with self.assertRaisesRegex(ScopeError, "already active|not pristine"):
+                    self.freeze(prep, changed)
+
+    # open_attempt
+    def test_open_refuses_plan_drift_after_freeze(self):
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep)
+        self.inspect(task)
+        drifts = {"workspace": lambda t: t.update(workspace=str(self.tmp / "x" / t["id"] / "workspace")),
+                  "source": lambda t: t.update(source=str(self.tmp)),
+                  "source_copy": lambda t: t.update(source_copy={"files": 0}),
+                  "instructions": lambda t: t["steps"][1].update(instructions="Also rewrite the helper.")}
+        for name, change in drifts.items():
+            with self.subTest(name):
+                changed = copy.deepcopy(task)
+                change(changed)
+                with self.assertRaisesRegex(PipelineError, "frozen plan"):
+                    self.open(prep, changed, workspace)
+        with self.assertRaisesRegex(ScopeError, "verifier"):
+            self.open(prep, task, workspace, verifier_bytes=b"print('other')\n")
+        self.assertEqual(list((self.state / "transitions").iterdir()), [])
+
+    def test_open_refuses_another_prepared_task_or_edited_record(self):
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep)
+        first = self.frozen
+        task2, _, _ = self.create(prep)  # same draft and stage, another task
+        self.inspect(task)
+        with self.assertRaisesRegex(PipelineError, "another task"):
+            self.open(prep, task, workspace, frozen=self.frozen)
+        edited = {"prepared": dict(first["prepared"], plan_sha256="0" * 64),
+                  "prepared_sha256": first["prepared_sha256"]}
+        with self.assertRaisesRegex(PipelineError, "retained pin"):
+            self.open(prep, task, workspace, frozen=edited)
+        self.assertNotEqual(task2["id"], task["id"])
+
+    def test_open_refuses_an_approved_gate_or_a_runner(self):
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep)
+        self.inspect(task)
+        for name, change in (("approved", lambda t: t.update(approved_gates=["decomposition"])),
+                             ("runner", lambda t: t.update(runner={"pid": 1})),
+                             ("no gate", lambda t: t.pop("awaiting_gate"))):
+            with self.subTest(name):
+                changed = copy.deepcopy(task)
+                change(changed)
+                with self.assertRaisesRegex(PipelineError, "unapproved decomposition gate"):
+                    self.open(prep, changed, workspace)
 
     def test_open_refuses_other_workspace_changes_at_the_gate(self):
         prep = self.prepare()
@@ -253,10 +332,52 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(PackError, "unclassified"):
             self.settle(prep, run, run_pin, args, before_delivery=extra, after_delivery=extra)
         forged = dict(hist["report"], attempts=1, task_id="t-other")
-        with self.assertRaisesRegex(PackError, "history report pin"):
+        with self.assertRaisesRegex(PipelineError, "differs from the reviewed history"):
             self.settle(prep, run, run_pin, args, history_report=forged)
         with self.assertRaisesRegex(PackError, "context"):
             self.settle(prep, run, run_pin, args, context_bytes=b"other context\n")
+
+    def test_settle_refuses_another_final_receipt_with_the_same_files(self):
+        # changed terminal metadata the receipt review does not compare; candidate inventory unchanged
+        prep, task, run, run_pin, hist, args = self.full_chain()
+        for name, change in (("workspace", lambda t: t.update(workspace=str(self.tmp / "other"))),
+                             ("source", lambda t: t.update(source=str(self.tmp))),
+                             ("updated", lambda t: t.update(updated="2026-12-07T00:00:00Z"))):
+            with self.subTest(name):
+                changed = copy.deepcopy(task)
+                change(changed)
+                raw = json.dumps(changed).encode("utf-8")
+                with self.assertRaisesRegex(PipelineError, "differs from the reviewed history"):
+                    self.settle(prep, run, run_pin, args, task_raw=raw, task_pin=sha(raw))
+        with self.assertRaisesRegex(PipelineError, "differ from their pin"):
+            self.settle(prep, run, run_pin, args, task_pin="0" * 64)
+
+    def test_settle_checks_the_receipt_itself_even_with_an_untrustworthy_history_pin(self):
+        # defence in depth: a history pin computed for unreviewed bytes (custody failure) still cannot
+        # carry a receipt with another static plan or another task identity into settlement
+        prep, task, run, run_pin, hist, args = self.full_chain()
+        for name, change, message in (
+                ("workspace", lambda t: t.update(workspace=str(self.tmp / "other")), "frozen plan"),
+                ("id", lambda t: t.update(id="t-20261207-000000-ffff"), "another task")):
+            with self.subTest(name):
+                changed = copy.deepcopy(task)
+                change(changed)
+                raw = json.dumps(changed).encode("utf-8")
+                forged = pack_digest(pipeline._history_binding(run_pin, sha(raw), hist["report"]))
+                with self.assertRaisesRegex(PipelineError, message):
+                    self.settle(prep, run, run_pin, args, task_raw=raw, task_pin=sha(raw), history_sha256=forged)
+
+    def test_history_review_refuses_unpinned_receipt_bytes(self):
+        prep = self.prepare()
+        task, workspace, _ = self.create(prep)
+        self.inspect(task)
+        opened = self.open(prep, task, workspace)
+        raw = json.dumps(task).encode("utf-8")
+        with self.assertRaisesRegex(PipelineError, "differ from their pin"):
+            pipeline.review_history(prep["record"], prep["record_sha256"], opened["run"], opened["run_sha256"],
+                                    task_raw=raw, task_pin=sha(raw + b" "), verifier_bytes=VERIFIER,
+                                    transition_dir=self.state / "transitions", attempt_dir=self.state / "attempts",
+                                    finish_sha256="0" * 64, context_bytes=b"x", final={"a": b"b"})
 
     def test_settle_refuses_run_record_of_another_task(self):
         prep, task, run, run_pin, hist, args = self.full_chain()
