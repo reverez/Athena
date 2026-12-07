@@ -7,6 +7,8 @@ on:
       - 'benchmarks/selfdev_taskpack/**'
       - 'hermeslab/daemon.py'
       - 'hermeslab/runner.py'
+      - 'hermeslab/workflows.py'
+      - 'hermeslab/tasks.py'
 permissions:
   contents: read
 jobs:

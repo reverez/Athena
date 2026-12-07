@@ -165,7 +165,8 @@ class ContractTests(unittest.TestCase):
                 "schema": 1, "id": task_id, "status": "done", "runner": None,
                 "error": None, "result": {"verified": True, "warnings": []},
                 "approved_gates": ["decomposition"], "steps": steps,
-                "independent_check": {"sha256": self.private["evaluator_sha256"]}}
+                "independent_check": {"sha256": self.private["evaluator_sha256"]},
+                "source_copy": {"bytes": 0, "skipped_large": []}}
         raw = json.dumps(task).encode("utf-8")
         options = dict(pack_options=dict(expected_pack_sha256=self.pin,
                            allowed_source_paths=self.paths, allowed_writable_paths=["docs/example.md"],
@@ -197,6 +198,7 @@ class ContractTests(unittest.TestCase):
         task_id = options.pop("expected_task_id")
         simple_task, session, observer = settlement_fixture()
         task["session_cleanup"] = simple_task["session_cleanup"]
+        task.update(created=simple_task["created"], updated=simple_task["updated"])
         tb = json.dumps(task).encode("utf-8")
         sb = json.dumps(session).encode("utf-8")
         observer.update(task_id=task_id, task_sha256=sha(tb), session_sha256=sha(sb))

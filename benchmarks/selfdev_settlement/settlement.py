@@ -127,6 +127,11 @@ def review(task_raw, session_raw, observer_raw, *, task_pin, session_pin,
                                       ("slot_started", "slot_ended", "observed_at"))
     require(slot_start <= start <= end <= slot_end <= observed,
             "observer interval does not cover session")
+    # Tie the session to this task's lifetime: the slot contains the whole task, and the session ran
+    # between the task's creation and its final update (which records the session cleanup).
+    created, updated = instant(task.get("created")), instant(task.get("updated"))
+    require(slot_start <= created <= start and end <= updated <= slot_end,
+            "session or slot not within the task's lifetime")
     return {"status": "consistent_settlement_declarations_review_required",
             "task_id": expected_task_id, "task_sha256": task_pin,
             "session_sha256": session_pin, "observer_sha256": observer_pin,

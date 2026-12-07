@@ -152,5 +152,13 @@ class PackTests(unittest.TestCase):
             review(pack, files, private_reference={**private_ref(pack), "evaluator_sha256": ""})
 
 
+class CaseDirectoryTests(unittest.TestCase):
+    def test_case_variant_directories_are_refused(self):
+        from taskpack import paths
+        self.assertEqual(paths(["docs/a.md", "docs/b.md"], "source"), {"docs/a.md", "docs/b.md"})
+        with self.assertRaisesRegex(PackError, "case-aliased directory in source"):
+            paths(["Docs/a.md", "docs/b.md"], "source")
+
+
 if __name__ == "__main__":
     unittest.main()

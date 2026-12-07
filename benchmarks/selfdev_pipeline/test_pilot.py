@@ -91,7 +91,7 @@ class PilotTests(unittest.TestCase):
     def test_attended_chain_on_the_native_task_store(self):
         task_id = self.through_review()
         report = self.step("settle", python_executable=sys.executable)
-        self.assertEqual(report["status"], "settled_review_required")
+        self.assertEqual(report["status"], "settled_with_history_review_required")
         self.assertEqual(report["review"]["changed_paths"], ["docs/example.md"])
         self.assertFalse(report["promotion_authorized"])
         self.assertFalse(report["execution_authorized"])

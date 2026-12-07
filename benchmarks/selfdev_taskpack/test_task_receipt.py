@@ -41,7 +41,7 @@ def fixture_receipt():
             "schema": 1, "id": "t-20261206-151000-abcd", "status": "done", "runner": None,
             "error": None, "result": {"verified": True, "warnings": []},
             "approved_gates": ["decomposition"], "steps": steps,
-            "independent_check": {"sha256": options["pack_options"]["private_reference"]["evaluator_sha256"]}}
+            "independent_check": {"sha256": options["pack_options"]["private_reference"]["evaluator_sha256"]}, "source_copy": {"bytes": 0, "skipped_large": []}}
     artifacts = {k: v for k, v in options.pop("artifacts").items() if k != "independent-result.json"}
     options.pop("artifact_pins")
     options.update(runtime_candidate_sha256=runtime_digest, expected_task_id=task["id"],
@@ -112,6 +112,44 @@ class ReceiptTests(unittest.TestCase):
             t["steps"][index]["result"].update(change)
             with self.assertRaises(PackError):
                 check(p, b, c, kw, t)
+
+
+class ReceiptReviewFindingTests(unittest.TestCase):
+    """Fresh-context review of #110 (separate Claude agent; self-review, not external review)."""
+
+    def refused(self, change, message=None):
+        p, b, c, kw, t = fixture_receipt()
+        change(t, kw)
+        with self.assertRaises(PackError) as caught:
+            check(p, b, c, kw, t)
+        if message:
+            self.assertIn(message, str(caught.exception))
+
+    def test_authority_bearing_draft_fields_must_match(self):
+        # M18: permissions grant authority; acceptance and criteria define success.
+        self.refused(lambda t, kw: t["permissions"].update(network=True), "task draft mismatch:permissions")
+        self.refused(lambda t, kw: t["acceptance"].append({"id": "extra", "command": ["python", "-V"]}),
+                     "task draft mismatch:acceptance")
+        self.refused(lambda t, kw: t.update(criteria=t["criteria"] + ["also anything"]), "task draft mismatch:criteria")
+
+    def test_type_confusion_is_refused(self):
+        # N1: 0 == False and 1 == True under ==; canonical comparison tells them apart.
+        self.refused(lambda t, kw: t["permissions"].update(network=0), "permissions")
+        self.refused(lambda t, kw: t["permissions"].update(workspace_only=1), "permissions")
+        self.refused(lambda t, kw: t["steps"][-2].update(independent_check=1), "step contract mismatch")
+
+    def test_unknown_fields_gates_and_copy_are_refused(self):
+        self.refused(lambda t, kw: t.update(applied_to_source=True), "unexpected task fields:applied_to_source")
+        self.refused(lambda t, kw: t.update(approved_gates=["decomposition", "apply"]), "approved gates")
+        self.refused(lambda t, kw: t.update(awaiting_gate="plan"), "approved gates")
+        self.refused(lambda t, kw: t["source_copy"].update(skipped_large=["big.bin"]), "skipped source files")
+        self.refused(lambda t, kw: t.pop("source_copy"), "skipped source files")
+        self.refused(lambda t, kw: t["steps"][1].update(model_override="cloud-model"), "model override")
+
+    def test_evaluator_pin_and_private_reference(self):
+        # M5 and N3: the task's verifier pin, and a missing private reference as a PackError.
+        self.refused(lambda t, kw: t.update(independent_check={"sha256": "e" * 64}), "evaluator pin")
+        self.refused(lambda t, kw: kw["pack_options"].pop("private_reference"), "private evaluator reference")
 
 
 if __name__ == "__main__":

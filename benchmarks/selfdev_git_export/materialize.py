@@ -12,6 +12,22 @@ import tempfile
 from export import (ExportError, COMMIT, MAX_FILE_BYTES, MAX_TOTAL_BYTES,
                     approved_paths, blob_oid, require, sha256)
 
+import sys
+_ROOT = str(Path(__file__).resolve().parents[2])
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+from factory.inventory import extra_streams  # noqa: E402
+from factory.scope_audit import ScopeError  # noqa: E402
+
+
+def no_streams(path):
+    """Refuse named data streams: the inventory reads only the default stream, the native copy carries all."""
+    try:
+        found = extra_streams(path)
+    except ScopeError as exc:
+        raise ExportError(str(exc)) from None
+    require(not found, "alternate data stream in staging tree")
+
 REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
 
@@ -80,6 +96,7 @@ def validate_export(exported, *, expected_commit, expected_manifest, expected_re
 def inventory(root):
     """Read back a fresh, small, quiescent staging tree, rejecting unexpected objects."""
     check_object(root, True)
+    no_streams(root)
     observed = {}
     directories = []
     total = 0
@@ -94,10 +111,12 @@ def inventory(root):
             name = item.relative_to(root).as_posix()
             if stat.S_ISDIR(info.st_mode):
                 check_object(item, True)
+                no_streams(item)
                 directories.append(name)
                 pending.append(item)
             else:
                 info = check_object(item, False)
+                no_streams(item)
                 require(info.st_size <= MAX_FILE_BYTES and total + info.st_size <= MAX_TOTAL_BYTES,
                         "staging inventory byte limit exceeded")
                 with item.open("rb") as stream:
