@@ -110,6 +110,33 @@ Event line: `{utc, task, step, event, detail}`.
 Processes are terminated only through owner records `{pid, create_time, name}` that still match
 (`hermeslab/ownership.py`). Windows reuses PIDs quickly (see the 2026-12-05 journal).
 
+### Owned application smoke tests (#136)
+An agent that wants to check that a program starts runs `python -I hermeslab/smoke.py [--expect running|exit0]
+-- COMMAND...` (the task prompt gives the absolute paths). Standard library only.
+- The command starts suspended, joins a new job object (no breakaway, kill-on-close, per-process memory and
+  process-count limits) by its original process handle, and then runs. The helper allows up to 120 seconds
+  of observation, 15 seconds of graceful wait, 2,048 MiB per process and 32 job members.
+- Closing: `WM_CLOSE` to the visible top-level windows of job members (each window's process is checked with
+  `IsProcessInJob`), a grace period, then `TerminateJobObject`. Every recorded member is then checked by PID,
+  creation time and image path.
+- Receipt `athena.owned-smoke/1` (JSON on stdout, optionally `--receipt FILE`): `root` and `processes.members`
+  identities, `app` {verdict, reason, root_returncode, output_tail}, `cleanup` {status confirmed |
+  not-confirmed | unknown, method none-needed | graceful | forced, windows_asked, remaining, error}.
+- Exit status: 0 program passed and cleanup confirmed; 1 program failed and cleanup confirmed; 2 usage;
+  3 cleanup not confirmed, whatever the program did. A nonzero launcher exit is a failure even with a surviving
+  descendant. The smoke receipt records process behavior. Functional acceptance still requires independent tests.
+- Not covered: programs a member gets another service to start (COM, WMI, task scheduler, an already running
+  instance). They are outside the job and are left alone, so they can outlive the test.
+
+Every managed Hermes profile (`hermes.profile_env`, task steps and interactive) writes
+`approvals.deny = PROCESS_TERMINATION_DENY`: `taskkill`, `tskill`, `pskill`, `killall`, `pkill`, `kill`,
+`Stop-Process`/`spps`, `wmic … process`, `Win32_Process`, `TerminateProcess`, `Get-Process … Kill` and encoded
+PowerShell. Hermes matches them case-insensitively against the whole command and each command word's projection
+after quote and escape removal, before any approval mode or the smart guardian. `config_drift` reports missing
+rules. The test suite checks direct command forms against the installed Hermes matcher when it is available.
+Shell expansion and commands run indirectly through scripts or interpreters can still act with the user's token.
+The enforcing boundary remains work on #11.
+
 ## Parallel file ownership
 | Area | Files | Owner |
 |---|---|---|

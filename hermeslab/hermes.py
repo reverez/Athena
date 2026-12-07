@@ -30,6 +30,21 @@ AUXILIARY_ROUTES = (
     "cache_warm", "kanban_estimator",
 )
 AUXILIARY_TASK_KEYWORDS = ("task", "aux_task")
+# Process termination an agent may not run itself (#136): by image name, wildcard, bare PID or any other form whose
+# command cannot prove that the target is a process it started. hermeslab/smoke.py starts a program in its own job
+# object and closes only that job's members. Hermes matches approvals.deny globs case-insensitively against the whole
+# command and against each command word's projection (executable basename + rest of that command), after its quote
+# and escape normalization, BEFORE yolo, approvals.mode=off or the smart guardian (approval/floors.py). This is a
+# filter, not isolation: a script or interpreter that a permitted command runs is not inspected (#11, and
+# docs/execution-boundary.md).
+PROCESS_TERMINATION_DENY = (
+    "*taskkill*", "*tskill*", "*pskill*", "*killall*", "*pkill*", "*killpg*", "kill", "kill *",
+    "*stop-process*", "spps", "spps *", "*wmic*process*", "*win32_process*", "*terminateprocess*",
+    "*get-process*kill*", "*gps *kill*",  # Get-Process objects' Kill() method
+    # Encoded PowerShell hides the command from every rule.
+    "*-encodedcommand*", "*powershell* -e *", "*powershell* -ec *", "*powershell* -enc *", "*pwsh* -e *",
+    "*pwsh* -ec *", "*pwsh* -enc *",
+)
 _MAY_NAME_TASK = re.compile(r"task\s*=")  # cheap prefilter (also matches aux_task=): only these files are parsed
 
 
@@ -179,6 +194,7 @@ def profile_env(profile: Path, session, workspace: Path, max_turns: int, toolset
         "auxiliary": {task: {**route, "provider": "custom", "fallback_chain": []} for task in AUXILIARY_ROUTES},
         "delegation": {**route, "max_concurrent_children": 1, "max_spawn_depth": 1, "fallback_providers": []},
         "subagent_auto_approve": False,
+        "approvals": {"deny": list(PROCESS_TERMINATION_DENY)},
         "kanban": {"dispatch_in_gateway": False},
         "telemetry": {"shared_metrics": {"enabled": False, "send": False,
                                          "offer_version": metrics_offer_version(python.parents[2] / "workspace")}},
@@ -292,6 +308,10 @@ def config_drift(profile: Path, expected=None):
     if (not matches(delegation, {**route, "fallback_providers": []})
             or delegation.get("fallback_chain") or delegation.get("provider") not in (None, "custom")):
         problems.append("delegation route is not pinned to the local model")
+    approvals = cfg.get("approvals")
+    deny = approvals.get("deny") if isinstance(approvals, dict) else None
+    if not isinstance(deny, list) or not set(PROCESS_TERMINATION_DENY) <= {d for d in deny if isinstance(d, str)}:
+        problems.append("process termination deny rules are missing")
     return problems
 
 
@@ -556,7 +576,7 @@ def interactive(session, workspace: Path, profile: Path, max_turns=30, resume=Fa
         echo(f"\n[hermeslab] Local inference for {state.get('model')} is ready again. Activity registration resumed.")
 
     def on_drift(problems):
-        echo("\n[hermeslab] WARNING: Hermes's configuration no longer pins every route to the local model: "
+        echo("\n[hermeslab] WARNING: Hermes's managed configuration has changed or could not be verified: "
              + "; ".join(problems) + ". " + NO_FALLBACK_NOTE
              + f' Exit Hermes and relaunch with:  hermeslab agent --continue --workspace "{workspace}"')
 
