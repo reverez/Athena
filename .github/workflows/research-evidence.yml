@@ -1,0 +1,23 @@
+name: Research evidence prototype
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/research_foundation/**'
+      - 'hermeslab/research/evidence.py'
+      - '.github/workflows/research-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Synthetic evidence contract tests
+        run: python -B -m unittest discover -s benchmarks/research_foundation -p "test_*.py" -v

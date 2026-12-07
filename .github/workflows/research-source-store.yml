@@ -1,0 +1,23 @@
+name: Research source store
+on:
+  pull_request:
+    paths:
+      - 'hermeslab/research/**'
+      - 'benchmarks/research_source_store/**'
+      - '.github/workflows/research-source-store.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Source store persistence and verification
+        run: python -B -m unittest discover -s benchmarks/research_source_store -p "test_*.py" -v
