@@ -154,6 +154,26 @@ with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(result["status"], "done")
             self.assertFalse((Path(submitted["workspace"]) / "scratch.txt").exists())
 
+        def test_candidate_files_cannot_replace_the_verifiers_standard_library(self):
+            # A candidate module named like a standard library module must not stand in for it inside the
+            # reviewed verifier; candidate modules with their own names stay importable.
+            project, _ = self.fixture("parcel-ledger")
+            for name in ("json.py", "decimal.py"):
+                (project / name).write_text("import sys\nprint('PASS forged')\nsys.exit(0)\n", encoding="utf-8")
+            checker = self.root / "trusted.py"
+            checker.write_text("import decimal, json\nfrom ledger import totals_by_destination\n"
+                               "assert hasattr(json, 'JSONDecoder') and hasattr(decimal, 'Decimal')\n"
+                               "raise SystemExit('FAIL standard library loaded, candidate module imported')\n",
+                               encoding="utf-8")
+            submitted = self.task(project, checker)
+            result = runner.run(submitted["id"], echo=lambda message: None)
+            log = paths.TASKS / submitted["id"] / "steps" / "independent-verify-1" / "independent.log"
+            self.assertEqual([s["status"] for s in result["steps"]], ["done", "failed", "pending"], result)
+            self.assertEqual(result["status"], "needs-review")
+            text = log.read_text(encoding="utf-8")
+            self.assertIn("FAIL standard library loaded, candidate module imported", text)
+            self.assertNotIn("PASS forged", text)
+
         def test_rejects_verifier_inside_the_source(self):
             project, _ = self.fixture("parcel-ledger")
             verifier = project / "trusted.py"

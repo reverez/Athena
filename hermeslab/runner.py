@@ -118,7 +118,9 @@ def independent_verify(task, step, echo):
         evidence["candidate_sha256"] = candidate
         script = evaluation / "checks.py"
         script.write_bytes(contents)
-        command = ("import os, runpy, sys; sys.path.insert(0, os.getcwd()); "
+        # The candidate copy goes last on the import path: its own modules stay importable, but a candidate file
+        # named like a standard library or installed module (json.py, hashlib.py) cannot stand in for it.
+        command = ("import os, runpy, sys; sys.path.append(os.getcwd()); "
                    "path = sys.argv.pop(1); runpy.run_path(path, run_name='__main__')")
         result = sandbox.run([sys.executable, "-I", "-B", "-c", command, str(script)], cwd=work,
                              timeout=300, log_path=log_path, cancelled=lambda: tasks.cancel_requested(task["id"]))
