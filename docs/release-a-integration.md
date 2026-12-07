@@ -1,10 +1,56 @@
 # Release A: canonical integration, rollback and attended live validation
 
-This procedure takes the reviewed combined preview ([PR #58](https://github.com/reverez/Athena/pull/58)) into the
-canonical live checkout (`C:\Users\arnav\Documents\dev\Projects\Hermes-Lab`). It then runs the smallest attended
-live sequence that closes the remaining Release A gates in [release readiness](release-readiness.md).
+Use [the focused attached-idle follow-up](#current-release-a-gate-attached-idle) for the outstanding Release A
+operational check. Sections 1–5 record the original [PR #58](https://github.com/reverez/Athena/pull/58) integration
+and initial validation procedure for the canonical checkout (`C:\Users\arnav\Documents\dev\Projects\Hermes-Lab`).
 
 Offline tests and CI are not live validation. Every live step below needs the owner's explicit authorization at the time it runs.
+
+## Current Release A gate: attached idle
+
+Release A remains on hold. Preserve the [two-session evidence at `1a4dca0`](https://github.com/reverez/Athena/issues/4#issuecomment-7460693860)
+for explicit stop, compatible reattachment, the tool run past the idle limit, and verified cleanup. The separate
+[attached-idle attempt](https://github.com/reverez/Athena/issues/4#issuecomment-7460866801) ended at the authorized
+cutoff with a managed stop. The remaining check is automatic shutdown while Hermes is still attached.
+
+[PR #117](https://github.com/reverez/Athena/pull/117) replaced file timestamp activity with bounded semantic
+activity detection and merged as `e70152157abf225baf9246eb4295b62197ebaff5` after
+[independent review](https://github.com/reverez/Athena/pull/117#pullrequestreview-6212012233).
+The canonical validation pin is `1a4dca05b47987392edee46f9e681c8d8bf1490e`. Before any launch, separately
+authorize synchronization to a named, reconciled commit that contains #117. Verify its ancestry, exact-head CI
+and intervening changes. At a quiet point, record the current pin and preserve the disposable workspace, local
+receipts and state with verified copies. After the authorized synchronization, confirm the exact clean canonical
+SHA and run the offline selftest there. Keep historical evidence tied to its original SHA.
+
+### One owner-authorized attended slot
+
+1. Record the authorized SHA, operator and cutoff. Use a single session with the owner present and a six-minute
+   maximum measured from the guarded slot start, including startup and attachment. Recheck a free lease, clear
+   recovery state, no engine or listener, sufficient RAM and all admission conditions. Keep the existing admission,
+   resource and thermal limits. Confirm that the operator can continuously observe supervisor telemetry and stop
+   the owned session before launching.
+2. Start the managed Qwen session from the canonical checkout with the two-minute idle timeout. Attach Hermes
+   through `hermeslab agent --continue` in the original disposable workspace. Record ready and attachment times,
+   the matching daemon and receipt identity, and a fresh interactive registration. At the prompt, leave Hermes
+   attached and idle without submitting any prompt, tool or other workload.
+3. Watch the fresh receipt's telemetry from its first sample and observe daemon activity, registration and request
+   holds through automatic shutdown. A missing stream or a gap reaching 15 seconds is loss of observation.
+   Record the last meaningful activity, idle duration, shutdown reason and timestamps, sample coverage and
+   resource peaks or minima. Judge the observed timing against the 120-second idle limit and the daemon's bounded
+   quiet confirmation. An explicit stop, lifetime expiry or incomplete observation leaves this check open.
+4. Stop the owned session immediately on the first supervisor warning, failed precondition, loss of telemetry or
+   observation, unverified cleanup, unexpected writes outside the workspace, approval bypass, or cutoff.
+   If it is still running, use the managed stop against the verified session identity
+   from the [existing #4 protocol](https://github.com/reverez/Athena/issues/4#issuecomment-7460236319).
+   Record the reason, preserve any recovery barrier and end the slot. A retry needs separate authorization.
+5. For a pass, the receipt must identify an idle shutdown while the observed Hermes client was attached, confirm
+   cleanup and lease release, and agree with the process and listener checks. Record that owned engine processes
+   are gone, the session port is free and no barrier remains. Exit the Hermes wrapper normally and verify client
+   cleanup and workspace preservation. Preserve the original receipt, telemetry, timeline and cleanup evidence
+   locally. Post a sanitized, exact-SHA summary on [#4](https://github.com/reverez/Athena/issues/4) and
+   [#12](https://github.com/reverez/Athena/issues/12) for independent operational assessment.
+
+Keep #4 and #12 open pending independent operational acceptance and the owner’s release decision.
 
 ## 1. Preconditions (all required)
 
