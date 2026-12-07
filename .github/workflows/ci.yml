@@ -108,6 +108,9 @@ jobs:
       - name: Reviewed requirement verification
         run: python -B scripts/Test-IndependentVerification.py
 
+      - name: Owned application cleanup and process deny rules (#136)
+        run: python -B scripts/Test-OwnedSmoke.py
+
       - name: Offline experiment integrity and recovery
         run: python -B scripts/Test-ExperimentEngine.py
 

@@ -35,6 +35,7 @@ who already runs code as the user or as an administrator, and kernel or hardware
 | Credentials | leaking to commands | `SECRET_ENV` pattern scrubbing of environment variables | **Partial, pattern-based.** Variables that do not match the patterns pass through, and callers can add variables. Credential files in the profile (`.git-credentials`, `.ssh`, browser stores) stay readable. |
 | Network egress / cloud fallback | exfiltration; silent cloud model use | Dead-port proxies; no fallback providers; configured auxiliary routes; scrubbed provider credentials | **Advisory.** Raw sockets ignore proxy variables. Configuration prevents Hermes from *choosing* a cloud model only where every route is configured; it does not stop a command from connecting. |
 | Loopback inference endpoint | misuse by local commands | Engines bind 127.0.0.1 only | **None between local processes.** Any local process can reach the engine port. |
+| Processes the agent did not start (#136) | termination by name, wildcard or bare PID, as attempted in the 2026-12-07 calculator run | `approvals.deny` rules in each managed Hermes profile. Hermes checks them before its approval modes. The owned smoke helper `hermeslab/smoke.py` supplies bounded cleanup for applications it starts. | Detects covered direct terminal forms. Indirection through scripts, interpreters and shell expansion remains within the user's permissions. |
 | Machine resources: RAM, disk, processes, heat | exhaustion; leftover processes | Engines: supervisor policy, abort and RAM admission. Sandboxed commands: per-process job limits, process count, timeout, kill-on-close. Agent: ownership cleanup after exit | **Enforced only for sandboxed commands (per process) and engines (by policy and abort).** The agent has no hard cap. Supervisor admission is a launch-time check, not a running limit. Ownership cleanup ends recorded descendants after exit; it is not a general lifetime guarantee. |
 
 **Observing is not enforcing.** Connection scans, egress assertions, receipts and hashes are evidence after the
@@ -86,7 +87,9 @@ Agent and sandboxed commands run with the interactive user's full token. They ca
 - read and write the user's files;
 - open network connections and reach loopback services;
 - read Athena's state, held-out verifiers and checker sources;
-- read credentials in files and in any environment variable the scrubbing patterns do not match.
+- read credentials in files and in any environment variable the scrubbing patterns do not match;
+- end any process the user's token can open. The deny rules refuse the direct terminal forms (#136); code that a
+  permitted command runs can still do it.
 
 Sandboxed commands have per-process memory, process-count and time limits. The agent has none. Owned descendants
 are ended after a run, best effort, by ownership records.

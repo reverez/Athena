@@ -273,6 +273,12 @@ def insert_plan(task, step, plan):
     task["steps"][idx + 1:idx + 1] = new
 
 
+SMOKE_HINT = (
+    f"To check that a program starts and keeps running (a GUI app or server), run \"{Path(sys.executable).as_posix()}\" "
+    f"-I \"{(Path(__file__).resolve().parent / 'smoke.py').as_posix()}\" -- <command>; it closes only what it "
+    f"started. Keep its JSON verdict as smoke evidence. Leave any unrelated process to the operator.")
+
+
 def agent_prompt(task, step, feedback=None):
     turns = task["permissions"]["max_agent_turns"]
     cmds = acceptance_commands(task)
@@ -305,7 +311,7 @@ def agent_prompt(task, step, feedback=None):
         f"You have at most {turns} tool calls; plan for about {max(4, turns // 2)}: inspect in one command, write each "
         f"file with its complete content in one command, then verify with: {verify}. "
         f"Use \"{Path(sys.executable).as_posix()}\" for Python. Do not write scratch or probe scripts and never edit tests "
-        f"unless the objective asks for it. As soon as verification passes, stop calling tools and reply with a short "
+        f"unless the objective asks for it. {SMOKE_HINT} As soon as verification passes, stop calling tools and reply with a short "
         f"summary of the files changed and the result. Observe all tool safety and approval rules.")
     if feedback:
         text += f"\n\nA previous attempt did not pass verification. Fix the cause. Verification output:\n{feedback[-2500:]}"
