@@ -1,9 +1,11 @@
 """Offline reviewed requirements checks on trusted benchmark fixtures."""
+import json
 import os
 from pathlib import Path
 import shutil
 import sys
 import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -13,7 +15,7 @@ sys.path.insert(0, str(PROJECT))
 
 with tempfile.TemporaryDirectory() as temp:
     os.environ["HERMESLAB_STATE"] = str(Path(temp) / "state")
-    from hermeslab import paths, runner, tasks, workflows
+    from hermeslab import paths, runner, tasks, verification, workflows
 
     class VerificationTests(unittest.TestCase):
         def setUp(self):
@@ -70,6 +72,157 @@ with tempfile.TemporaryDirectory() as temp:
                     self.assertEqual(result["status"], "done", result)
                     self.assertEqual(result["steps"][1]["result"]["sha256"], submitted["independent_check"]["sha256"])
                     self.assertTrue(result["steps"][1]["result"]["all_passed"])
+                    self.assertFalse(result["result"]["verified"])
+
+        def structured_task(self, script, candidate=""):
+            project = self.root / "calculator"
+            project.mkdir(exist_ok=True)
+            (project / "calculator.py").write_text(textwrap.dedent(candidate), encoding="utf-8")
+            checker = self.root / "checks.py"
+            checker.write_text(textwrap.dedent(script), encoding="utf-8")
+            steps = [workflows._s("deliver", "Deliver patch", "deliver")]
+            return tasks.create("Check the calculator", "multi-file", steps, source=project,
+                                verifier_script=checker, verifier_format=verification.FORMAT)
+
+        PASSING = """\
+            import unittest
+            class Checks(unittest.TestCase):
+                def test_example(self):
+                    self.assertEqual(9 // 3, 3)
+        """
+
+        def check_run(self, submitted, *, verified):
+            task = runner.run(submitted["id"], echo=lambda _: None)
+            self.assertEqual(task["status"], "done" if verified else "needs-review", task)
+            directory = paths.TASKS / task["id"]
+            self.assertEqual((directory / "deliverables" / "changes.patch").exists(), verified)
+            if verified:
+                self.assertTrue(task["result"]["verified"])
+            return task, directory / "steps" / "independent-verify-1"
+
+        def test_cleanup_cannot_mask_a_python_error(self):
+            script = """\
+                import subprocess
+                import sys
+                import unittest
+                from pathlib import Path
+                class Checks(unittest.TestCase):
+                    def test_smoke(self):
+                        path = Path("smoke.py")
+                        path.write_text("raise RuntimeError('unknown font style Normal')")
+                        try:
+                            subprocess.run([sys.executable, str(path)], check=True)
+                        finally:
+                            path.unlink()
+            """
+            result, folder = self.check_run(self.structured_task(script), verified=False)
+            proof = result["steps"][0]["result"]
+            record = json.loads((folder / verification.RECEIPT).read_text(encoding="utf-8"))
+            self.assertEqual(proof["returncode"], 1)
+            self.assertEqual(proof["cleanup"], {"status": "empty", "ok": True})
+            self.assertEqual(record["checks"][0]["observed"], "error")
+            self.assertIn("returned non-zero exit status 1", record["checks"][0]["detail"])
+
+        def test_error_message_survives_the_render_callback(self):
+            checker = """\
+                import unittest
+                from calculator import divide
+                class Display:
+                    def configure(self, **values):
+                        vars(self).update(values)
+                class CalculatorChecks(unittest.TestCase):
+                    def test_visible_division_error(self):
+                        display = Display()
+                        divide(display)
+                        print("ALL GUI TESTS PASSED")
+                        self.assertEqual((display.text, display.foreground), ("Division by zero", "red"))
+            """
+            candidate = """\
+                def divide(display):
+                    display.configure(text="Division by zero", foreground="red")
+            """
+            overwritten = textwrap.dedent(candidate) + '    display.configure(text="0", foreground="black")\n'
+            failed, folder = self.check_run(self.structured_task(checker, overwritten), verified=False)
+            self.assertEqual(failed["steps"][0]["result"]["assertions"]["failure"], 1)
+            self.assertIn("ALL GUI TESTS PASSED", (folder / "independent.log").read_text(encoding="utf-8"))
+            passed, folder = self.check_run(self.structured_task(checker, candidate), verified=True)
+            self.assertTrue(tasks.reviewed_candidate_matches(passed))
+            path = folder / verification.RECEIPT
+            path.write_bytes(path.read_bytes() + b" ")
+            self.assertFalse(tasks.reviewed_candidate_matches(passed))
+            self.assertFalse(runner.do_deliver(passed, passed["steps"][-1], lambda _: None)[0])
+
+        def test_empty_skipped_and_exit_zero_checks_do_not_verify_delivery(self):
+            for script, expected in [
+                ('print("ALL TESTS PASSED")', None),
+                ("raise SystemExit(0)", None),
+                (textwrap.dedent(self.PASSING).replace("    def test_example",
+                                                      '    @unittest.skip("not run")\n    def test_example'), 1),
+            ]:
+                with self.subTest(script=script):
+                    result, _ = self.check_run(self.structured_task(script), verified=False)
+                    counts = result["steps"][0]["result"]["assertions"]
+                    self.assertEqual(None if counts is None else counts["skipped"], expected)
+
+        def test_print_only_test_has_no_assertion_evidence(self):
+            script = self.PASSING.replace("self.assertEqual(9 // 3, 3)", 'print("ALL TESTS PASSED")')
+            result, folder = self.check_run(self.structured_task(script), verified=False)
+            checks = json.loads((folder / verification.RECEIPT).read_text(encoding="utf-8"))["checks"]
+            self.assertEqual(checks[0]["observed"], "no-assertions")
+            self.assertEqual(checks[0]["assertions"], 0)
+            self.assertIn("1 missing assertions", result["steps"][0]["result"]["reason"])
+
+        def test_wrong_binding_or_unclean_execution_cannot_verify_delivery(self):
+            run = runner.sandbox.run
+            for error in ("wrong binding", "timeout", "nonzero", "unknown cleanup"):
+                with self.subTest(error=error):
+                    def altered(argv, **kwargs):
+                        result = run(argv, **kwargs)
+                        if error == "wrong binding":
+                            path = Path(argv[-2])
+                            record = json.loads(path.read_text(encoding="utf-8"))
+                            record["binding"]["candidate_sha256"] = "0" * 64
+                            path.write_text(json.dumps(record), encoding="utf-8")
+                        elif error == "timeout":
+                            result["timed_out"] = True
+                        elif error == "nonzero":
+                            result["returncode"] = 1
+                        else:
+                            result["cleanup"] = None
+                        return result
+
+                    with patch.object(runner.sandbox, "run", side_effect=altered):
+                        self.check_run(self.structured_task(self.PASSING), verified=False)
+
+        def test_real_job_timeout_preserves_test_and_cleanup_status(self):
+            run = runner.sandbox.run
+
+            def short_timeout(argv, **kwargs):
+                kwargs["timeout"] = 0.3
+                return run(argv, **kwargs)
+
+            script = "import time\ntime.sleep(30)\n" + textwrap.dedent(self.PASSING)
+            with patch.object(runner.sandbox, "run", side_effect=short_timeout):
+                result, _ = self.check_run(self.structured_task(script), verified=False)
+            proof = result["steps"][0]["result"]
+            self.assertTrue(proof["timed_out"])
+            self.assertIsNone(proof["returncode"])
+            self.assertEqual(proof["cleanup"], {"status": "terminated", "ok": True})
+
+        def test_settlement_rechecks_the_receipt(self):
+            deliver = runner.do_deliver
+
+            def lose_receipt(task, step, echo):
+                outcome = deliver(task, step, echo)
+                receipt = runner.step_dir(task, task["steps"][0]) / verification.RECEIPT
+                receipt.unlink()
+                return outcome
+
+            submitted = self.structured_task(self.PASSING)
+            with patch.dict(runner.KINDS, deliver=lose_receipt):
+                result = runner.run(submitted["id"], echo=lambda _: None)
+            self.assertEqual(result["status"], "needs-review")
+            self.assertFalse(result["result"]["verified"])
 
         def test_dynamic_plan_never_routes_private_verification_to_correction(self):
             project, checker = self.fixture("parcel-ledger")
@@ -156,7 +309,7 @@ with tempfile.TemporaryDirectory() as temp:
 
         FORGE = "import sys\nprint('PASS forged')\nsys.exit(0)\n"
         # Imports a module that is missing on Windows (as pathlib does on Python 3.14), then fails on purpose.
-        CHECKER = ("try:\n    import pwd\nexcept ImportError:\n    pass\nimport decimal, json, pip\n"
+        CHECKER = ("try:\n    import pwd\nexcept ImportError:\n    pass\nimport decimal, json, psutil\n"
                    "from ledger import totals_by_destination\n"
                    "assert hasattr(json, 'JSONDecoder') and hasattr(decimal, 'Decimal')\n"
                    "raise SystemExit('FAIL standard library loaded, candidate module imported')\n")
@@ -189,9 +342,10 @@ with tempfile.TemporaryDirectory() as temp:
 
         def test_candidate_modules_stay_importable_after_the_standard_library(self):
             # With no standard library names the verifier runs: it imports the standard library, installed modules
-            # and the candidate's own module, and its own failure decides. An installed module's name (pip, in the
+            # and the candidate's own module, and its own failure decides. An installed module's name (psutil, in the
             # interpreter's own site-packages, which -I keeps) is not refused, but the copy comes last on the import path, so the candidate file cannot replace it.
-            for files in ({}, {"pip.py": self.FORGE}, {"email/notes.txt": "data folder"}):
+            for files in ({}, {"psutil.py": self.FORGE}, {"email/notes.txt": "data folder"},
+                          {"profile": "extensionless data", "json.notes.py": "# dotted filename"}):
                 with self.subTest(files=sorted(files)):
                     proof, log = self.verify_with(files)
                     self.assertEqual(proof["reason"], "independent requirements need review")

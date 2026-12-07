@@ -7,7 +7,7 @@ import secrets
 import shutil
 from pathlib import Path
 
-from . import context, ownership, workflows
+from . import context, ownership, verification, workflows
 from .paths import HELD_OUT, TASKS, ensure_state, read_json, stamp, utc, write_json
 
 TERMINAL = ("done", "failed", "cancelled")
@@ -112,12 +112,23 @@ def candidate_digest(root: Path):
 
 def reviewed_candidate_matches(task):
     """Detect drift between a reviewed verification result and the current candidate."""
-    expected = (task.get("independent_check") or {}).get("sha256")
+    check = task.get("independent_check") or {}
+    expected = check.get("sha256")
     checks = [s for s in task["steps"] if s.get("independent_check")]
     if not expected or len(checks) != 1 or checks[0]["status"] != "done":
         return False
     proof = checks[0].get("result") or {}
     if proof.get("all_passed") is not True or proof.get("sha256") != expected:
+        return False
+    if check.get("format") == verification.FORMAT:
+        path = task_dir(task["id"]) / "steps" / f"{checks[0]['id']}-{checks[0]['attempts']}" / verification.RECEIPT
+        binding = verification_binding(task, checks[0], proof.get("candidate_sha256"), proof.get("challenge"))
+        record, digest = verification.read_receipt(path, binding)
+        if (not proof.get("challenge") or digest != proof.get("receipt_sha256") or not verification.passed(record)
+                or not verification.execution_passed(proof) or proof.get("format") != verification.FORMAT
+                or proof.get("assertions") != verification.counts(record)):
+            return False
+    elif check.get("format") is not None:
         return False
     try:
         pinned = verifier_path(task["id"])
@@ -127,8 +138,15 @@ def reviewed_candidate_matches(task):
         return False
 
 
+def verification_binding(task, step, candidate, challenge):
+    return {"task": task["id"], "step": step["id"], "attempt": step["attempts"], "candidate_sha256": candidate,
+            "verifier_sha256": task["independent_check"]["sha256"], "challenge": challenge}
+
+
 def create(objective, workflow, steps, mode="supervised", source=None, acceptance=None, criteria=None,
-           permissions=None, verifier_script=None):
+           permissions=None, verifier_script=None, verifier_format=None):
+    if verifier_format is not None and (verifier_format != verification.FORMAT or not verifier_script):
+        raise RuntimeError("structured verification requires a reviewed verification script")
     verifier = None
     if verifier_script:
         if not source or workflow not in workflows.CODE_CHANGING:
@@ -173,6 +191,8 @@ def create(objective, workflow, steps, mode="supervised", source=None, acceptanc
         pinned.parent.mkdir(parents=True)
         pinned.write_bytes(verifier)
         task["independent_check"] = {"sha256": hashlib.sha256(verifier).hexdigest()}
+        if verifier_format is not None:
+            task["independent_check"]["format"] = verifier_format
     # task.json is the runnable publication marker: load/all_tasks cannot
     # see a queued task until its baseline and initial event are prepared.
     # Preserve incomplete directories on error for operator inspection.

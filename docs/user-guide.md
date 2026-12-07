@@ -87,11 +87,18 @@ Follow and control tasks:
   them pass; otherwise the verified code from before the self-check is delivered and the unresolved checks are
   listed as warnings in `summary.md` and `task show` (they may be wrong checks or real gaps). It adds a long
   agent step (20-70 min on Qwen so far) and has not yet shown a benefit, hence opt-in.
-- For a reviewed verifier, submit a code-changing task with `--verification-script <reviewed.py>`
-  outside the source folder (not together with `--self-check`). A failed reviewed check stops for
-  operator review; its detailed output stays in the step log. Candidate or verifier drift blocks delivery
-  and apply. Submit a new task to verify changed code. See [Software Factory](software-factory/README.md)
-  for supervised Spec Kit draft submission. These features are offline-tested; not a security boundary.
+- For independent assertion evidence, submit a code-changing task with
+  `--verification-script <reviewed.py> --verification-format unittest-v1`. The reviewed file lives outside the
+  source folder and defines standard-library `unittest.TestCase` methods. Each test needs a completed
+  assertion call such as `self.assertEqual(observed, expected)` or the callable form of `self.assertRaises`.
+  Submit without `--self-check`. The verifier binds the assertion receipt to the candidate, pinned test file and
+  attempt. A failed, skipped, missing or incomplete check, failed execution or unverified job cleanup stops for
+  operator review. Detailed results stay in the verification step directory. Evidence or evaluated byte changes
+  block delivery and apply. Submit a new task to verify changed code.
+- Existing script-only verifiers and ordinary commands still run as before. Their completions and direct
+  `hermeslab agent` conversations leave independent requirement claims unverified. The evaluator and candidate
+  still share the current user's filesystem permissions, so use this with reviewed fixtures at T0. See
+  [Software Factory](software-factory/README.md) for supervised Spec Kit draft submission.
 - A failing ordinary acceptance verification re-runs the agent with the failure output (bounded attempts). A failed specialist
   step escalates to Qwen. If it still fails the task stops in `needs-review` with the evidence. It never
   silently claims success.

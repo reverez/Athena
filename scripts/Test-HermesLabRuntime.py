@@ -324,7 +324,9 @@ impl = next(s for s in t["steps"] if s["id"] == "implement")
 check("tdd-fix: baseline red is informational", t["steps"][1]["result"]["all_passed"] is False)
 check("tdd-fix: correction loop re-runs the agent with feedback", len(calls) == 2 and "did not pass verification" in calls[1]
       and impl["attempts"] == 2, len(calls))
-check("tdd-fix: task done and verified", t["status"] == "done" and t["result"]["verified"], t.get("error"))
+check("tdd-fix: task done with visible acceptance passing", t["status"] == "done" and t["steps"][3]["result"]["all_passed"],
+      t.get("error"))
+check("tdd-fix: command success alone leaves independent claims unverified", t["result"]["verified"] is False)
 patch = (paths.TASKS / t["id"] / "deliverables" / "changes.patch").read_text(encoding="utf-8")
 check("deliver writes a patch excluding .hermeslab", "x * 2" in patch and ".hermeslab" not in patch, patch[:300])
 check("source folder untouched", "x + x + 1" in (src / "pkg" / "calc.py").read_text(encoding="utf-8"))

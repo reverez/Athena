@@ -16,6 +16,7 @@ JOB_LIMIT_PROCESS_MEMORY = 0x100
 JOB_LIMIT_ACTIVE_PROCESS = 0x8
 JOB_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JobObjectExtendedLimitInformation = 9
+JobObjectBasicAccountingInformation = 1
 CREATE_SUSPENDED = 0x4  # start suspended so the process is in the job before it can spawn anything
 
 
@@ -37,10 +38,19 @@ class EXTENDED(ctypes.Structure):
                 ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
 
+class ACCOUNTING(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_longlong) for name in ("TotalUserTime", "TotalKernelTime", "PeriodUserTime",
+                                                     "PeriodKernelTime")] + [
+        (name, wintypes.DWORD) for name in ("PageFaults", "TotalProcesses", "ActiveProcesses", "TerminatedProcesses")]
+
+
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _k32.CreateJobObjectW.restype = wintypes.HANDLE
 _k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
 _k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+_k32.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                          ctypes.POINTER(wintypes.DWORD)]
+_k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
 _k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
 _k32.CloseHandle.argtypes = [wintypes.HANDLE]
 _k32.OpenProcess.restype = wintypes.HANDLE
@@ -76,8 +86,33 @@ def _job(memory_mib, max_processes):
     return job
 
 
+def _settle_job(job):
+    info = ACCOUNTING()
+
+    def active():
+        if not _k32.QueryInformationJobObject(job, JobObjectBasicAccountingInformation, ctypes.byref(info),
+                                             ctypes.sizeof(info), None):
+            return None
+        return info.ActiveProcesses
+
+    remaining = active()
+    if remaining == 0:
+        return {"status": "empty", "ok": True}
+    if remaining is None or not _k32.TerminateJobObject(job, 1):
+        return {"status": "unverified", "ok": False}
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        remaining = active()
+        if remaining == 0:
+            return {"status": "terminated", "ok": True}
+        if remaining is None:
+            break
+        time.sleep(0.05)
+    return {"status": "unverified", "ok": False}
+
+
 def run(command, cwd, timeout=120, memory_mib=2048, max_processes=16, network=False, log_path=None,
-        cancelled=lambda: False, *, env=None):
+        cancelled=lambda: False, *, env=None, verify_cleanup=False):
     """Run a bounded command, optionally with an explicitly prepared environment."""
     job = _job(memory_mib, max_processes)
     out = open(log_path, "w", encoding="utf-8") if log_path else subprocess.DEVNULL
@@ -105,6 +140,13 @@ def run(command, cwd, timeout=120, memory_mib=2048, max_processes=16, network=Fa
                 break
             time.sleep(0.2)
         result["returncode"] = proc.poll()
+        if verify_cleanup:
+            result["cleanup"] = _settle_job(job)
+            if result["cleanup"]["ok"] and result["returncode"] is None:
+                try:
+                    proc.wait(timeout=0.2)  # reap after cleanup without replacing the original test status
+                except subprocess.TimeoutExpired:
+                    result["cleanup"] = {"status": "unverified", "ok": False}
     finally:
         _k32.CloseHandle(job)  # kill-on-close ends anything still running in the job
         if log_path:
