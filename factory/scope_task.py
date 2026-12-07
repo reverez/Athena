@@ -19,20 +19,31 @@ def checked_scope(files):
 
 
 def review_task(task, directory, *, approved_task_id, approved_steps, expected,
-                initial_sha256, current):
+                initial_sha256, current, terminal=False):
     """Reconcile actual task step counters/status with reviewed scoped attempts.
 
     Initial profile permits only supervised mapped agent steps, one successful
     attempt per completed step, and deterministic inspect/verify/deliver steps.
     Any failed, interrupted-in-progress, skipped or retrying scoped step requires
     operator review. No new task state is returned or written.
+
+    terminal=True reviews a finished task instead of a recovery state: status done,
+    no active runner and every step done. It never makes a finished task resumable;
+    the caller must hold the settled final inventory under the task lock.
     """
     require(isinstance(task, dict) and task.get("id") == approved_task_id,
             "task identity differs from approval")
     identity(approved_task_id, "validation", 1)
     require(task.get("mode") == "supervised", "strict scope profile requires supervised mode")
-    require(task.get("status") in ("queued", "awaiting-approval", "interrupted", "needs-review", "running"),
-            "task state outside recovery profile")
+    if terminal is True:
+        require(task.get("status") == "done" and task.get("runner") is None
+                and isinstance(task.get("steps"), list) and bool(task["steps"])
+                and all(isinstance(s, dict) and s.get("status") == "done" for s in task["steps"]),
+                "terminal review requires a finished task with every step done and no runner")
+    else:
+        require(terminal is False, "terminal must be a boolean")
+        require(task.get("status") in ("queued", "awaiting-approval", "interrupted", "needs-review", "running"),
+                "task state outside recovery profile")
     require(isinstance(approved_steps, (list, tuple)) and 0 < len(approved_steps) <= MAX_ATTEMPTS,
             "invalid approved steps")
     frozen = {}

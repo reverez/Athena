@@ -20,15 +20,35 @@ Between `check_copy` and `settle` the owner-authorized operator creates and runs
 through the managed launcher; this module never creates, publishes, runs or applies a task, starts
 inference or cleans up.
 
-Not covered yet: the #97 pre-delivery history review and full-inventory scope projection
-(`selfdev_taskpack/scope_projection.py`) until #97 is integrated; task-lock and workspace custody;
-authenticated receipts; physical cleanup; Release A/T0 acceptance.
+## With the #97 scope history
 
-Run from the repository root:
+With #97 integrated, four more calls cover the coordinator's inspect step and the single agent attempt:
+
+| Call | When | What it does |
+|---|---|---|
+| `open_attempt` | at the supervised decomposition gate (inspect done, agent not started, gate unapproved) | requires the task to be the recorded draft with its independent check, the verifier bytes to match the private pin, and exactly one agent step with one attempt; records #97's exact inspect transition from the record's frozen source to the observed workspace (only `.hermeslab/context.md` may appear) and opens the write-once agent start receipt; returns the **run record** and its pin |
+| `close_attempt` | after the task finishes | writes the agent finish receipt from the settled final workspace |
+| `review_history` | then | #97 finished-task review (`terminal=True`) of plan, inspect transition and attempt history |
+| `settle_projected` | then | `scope_projection.project` from the full inventory (source plus the context file only, unchanged between two captures) to source-only bytes, then `settle` |
+
+Supervised mode pauses only before the agent step, so the finish receipt and history review run after
+the task finishes. Any write outside the agent's allowed files by later steps, including verification
+bytecode, makes the attempt ineligible. Retry histories are not supported: the profile admits one attempt.
+
+Not covered: task-lock and workspace custody; authenticated receipts; physical cleanup; a pre-delivery
+pause; Release A/T0 acceptance.
+
+Run from the repository root (the history tests also need `psutil`, as in CI):
 
     python -B -m unittest discover -s benchmarks/selfdev_pipeline -p "test_*.py" -v
 
-Sixteen synthetic tests on temporary Git repositories cover the full prepare → native copy → check_copy →
+Twelve history tests (`test_history.py`) run the same chain with the actual `tasks.create` from the
+reviewed draft and the actual `runner.do_inspect`. They refuse: wrong verifier bytes; a task that is not
+the draft; an approved gate; two attempts; other workspace changes at the gate; a second open; an
+out-of-scope edit; verification bytecode; an unfinished task; a foreign or edited run record; inventory
+change after review; extra files; a forged history report; changed context. Each of the eight new
+bindings was disabled in turn, and each change made a test fail. Sixteen further synthetic tests on
+temporary Git repositories (`test_pipeline.py`) cover the full prepare → native copy → check_copy →
 settle chain, with and without settlement evidence. Negative controls:
 - a wrong pack pin, refused before Git is queried;
 - a capture of another revision with identical bytes, a capture with other bytes, and a pack manifest

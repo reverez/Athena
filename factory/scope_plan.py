@@ -14,7 +14,10 @@ TASK_DYNAMIC = frozenset(("updated", "status", "runner", "result", "error",
                           "approved_gates", "awaiting_gate", "session_cleanup"))
 STEP_STATIC = frozenset(("id", "title", "kind", "depends_on", "max_attempts",
                          "instructions", "from_decompose", "allowed_files", "speckit",
-                         "fixes", "independent_check"))
+                         "fixes", "independent_check", "retrieve"))
+# project: Factory Spec Kit decomposition. feature: the reviewed self-development draft (#110), whose single
+# implementation step is from_decompose with exact allowed_files, so the same supervised gate applies.
+WORKFLOWS = ("project", "feature")
 STEP_REQUIRED = frozenset(("id", "title", "kind", "depends_on", "max_attempts"))
 STEP_DYNAMIC = frozenset(("status", "attempts", "model", "route_reason", "started",
                           "finished", "result", "notes"))
@@ -25,7 +28,7 @@ def projection(task, initial_sha256, verifier_bytes):
             and set(task) <= TASK_STATIC | TASK_DYNAMIC | {"steps"},
             "missing or unsupported task fields")
     require(type(task["schema"]) is int and task["schema"] == 1
-            and task["mode"] == "supervised" and task["workflow"] == "project",
+            and task["mode"] == "supervised" and task["workflow"] in WORKFLOWS,
             "unsupported task profile")
     identity(task["id"], "validation", 1)
     require(isinstance(initial_sha256, str) and SHA.fullmatch(initial_sha256),

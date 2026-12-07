@@ -71,7 +71,7 @@ def record_inspect(task, directory, *, expected_plan_sha256, initial_sha256,
 
 def review_inspected_task(task, transition_directory, attempt_directory, *,
                           expected_plan_sha256, initial_sha256, verifier_bytes,
-                          inspect_sha256, context_bytes, expected, current):
+                          inspect_sha256, context_bytes, expected, current, terminal=False):
     """Review original plan, exact inspect transition and subsequent scope history.
 
     The inspect receipt lives outside the dedicated agent-attempt directory.
@@ -90,7 +90,8 @@ def review_inspected_task(task, transition_directory, attempt_directory, *,
               for s in task["steps"] if s["kind"] == "agent"]
     result = review_task(task, attempt_directory, approved_task_id=task["id"],
                          approved_steps=scopes, expected=expected,
-                         initial_sha256=recomputed["candidate_sha256"], current=current)
+                         initial_sha256=recomputed["candidate_sha256"], current=current,
+                         terminal=terminal)
     return {**result, "plan_sha256": expected_plan_sha256,
             "inspect_sha256": inspect_sha256,
             "inspect_status": "initial_transition_matched",

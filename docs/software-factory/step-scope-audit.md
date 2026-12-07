@@ -150,3 +150,15 @@ The native `runner.do_inspect` writes `.hermeslab/context.md` inside the workspa
 The trusted coordinator must capture the pristine workspace before inspect, independently establish successful inspect completion and capture the actual output bytes (including platform-specific line endings) and complete post-inspect inventory, before starting any agent. Record the transition using `record_inspect` with the original plan pin, original inventory digest, verifier bytes and both inventories. Store its returned digest and original context bytes independently. The write-once transition receipt must be outside the dedicated agent-attempt receipt directory.
 
 At recovery, call `review_inspected_task` with the original prepared-plan pin, baseline digest, current independently checked verifier bytes, independently retained transition pin/context bytes, expected agent history and fresh current inventory. It validates the original plan, recomputes the exact context-only transition, and uses its derived candidate digest as the initial agent-history digest. It refuses changed original files, other metadata writes, preexisting context, changed plan, missing evidence, late recording and current drift. There is no general rebaseline API, no permission to alter protected metadata and no authorization to execute or resume. The caller must still serialize operations, verify process settlement, hold task/receipt custody and persist trusted state. Actual runtime inspect execution and interruption transaction remain external; the separate #105 compatibility fixture characterizes the real runner inspection. Nine new synthetic tests cover the receipt and continuity behavior.
+
+## Self-development profile (#110 integration)
+
+The reviewed self-development draft (#110) uses the `feature` workflow with one `from_decompose`
+implementation step limited to exact `allowed_files`, so the same supervised decomposition gate applies.
+`scope_plan` accepts `project` and `feature` and binds the inspect step's `retrieve` setting as a static
+field. `review_task` and `review_inspected_task` take `terminal=True` to review a finished task (status
+`done`, no runner, every step done): supervised mode pauses only before the agent step, so the agent
+finish receipt and history review happen after the task finishes, and any later write by verification
+or delivery outside the agent's allowed files makes the attempt ineligible. `terminal=True` never makes a
+task resumable. The default (`terminal=False`) keeps the recovery profile unchanged. The Lead pipeline in
+`benchmarks/selfdev_pipeline` drives these calls; the history profile admits one agent attempt.
