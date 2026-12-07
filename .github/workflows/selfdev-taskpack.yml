@@ -4,6 +4,8 @@ on:
     paths:
       - 'benchmarks/selfdev_taskpack/**'
       - '.github/workflows/selfdev-taskpack.yml'
+      - 'hermeslab/workflows.py'
+      - 'hermeslab/tasks.py'
 permissions:
   contents: read
 jobs:

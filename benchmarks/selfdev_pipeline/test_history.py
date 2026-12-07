@@ -130,6 +130,7 @@ class HistoryTests(unittest.TestCase):
         artifacts, digest = self.run_task(task, workspace, out_of_scope=out_of_scope, verify_writes=verify_writes)
         if settlement:
             task["session_cleanup"] = settlement_fixture()[0]["session_cleanup"]
+            task["updated"] = self.at(task, 150)
         raw = json.dumps(task).encode("utf-8")  # the final receipt, pinned once by the reviewer
         final = read_tree(workspace)
         ctx = final[pipeline.CONTEXT]
@@ -149,12 +150,24 @@ class HistoryTests(unittest.TestCase):
                     delivery_pins={k: sha(v) for k, v in artifacts.items()})
         if settlement:
             evidence = self.settlement({"task_pin": sha(raw)})
+            session = json.loads(evidence["session_raw"])
+            session.update(started=self.at(task, 60), ready_at=self.at(task, 61), ended=self.at(task, 120))
+            evidence["session_raw"] = json.dumps(session).encode("utf-8")
+            evidence["session_pin"] = sha(evidence["session_raw"])
             observer = json.loads(evidence["observer_raw"])
+            observer.update(slot_started=self.at(task, -30), slot_ended=self.at(task, 160),
+                            observed_at=self.at(task, 170), session_sha256=evidence["session_pin"])
             observer["task_id"] = task["id"]
             evidence["observer_raw"] = json.dumps(observer).encode("utf-8")
             evidence["observer_pin"] = sha(evidence["observer_raw"])
             args["settlement"] = evidence
         return prep, task, run, run_pin, hist, args
+
+    @staticmethod
+    def at(task, seconds):
+        import datetime
+        return (datetime.datetime.fromisoformat(task["created"])
+                + datetime.timedelta(seconds=seconds)).isoformat(timespec="seconds")
 
     def settle(self, prep, run, run_pin, args, **changes):
         return pipeline.settle_projected(prep["record"], prep["record_sha256"], run, run_pin, self.pack,

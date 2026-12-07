@@ -126,5 +126,15 @@ class GitExportTests(unittest.TestCase):
         self.assertEqual(self.run_git("rev-parse", "HEAD"), head)
 
 
+class CaseDirectoryTests(unittest.TestCase):
+    def test_case_variant_directories_are_refused(self):
+        from export import approved_paths
+        self.assertEqual(approved_paths(["docs/a.md", "docs/b.md"]), ["docs/a.md", "docs/b.md"])
+        with self.assertRaisesRegex(ExportError, "case-aliased source directory"):
+            approved_paths(["Docs/a.md", "docs/b.md"])
+        with self.assertRaisesRegex(ExportError, "case-aliased source directory"):
+            approved_paths(["a/B/x.md", "a/b/y.md"])
+
+
 if __name__ == "__main__":
     unittest.main()

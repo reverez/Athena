@@ -135,5 +135,30 @@ class InventoryTests(unittest.TestCase):
                 capture(self.root)
 
 
+class StreamTests(unittest.TestCase):
+    def test_named_streams_on_files_and_directories_are_refused(self):
+        import os
+        import tempfile
+        from factory.inventory import capture, extra_streams
+        from factory.scope_audit import ScopeError
+        if os.name != "nt":
+            self.skipTest("NTFS named streams")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "ws"
+            (root / "sub").mkdir(parents=True)
+            (root / "sub" / "a.txt").write_bytes(b"a")
+            self.assertEqual(capture(root)["files"], 1)
+            with open(str(root / "sub" / "a.txt") + ":hidden", "wb") as s:
+                s.write(b"x")
+            self.assertEqual(extra_streams(root / "sub" / "a.txt"), [":hidden:$DATA"])
+            with self.assertRaisesRegex(ScopeError, "alternate data stream"):
+                capture(root)
+            os.remove(str(root / "sub" / "a.txt") + ":hidden")
+            with open(str(root / "sub") + ":dirhidden", "wb") as s:
+                s.write(b"x")
+            with self.assertRaisesRegex(ScopeError, "alternate data stream"):
+                capture(root)
+
+
 if __name__ == "__main__":
     unittest.main()

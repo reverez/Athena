@@ -7,6 +7,8 @@ on:
       - 'benchmarks/selfdev_taskpack/**'
       - 'benchmarks/selfdev_settlement/**'
       - 'hermeslab/**'
+      - 'factory/inventory.py'
+      - 'factory/scope_audit.py'
 permissions:
   contents: read
 jobs:

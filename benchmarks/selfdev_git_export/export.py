@@ -50,6 +50,13 @@ def approved_paths(paths):
     require(not any("/".join(p.split("/")[:i]) in folded
                     for p in folded for i in range(1, len(p.split("/")))),
             "file/directory path collision")
+    spellings = {}
+    for name in paths:
+        parts = name.split("/")
+        for i in range(1, len(parts)):
+            folder = "/".join(parts[:i])
+            spellings.setdefault(folder.lower(), set()).add(folder)
+    require(all(len(v) == 1 for v in spellings.values()), "case-aliased source directory")
     return sorted(paths)
 
 
