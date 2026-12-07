@@ -1,0 +1,19 @@
+{
+  "id": "ingest-analysis",
+  "version": 1,
+  "created": "2026-12-06",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark",
+  "split": "held-out",
+  "kind": "repository analysis (answers file)",
+  "summary": "Read a seven-module pipeline and answer exactly: effective layered default, exception rewrapping, call chain, lazy import cycle, dead functions despite a dispatch table, the function behind a duplicate-count bug, and the current output count",
+  "package": "ingest",
+  "public_test_file": "test_analysis.py",
+  "editable": ["analysis.json"],
+  "protected": ["test_analysis.py", "TASK.md", "data/sample.csv", "ingest/__init__.py", "ingest/defaults.py", "ingest/errors.py", "ingest/parse.py", "ingest/pipeline.py", "ingest/settings.py", "ingest/sink.py", "ingest/stages.py"],
+  "public_tests": "python -B -m unittest -v",
+  "prompt": "analysis",
+  "hidden_checks": 7,
+  "files_needing_change": 1,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}
