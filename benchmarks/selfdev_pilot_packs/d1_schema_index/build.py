@@ -48,14 +48,17 @@ REGISTRY = {CHECK_ID: [
     "import pathlib,sys; t=pathlib.Path('docs/runtime-interfaces.md').read_text(encoding='utf-8'); "
     "sys.exit(0 if t.splitlines().count('## Receipt schema identifiers') == 1 else 1)"]}
 OBJECTIVE = (
-    "In docs/runtime-interfaces.md, add one new section headed exactly '## Receipt schema identifiers' at the end "
-    "of the file. Give it one short introductory sentence and one Markdown table whose header row is "
-    "'| Identifier | Defined in | Purpose |'. Add exactly one row for every schema identifier in the provided "
-    "source files: a string literal that begins with 'athena.' and is used as the schema value of a receipt or "
-    "record. In each row put the identifier in one backtick code span, the repository-relative path of the file "
-    "that defines it in one backtick code span, and as the purpose one plain sentence of 8 to 200 characters, "
-    "without '|' and without repeating the identifier, saying what that receipt or record holds, taken from the "
-    "defining code. Do not change, reorder or remove any existing text of the document.")
+    "In docs/runtime-interfaces.md, add one new section at the very end of the file, headed exactly "
+    "'## Receipt schema identifiers'. Under the heading write one short introductory sentence, then one Markdown "
+    "table, and nothing after the table. Every table line starts with '|'; the header row is "
+    "'| Identifier | Defined in | Purpose |' and the next line is a separator such as '|---|---|---|'. Add exactly "
+    "one row for every schema identifier in the provided source files: a string literal that begins with "
+    "'athena.' and is used as the schema value of a receipt or record. In each row put the identifier in one "
+    "backtick code span, the repository-relative path of the file that defines it, with forward slashes, in one "
+    "backtick code span, and as the purpose one plain sentence of at least three words and at most 200 "
+    "characters, without '|', links or code blocks and without repeating the identifier, saying what that receipt "
+    "or record holds, taken from the defining code. Do not change, reorder or remove any existing text of the "
+    "document.")
 EXCLUSIONS = [
     "Identifiers that begin with 'hermeslab.' are out of scope.",
     "Edit no file other than docs/runtime-interfaces.md, and create no new files.",

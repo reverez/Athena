@@ -5,17 +5,21 @@ exit status 0 means every requirement held. It reads only files of the frozen so
 
 Requirements, all machine-checked:
 1. Every source file other than docs/runtime-interfaces.md is byte-identical to the frozen snapshot.
-2. docs/runtime-interfaces.md has exactly one `## Receipt schema identifiers` section; outside that section
-   every non-blank line of the original file is still there, unchanged and in the same order, and nothing else
-   is added.
-3. The section's table has exactly one row for each `athena.` schema identifier defined in the snapshot:
-   `identifier` | `defining file` | purpose. No other rows, no duplicates, the defining file exact, and a
-   purpose of 8 to 200 characters that is not just the identifier again.
-The accuracy of each purpose sentence is for the human reviewer; it is not graded here.
+2. docs/runtime-interfaces.md ends with exactly one section headed `## Receipt schema identifiers`; before it,
+   every non-blank line of the original file is still there, unchanged and in order, and nothing is added.
+   A UTF-8 byte order mark and CRLF line ends are accepted.
+3. The section holds at most two lines of introduction, then one Markdown table and nothing after it: no code
+   fence, HTML comment, indented table or link anywhere in the section. Table lines start with `|`; the header
+   is `| Identifier | Defined in | Purpose |`, then a separator row.
+4. The table has exactly one row for each `athena.` schema identifier defined in the snapshot:
+   `identifier` | `defining/file.py` | purpose. No other rows and no duplicates; the defining file is exact,
+   with forward slashes; the purpose has at least three words, at most 200 characters and does not repeat the
+   identifier.
+The accuracy of each purpose and of the introduction is for the human reviewer; it is not graded here.
 """
-# hermeslab.runner puts the candidate workspace first on sys.path. Drop it before importing anything not already
-# loaded, so a workspace file such as hashlib.py or re.py cannot replace a module this verifier uses. os and sys
-# are loaded by the runner's own command before it changes sys.path.
+# hermeslab.runner has put the candidate copy on sys.path (first, before its import-path fix; last after it).
+# Drop it before importing anything not already loaded, so a workspace file such as hashlib.py or re.py cannot
+# replace a module this verifier uses. os and sys are loaded by the runner's command before it changes sys.path.
 import os
 import sys
 
@@ -28,6 +32,7 @@ from pathlib import Path  # noqa: E402
 
 DOC = "docs/runtime-interfaces.md"
 HEADING = "## Receipt schema identifiers"
+HEADER = ["Identifier", "Defined in", "Purpose"]
 ORIGINAL_SHA256 = "2b568e6248323585aab960ce23de19b580e9fe214250d156f7c3366c0088a5c0"
 # sha256 over the original document's 99 non-blank lines, LF line ends, joined by one line feed.
 KEPT_SHA256 = "c96ac3c01fa2ee1e779db10c9a7c7efba7e04bfd2434f86582ae57805fe21565"
@@ -66,8 +71,11 @@ EXPECTED = {
     "athena.settlement-observer/1": "benchmarks/selfdev_settlement/settlement.py",
 }
 MAX_DOC_BYTES = 64 * 1024
-SEPARATOR = re.compile(r"\|(\s*:?-{3,}:?\s*\|)+")
+MAX_INTRO_LINES = 2
+SEPARATOR = re.compile(r"\|(\s*:?-+:?\s*\|)+")
 CODE = re.compile(r"`([^`\s]+)`")
+WORD = re.compile(r"[A-Za-z]{2,}")
+FORBIDDEN = ("```", "~~~", "<!--", "-->", "http://", "https://", "<table", "<pre")
 
 
 class Failed(Exception):
@@ -89,7 +97,7 @@ def read(name, limit=MAX_DOC_BYTES):
 
 def lines_of(raw, name):
     try:
-        text = raw.decode("utf-8")
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise Failed(f"{name} is not UTF-8") from None
     return text.replace("\r\n", "\n").split("\n")
@@ -101,23 +109,44 @@ def code_cell(cell):
 
 
 def split_doc(lines):
-    starts = [i for i, line in enumerate(lines) if line.rstrip() == HEADING]
+    starts = [i for i, line in enumerate(lines) if line == HEADING]
     require(len(starts) == 1, f"expected exactly one '{HEADING}' heading, found {len(starts)}")
     start = starts[0]
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
-    return lines[:start] + lines[end:], lines[start + 1:end]
+    section = lines[start + 1:]
+    require(not any(line.lstrip().startswith("#") for line in section),
+            "the new section must be the last part of the document, with no heading after it")
+    return lines[:start], section
 
 
-def rows(section):
-    table = [line.strip() for line in section if line.strip().startswith("|")]
-    require(len(table) >= 3, "the section has no table with a header, separator and rows")
-    require(SEPARATOR.fullmatch(table[1]) is not None, "the table's second line is not a header separator")
+def cells(line):
+    require(line.startswith("|"), "a table line does not start with '|'")
+    body = line[1:-1] if line.endswith("|") and len(line) > 1 else line[1:]
+    return [c.strip() for c in body.split("|")]
+
+
+def table(section):
+    for line in section:
+        lowered = line.lower()
+        require(not any(mark in lowered for mark in FORBIDDEN),
+                "the section holds a code fence, HTML comment, HTML block or link")
+        require(not (line[:1].isspace() and "|" in line), "an indented table line is a code block")
+    content = [(i, line) for i, line in enumerate(section) if line.strip()]
+    first = next((n for n, (_, line) in enumerate(content) if line.startswith("|")), None)
+    require(first is not None, "the section has no table")
+    require(first <= MAX_INTRO_LINES, "more than two lines of introduction before the table")
+    rows = content[first:]
+    require(all(line.startswith("|") for _, line in rows), "text after the table")
+    require([i for i, _ in rows] == list(range(rows[0][0], rows[0][0] + len(rows))),
+            "the table is interrupted by blank lines")
+    require(len(rows) >= 3, "the table has no header, separator and rows")
+    require(cells(rows[0][1]) == HEADER, "the table header must be | Identifier | Defined in | Purpose |")
+    require(SEPARATOR.fullmatch(rows[1][1].strip() + ("" if rows[1][1].strip().endswith("|") else "|"))
+            is not None, "the table's second line is not a header separator")
     found = []
-    for line in table[2:]:
-        require(line.endswith("|"), "a table row does not end with '|'")
-        cells = [c.strip() for c in line[1:-1].split("|")]
-        require(len(cells) == 3, "each row must have exactly three cells: identifier, defining file, purpose")
-        found.append(cells)
+    for _, line in rows[2:]:
+        row = cells(line)
+        require(len(row) == 3, "each row must have exactly three cells: identifier, defining file, purpose")
+        found.append(row)
     return found
 
 
@@ -130,19 +159,19 @@ def check():
         require(hashlib.sha256(read(name, 1 << 20)).hexdigest() == digest, f"{name} changed")
     raw = read(DOC)
     require(hashlib.sha256(raw).hexdigest() != ORIGINAL_SHA256, f"{DOC} is unchanged")
-    rest, section = split_doc(lines_of(raw, DOC))
-    require(kept_digest(rest) == KEPT_SHA256,
+    before, section = split_doc(lines_of(raw, DOC))
+    require(kept_digest(before) == KEPT_SHA256,
             "text outside the new section was changed, removed, reordered or added")
     seen = {}
-    for identifier_cell, file_cell, purpose in rows(section):
+    for identifier_cell, file_cell, purpose in table(section):
         identifier, defined_in = code_cell(identifier_cell), code_cell(file_cell)
         require(identifier is not None and defined_in is not None,
                 "identifier and defining file must each be one `code` span")
         require(identifier in EXPECTED, f"unexpected identifier row: {identifier}")
         require(identifier not in seen, f"duplicate row: {identifier}")
         require(defined_in == EXPECTED[identifier], f"wrong defining file for {identifier}")
-        require(8 <= len(purpose) <= 200 and identifier not in purpose and "|" not in purpose,
-                f"purpose for {identifier} must be 8-200 characters of description")
+        require(len(WORD.findall(purpose)) >= 3 and len(purpose) <= 200 and identifier not in purpose,
+                f"purpose for {identifier} must be a sentence of at least three words and at most 200 characters")
         seen[identifier] = defined_in
     missing = sorted(set(EXPECTED) - set(seen))
     require(not missing, "missing identifiers: " + ", ".join(missing))

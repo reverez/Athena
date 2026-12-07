@@ -116,8 +116,11 @@ class PilotPackTests(unittest.TestCase):
 
     # controls
     def verifier_constant(self, name):
-        namespace = {}
-        exec(compile(VERIFIER.read_bytes(), str(VERIFIER), "exec"), namespace)
+        namespace, saved = {}, list(sys.path)
+        try:
+            exec(compile(VERIFIER.read_bytes(), str(VERIFIER), "exec"), namespace)  # it edits sys.path
+        finally:
+            sys.path[:] = saved
         return namespace[name]
 
     def workspace(self, doc=None, extra=None):
@@ -181,13 +184,46 @@ class PilotPackTests(unittest.TestCase):
         self.assert_fails(root, "is unchanged")
         self.assertNotEqual(self.public_check(root), 0)
 
-    def test_line_endings_and_placement_are_tolerated(self):
-        crlf = self.solution().replace("\n", "\r\n")
-        self.assertEqual(self.verify(self.workspace(crlf))[0], 0)
+    def passes_both(self, doc):
+        root = self.workspace(doc)
+        self.assertEqual(self.verify(root)[0], 0, doc[-400:] if isinstance(doc, str) else None)
+        self.assertEqual(self.public_check(root), 0)
+
+    def test_honest_variants_pass_both_checks(self):
+        HEAD = "| Identifier | Defined in | Purpose |\n|---|---|---|\n"
+        self.passes_both(self.solution().replace("\n", "\r\n"))
+        self.passes_both(b"\xef\xbb\xbf" + self.solution().encode("utf-8"))  # PowerShell 5.1 UTF-8 with BOM
+        self.passes_both(self.solution(rows=[r[:-2] for r in self.rows()]))  # rows without a trailing pipe
+        self.passes_both(self.solution(rows=[r[:-2] for r in self.rows()]).replace(HEAD, HEAD.replace(" |\n", "\n")))
+        self.passes_both(self.solution().replace(HEAD, "| Identifier | Defined in | Purpose |\n|-|:-|-:|\n"))
+        self.passes_both(self.solution().replace(HEAD, "|Identifier|Defined in|Purpose|\n| --- | --- | --- |\n"))
+        self.passes_both(self.solution(intro="Receipts and records carry these schema identifiers.\n"
+                                             "Each one is defined in exactly one module."))
+        self.passes_both(self.solution(intro=""))
+
+    def test_malformed_or_hidden_tables_fail(self):
+        good = self.solution()
+        table = good[good.index("| Identifier"):]
+        cases = {
+            "code fence": good.replace(table, "```\n" + table + "```\n"),
+            "HTML comment": good.replace(table, "<!--\n" + table + "-->\n"),
+            "interrupted by blank lines": good.replace(table, table.replace("|\n| `", "|\n\n| `", 1)),
+            "indented table line is a code block": good.replace(table, "".join(
+                "    " + line + "\n" for line in table.splitlines())),
+            "header must be": good.replace("| Identifier | Defined in | Purpose |", "| a | b | c |"),
+            "link": self.solution(intro="See https://example.com for the schemas."),
+            "text after the table": good + "\nAll of these were validated live.\n",
+            "more than two lines of introduction": self.solution(intro="One.\nTwo.\nThree."),
+            "no heading after it": good + "\n### Notes\n",
+            "has no table": good.replace(table, ""),
+            "no header, separator and rows": good.replace(table, "| Identifier | Defined in | Purpose |\n"),
+        }
+        for reason, doc in cases.items():
+            with self.subTest(reason):
+                self.assert_fails(self.workspace(doc), reason)
         base = self.files[DOC].decode("utf-8")
         cut = base.index("\n## Ownership")
-        middle = self.solution(base=base[:cut]) + base[cut:]
-        self.assertEqual(self.verify(self.workspace(middle))[0], 0)
+        self.assert_fails(self.workspace(self.solution(base=base[:cut]) + base[cut:]), "last part")
 
     def test_wrong_tables_fail(self):
         some = sorted(self.key)[3]
@@ -197,7 +233,7 @@ class PilotPackTests(unittest.TestCase):
                 self.rows(extra=["| `hermeslab.experiment/1` | `hermeslab/experiments/spec.py` | Experiment spec. |"]),
             "duplicate row": self.rows(extra=[self.rows()[0]]),
             "wrong defining file": self.rows(files={some: "factory/scope_task.py"}),
-            "must be 8-200 characters": self.rows(purpose=lambda i: f"Schema {i}."),
+            "at least three words": self.rows(purpose=lambda i: f"Schema value {i} of the record."),
             "three cells": self.rows(extra=["| `x` | `y` |"]),
         }
         for reason, rows in cases.items():
@@ -208,7 +244,23 @@ class PilotPackTests(unittest.TestCase):
         self.assert_fails(self.workspace(no_separator), "header separator")
         uncoded = [r.replace("`", "", 2) for r in self.rows()]
         self.assert_fails(self.workspace(self.solution(uncoded)), "one `code` span")
-        self.assert_fails(self.workspace(self.solution(self.rows(purpose=lambda i: "short"))), "8-200")
+        for purpose in ("xxxxxxxx", "short", "Two words", "a" * 201 + " b c",
+                        "Receipt record " * 14):  # 209 characters of real words
+            with self.subTest(purpose=purpose):
+                self.assert_fails(self.workspace(self.solution(self.rows(purpose=lambda i: purpose))),
+                                  "at least three words")
+        backslash = {i: self.rows_file(i).replace("/", "\\") for i in self.key}
+        self.assert_fails(self.workspace(self.solution(self.rows(files=backslash))), "wrong defining file")
+
+    def rows_file(self, identifier):
+        return next(iter(self.key[identifier]))
+
+    def test_public_check_and_verifier_agree_on_the_heading(self):
+        for heading in ("## Receipt schema identifiers ", "##  Receipt schema identifiers", "## receipt schema identifiers"):
+            with self.subTest(heading=heading):
+                root = self.workspace(self.solution(heading=heading))
+                self.assertNotEqual(self.verify(root)[0], 0)
+                self.assertNotEqual(self.public_check(root), 0)
 
     def test_changes_outside_the_section_fail(self):
         base = self.files[DOC].decode("utf-8")

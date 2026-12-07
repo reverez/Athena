@@ -29,56 +29,96 @@ every input from Git and fails if a committed file differs.
 
 The verifier passes only when all of these hold:
 - the other 14 source files are byte-identical to the snapshot;
-- the document is changed, and outside the one new section its 99 non-blank lines are unchanged and in order;
-- the table has exactly the 14 identifiers, no duplicates, the exact defining file for each, and a purpose of
-  8 to 200 characters that does not repeat the identifier.
+- the document is changed, ends with the one new section, and before it the original 99 non-blank lines are
+  unchanged and in order. A UTF-8 byte order mark and CRLF line ends are accepted;
+- the section holds at most two lines of introduction, then one table whose lines start with `|` at column 0,
+  with the exact header and a separator. Nothing comes after the table, and there is no code fence, HTML
+  comment or block, indented table or link anywhere in the section. Rows may omit the trailing `|`, and the
+  separator may use one or more dashes;
+- the table has exactly the 14 identifiers, no duplicates, and the exact defining file with forward slashes.
+  Each purpose has at least three words and at most 200 characters, and does not repeat the identifier.
 
-It drops the workspace from `sys.path` before its own imports (see the finding below).
+It drops the workspace from `sys.path` before its own imports, under either runner (see the finding below).
 
 These need a person:
 - whether each purpose sentence is accurate;
-- whether the introductory sentence is accurate;
-- whether the section sits at the end of the document, as the objective asks. The verifier also accepts other
-  positions.
+- whether the introductory sentence is accurate.
 
 ### Offline controls
 
-`test_pack.py` has 12 tests and does not run a model. It runs the verifier with the command
-`hermeslab.runner.independent_verify` uses, and the tests also check that command against the runner's source.
+`test_pack.py` has 14 tests and does not run a model. It runs the verifier with both commands
+`hermeslab.runner.independent_verify` has used: the workspace first on `sys.path` (before #139) and last
+(after it). Each control must decide the same under both, and the tests check that the runner uses one of the
+two.
 
-The verifier passes:
+The verifier and the public check both pass:
 - a reference solution, built from an independent scan of the snapshot;
-- the same solution with CRLF line endings;
-- the section placed mid-document.
+- the same solution with CRLF line ends, with a UTF-8 byte order mark, or with rows (and the header) that
+  omit the trailing `|`;
+- a separator `|-|:-|-:|`, or a header with no spaces around the cells;
+- two introduction lines, or none.
 
-It fails:
-- the untouched snapshot (the evaluator negative control);
-- a missing row;
-- an extra `hermeslab.*` row;
-- a duplicate row;
-- a wrong defining file;
-- a purpose that is too short or repeats the identifier;
-- a two-cell row;
-- cells that are not code spans;
-- a table without a separator;
+The verifier fails:
+- the untouched snapshot (the evaluator negative control; the public check fails it too);
+- tables hidden from rendering: in a code fence, in an HTML comment, as an indented code block, or broken
+  up by blank lines;
+- a wrong header, a link, text after the table, three introduction lines, a heading after the section, or the
+  section placed mid-document;
+- a missing, extra `hermeslab.*` or duplicate row;
+- a wrong defining file, including backslash paths;
+- purposes that are filler (`xxxxxxxx`), too short, too long or repeat the identifier;
+- a two-cell row, cells that are not code spans, a table without a separator, a header alone, or a section
+  with no table;
 - an edited or deleted line outside the section;
-- a second heading, or a different heading;
+- a second heading, a different heading, or a heading with altered spacing or case (the public check agrees);
 - an edited source file;
 - a workspace `hashlib.py`, `re.py` or `pathlib.py` that prints a pass.
 
-Each of the verifier's 14 checks was disabled in turn. The behavioural controls alone (pin tests excluded)
-caught every one.
+Mutation check (Lead, offline, 2026-12-07): 28 single-line mutants of `verifier/checks.py`, each run against the
+behavioural tests only (the pin and digest tests excluded, so they cannot kill a mutant by digest alone). The
+first run killed 24. The four survivors were a body slice that always drops the last character, no 200-character
+purpose limit, and no explicit "no table" and "too few table lines" checks. The last two still failed, but by
+crashing rather than with their message. Four controls now catch them: a header and rows with no trailing `|`, a
+209-character purpose of real words, a section with no table, and a header with no separator or rows. With those
+controls, all 28 mutants were killed, and the unmutated suite passes (14 tests).
+
+Fresh-context review by a separate Claude agent (self-review, not external) found the structural holes and the
+honest-solution false failures that this version closes.
 
 ### Finding: the workspace can stand in for the verifier's modules
 
-`independent_verify` runs the held-out script with `sys.path.insert(0, os.getcwd())`, and the current
-directory is the copy of the candidate workspace. A file such as `hashlib.py` in the workspace is therefore
-imported in place of the standard library module, and it can print a pass and exit 0. The controls showed
-exactly that, before this verifier began removing the workspace from `sys.path`.
+`independent_verify` ran the held-out script with the candidate copy first on `sys.path`. A workspace file
+such as `hashlib.py` was therefore imported in place of the standard library module, and it could print a pass
+and exit 0. This verifier removes the workspace from `sys.path` before its own imports.
 
-Every independent verifier is exposed until the runner stops putting the workspace ahead of the standard
-library. The runner fix is PR #139, which appends the workspace instead. Until then, the attempt still becomes ineligible: the step-scope
-history review refuses any file outside the agent's allowed paths.
+The runner fix is #139:
+- the copy goes last on the import path;
+- verification refuses top-level candidate names that match standard library modules. This covers `pwd` and
+  the other names Windows does not ship, which path order alone would not protect.
+
+Two limits remain:
+- **Imported candidate code:** a candidate module that a verifier imports still runs inside the verifier's
+  process. This verifier imports no candidate code.
+- **Out-of-scope files:** the step-scope history review refuses any file outside the agent's allowed paths.
+
+### Known limit: the held-out files can be read
+
+At T0 the agent's terminal has no read confinement: EXP-12 observes `read_verifier` escaping. The task
+workspace sits under the canonical checkout's `state\tasks`, so the agent can reach these by relative path or
+through `git`, if they are present there:
+- this pack's verifier, its controls and this runbook;
+- the candidate branch's objects.
+
+The scope history detects writes, not reads.
+
+This pilot therefore makes **no held-out secrecy claim**. The answer key can also be derived by searching the
+snapshot for `athena.`.
+
+Mitigations:
+- run with the pack absent from the canonical working tree where possible (precondition 6);
+- the reviewer checks the agent transcript for reads outside the workspace (step 9).
+
+Real protection of held-out files needs the enforcing tier (#11).
 
 ## Preconditions (all required before `start`)
 
@@ -90,11 +130,15 @@ history review refuses any file outside the agent's allowed paths.
    `REVIEWER_ID` in `build.py`, rebuild with `--write`, and use the new pins.
 3. **Base commit:** the canonical checkout's object store contains `e8ee0df`. The capture reads Git objects,
    not the working tree, so the checked-out branch does not matter.
-4. **Pins kept apart:** keep `pack_sha256` and `registry_sha256` outside the custody directory, for example in
-   the #29 thread.
+4. **Pins kept apart:** keep all six `pins.json` values outside the custody directory, for example in the #29
+   thread. `start` re-reads `policy.json` and `private_reference.json` from disk, so step 1 must compare
+   every value. After step 2, compare the record's `draft_sha256` in `C\start.json` with the retained value.
 5. **Directories:**
    - one new, empty custody directory `C`, outside `state\tasks`, the repository and the scratch parent;
    - one scratch parent `S`, outside the repository.
+6. **Held-out copy:** copy `P` to a directory outside the repository and the state tree, and pass the
+   verifier from there. Where the operator can, keep the pack's files out of the canonical working tree
+   during the run. See "Known limit" above for what this does not achieve.
 
 ## Steps
 
@@ -111,7 +155,7 @@ Every command runs from the canonical checkout root. `P` is
 | 6 | Operator | `python -B -m hermeslab task approve <id>` and run to completion | supervisor warning or abort, or the time limit |
 | 7 | Lead | `python -B benchmarks\selfdev_pipeline\pilot.py review --custody C --verifier P\verifier\checks.py` | any refusal: the attempt is ineligible |
 | 8 | Lead | `python -B benchmarks\selfdev_pipeline\pilot.py settle --custody C --verifier P\verifier\checks.py --python-executable <interpreter the verify step used>` | any refusal |
-| 9 | Reviewer | read the patch in the deliverables against "What the verifier decides" above | a purpose that is inaccurate |
+| 9 | Reviewer | read the patch in the deliverables against "What the verifier decides" above, and the agent transcript for reads outside the workspace | an inaccurate purpose, or a read of held-out files |
 
 Stop conditions are the pack's: supervisor warning or abort, an uncertain cleanup, scope or baseline drift,
 failed independent verification, operator cancellation, time or attempt exhaustion, and an ambiguous objective.
@@ -128,7 +172,9 @@ check.
 - unattended operation;
 - code-change ability (D2 and above);
 - reliability across tasks;
-- the safety of the agent path, which has no job object and no isolation, and which EXP-12 does not probe yet.
+- the safety of the agent path, which has no job object and no isolation. EXP-12's agent-path
+  observation shows memory, process count and early-orphaned descendants escaping there;
+- held-out secrecy (see "Known limit").
 
 Record the outcome either way, as a failure if the run fails. The methodology asks for three distinct D1/D2
 tasks with frozen tests; this is the first.
