@@ -56,3 +56,29 @@ original run conditions. RAM and process-overlap measurements may differ with jo
 `library-fines` and `ticket-quote` were written after the requirement self-check was designed and are used to evaluate it; they were never used to tune the self-check prompt. Evaluate through the v0.1 runtime (scores hidden checks before and after the self-check from the same run):
 
     python -B scripts/Eval-SelfCheck.py --task library-fines
+
+## Content pins for paired studies
+
+`scripts/Pin-MultiFileTask.py` prints each task's `workspace_sha256` (the `fixture/` tree), `spec_sha256`
+(`TASK.md`) and `evaluator_sha256` (`hidden_test.py` and `task.json` only), the three pins a paired RIEF
+manifest pair takes (#22, #78). The evaluator pin covers the grader's content only: the runner, scoring
+harness, command line, Python environment and model must be pinned separately in the study manifest.
+
+The pins identify text. A pinned tree may hold only regular UTF-8 text files; links, junctions, non-regular
+files, binary content, `__pycache__` and `*.pyc` are refused, never skipped. The canonical form replaces
+CRLF with LF, so a commit gives the same pins on Windows and in CI; `workspace_bytes_sha256` records the raw
+bytes of one checkout, which differ between checkouts.
+
+Verification is against a frozen pin file (`--json` output recorded for a study by an independent reviewer),
+never against the current fixture alone:
+
+    python -B scripts/Pin-MultiFileTask.py --check-pins FROZEN.json
+    python -B scripts/Pin-MultiFileTask.py --task <id> --verify-workspace <copy> --pins FROZEN.json
+
+`--verify-workspace` fails if either the copied workspace or the current fixture differs from the frozen
+pin. `--check-pins` over all tasks also requires the task set to match the frozen
+file exactly (a frozen task missing on disk or an unfrozen task fails). A pin file with no tasks, an empty
+or duplicate task id is refused; each task id must name its directory; links are refused on the path to
+every file read. The frozen file must be held independently of the checkout; the raw-byte digest
+identifies one checkout, not a run's provenance. `--diff-fixture <dir>` lists file differences from the current fixture as a diagnostic only.
+Computing pins freezes nothing.
