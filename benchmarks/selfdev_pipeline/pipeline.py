@@ -50,6 +50,7 @@ for _p in (ROOT, ROOT / "benchmarks" / "selfdev_taskpack", ROOT / "benchmarks" /
         sys.path.insert(0, str(_p))
 
 from taskpack import pack_digest, sha  # noqa: E402
+from delivery import read_json as strict_json  # noqa: E402
 from draft import build_reviewed_draft  # noqa: E402
 from export import capture as git_capture  # noqa: E402
 from materialize import stage  # noqa: E402
@@ -91,8 +92,11 @@ def _is_sha(value):
 def private_digest(private_reference):
     """SHA-256 of the canonical private reference, so the record never holds the evaluator pin itself."""
     require(isinstance(private_reference, dict), "private reference must be a dict")
-    return hashlib.sha256(json.dumps(private_reference, sort_keys=True, separators=(",", ":"))
-                          .encode("utf-8")).hexdigest()
+    try:
+        text = json.dumps(private_reference, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError):
+        raise PipelineError("private reference is not canonical JSON") from None
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def record_digest(record):
@@ -216,7 +220,7 @@ def settle(record, record_sha256, pack, draft, private_reference, *, baseline, c
     require(report.get("promotion_authorized") is False and report.get("cleanup_verified") is False,
             "a reviewer returned authority it must not grant")
     return {"status": "settled_review_required", "record_sha256": record_sha256, "task_id": task_id,
-            "review": report, "settlement_reviewed": settlement is not None,
+            "review": report, "settlement_reviewed": settlement is not None, "history_reviewed": False,
             "promotion_authorized": False, "cleanup_verified": False, "execution_authorized": False,
             "unresolved": ["#97 pre-delivery history review and full-inventory scope projection",
                            "authenticated receipts, task-lock and workspace custody",
@@ -233,13 +237,23 @@ def _hashes(files, label):
     return {p: sha(b) for p, b in files.items()}
 
 
-def _check_run(record, record_sha256, run, run_sha256, task_id=None):
+def _check_run(record, record_sha256, run, run_sha256, task_id):
     _check_record(record, record_sha256)
     require(isinstance(run, dict) and run.get("schema") == RUN_SCHEMA and _is_sha(run_sha256)
             and pack_digest(run) == run_sha256, "run record differs from its retained pin")
     require(run.get("record_sha256") == record_sha256, "run record belongs to another custody record")
-    if task_id is not None:
-        require(run.get("task_id") == task_id, "run record belongs to another task")
+    require(isinstance(task_id, str) and run.get("task_id") == task_id, "run record belongs to another task")
+
+
+def _disjoint(a, b):
+    a, b = Path(a).resolve(), Path(b).resolve()
+    return a != b and a not in b.parents and b not in a.parents
+
+
+def _receipt_dir(run, key, given):
+    require(isinstance(given, (str, Path)) and str(Path(given).resolve()) == run.get(key),
+            f"{key} differs from the run record")
+    return Path(run[key])
 
 
 def _static_steps(steps):
@@ -279,14 +293,15 @@ def freeze_task(record, record_sha256, staged, task, draft, private_reference, *
             "the history profile admits exactly one agent step with one attempt")
     require(sorted(agents[0].get("allowed_files") or []) == record["policy"]["writable_paths"],
             "agent scope differs from the record")
-    require(isinstance(task.get("source"), str)
-            and Path(task["source"]).resolve() == Path(record["stage_root"]).resolve(),
+    # Exact strings as tasks.create writes them, not anything that resolves to them: a relative path or a
+    # junction alias would be frozen into the plan and could be retargeted after the copy review.
+    require(isinstance(task.get("source"), str) and task["source"] == str(Path(record["stage_root"]).resolve()),
             "task source is not the record's stage")
     require(isinstance(task.get("id"), str) and TASK_ID.fullmatch(task["id"]), "invalid task id")
     tasks_root = Path(native_tasks.TASKS)
+    require(tasks_root.is_absolute(), "native task root is not absolute")
     workspace = tasks_root / task["id"] / "workspace"
-    require(isinstance(task.get("workspace"), str)
-            and Path(task["workspace"]).resolve() == workspace.resolve(),
+    require(isinstance(task.get("workspace"), str) and task["workspace"] == str(workspace),
             "task workspace is not the native task directory")
     copy_report = check_copy(record, record_sha256, staged, workspace_root=workspace,
                              baseline_root=tasks_root / task["id"] / "baseline")
@@ -321,6 +336,11 @@ def open_attempt(record, record_sha256, prepared, prepared_sha256, task, *, veri
             and "decomposition" not in (task.get("approved_gates") or []),
             "open the attempt at the unapproved decomposition gate with no runner")
     agent = next(s for s in task["steps"] if s.get("id") == prepared["agent_step"])
+    dirs = {"transition_dir": Path(transition_dir), "attempt_dir": Path(attempt_dir)}
+    task_root = Path(prepared["workspace_root"]).parent
+    require(all(d.is_dir() for d in dirs.values()) and _disjoint(dirs["transition_dir"], dirs["attempt_dir"])
+            and all(_disjoint(d, task_root) for d in dirs.values()),
+            "receipt directories must be distinct, existing and outside the task directory")
     after = _hashes(after_inspect, "after_inspect")
     require(type(context_bytes) is bytes and after.get(CONTEXT) == sha(context_bytes),
             "context bytes differ from the observed workspace")
@@ -332,34 +352,39 @@ def open_attempt(record, record_sha256, prepared, prepared_sha256, task, *, veri
                       allowed_files=list(agent["allowed_files"]), before=after)
     run = {"schema": RUN_SCHEMA, "record_sha256": record_sha256, "prepared_sha256": prepared_sha256,
            "task_id": task["id"], "agent_step": agent["id"], "plan_sha256": plan, "initial_sha256": initial,
-           "inspect_sha256": inspect_pin, "context_sha256": sha(context_bytes), "start_sha256": start_pin}
+           "inspect_sha256": inspect_pin, "context_sha256": sha(context_bytes), "start_sha256": start_pin,
+           **{k: str(d.resolve()) for k, d in dirs.items()}}
     return {"status": "attempt_opened_review_required", "run": run, "run_sha256": pack_digest(run),
             "approval_authorized": False,
             "remaining": ["operator approval of the decomposition gate", "close_attempt after the task finishes"]}
 
 
-def close_attempt(record, record_sha256, run, run_sha256, task, *, attempt_dir, final):
+def close_attempt(record, record_sha256, run, run_sha256, *, task_raw, task_pin, verifier_bytes, attempt_dir,
+                  final):
     """After the task finished (done, no runner, agent step done once): write the agent finish receipt.
 
-    final is the settled full workspace {path: bytes}. The finish receipt records it; any change outside
-    the agent's allowed files, including writes by later steps, makes the attempt ineligible."""
-    require(isinstance(task, dict), "task required")
+    task_raw is the published final task receipt under the reviewer's pin; it must still match the frozen
+    plan. final is the settled full workspace {path: bytes}. The finish receipt records it; any change
+    outside the agent's allowed files, including writes by later steps, makes the attempt ineligible."""
+    task = _final_task(task_raw, task_pin)
     _check_run(record, record_sha256, run, run_sha256, task.get("id"))
-    agent = next((s for s in task.get("steps", []) if s.get("id") == run["agent_step"]), None)
+    require(plan_digest(task, initial_sha256=run["initial_sha256"], verifier_bytes=verifier_bytes)
+            == run["plan_sha256"], "final task static plan differs from the frozen plan")
+    agent = next((s for s in task["steps"] if s.get("id") == run["agent_step"]), None)
     require(task.get("status") == "done" and task.get("runner") is None and agent is not None
-            and agent.get("status") == "done" and agent.get("attempts") == 1,
+            and agent.get("status") == "done" and type(agent.get("attempts")) is int and agent["attempts"] == 1,
             "close the attempt only after the task finished with one agent attempt")
-    return finish(attempt_dir, task_id=run["task_id"], step_id=run["agent_step"], attempt=1,
-                  start_sha256=run["start_sha256"], after=_hashes(final, "final"), outcome="completed")
+    return finish(_receipt_dir(run, "attempt_dir", attempt_dir), task_id=run["task_id"], step_id=run["agent_step"],
+                  attempt=1, start_sha256=run["start_sha256"], after=_hashes(final, "final"), outcome="completed")
 
 
 def _final_task(task_raw, task_pin):
-    require(type(task_raw) is bytes and _is_sha(task_pin) and sha(task_raw) == task_pin,
-            "final task bytes differ from their pin")
+    require(type(task_raw) is bytes and 0 < len(task_raw) <= 4 * 1024 * 1024 and _is_sha(task_pin)
+            and sha(task_raw) == task_pin, "final task bytes differ from their pin")
     try:
-        task = json.loads(task_raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        raise PipelineError("final task bytes are not JSON") from None
+        task = strict_json(task_raw)  # duplicate keys, NaN and non-UTF-8 refused, as in the receipt review
+    except (ValueError, UnicodeDecodeError):
+        raise PipelineError("final task bytes are not strict JSON") from None
     require(isinstance(task, dict), "final task receipt must be an object")
     return task
 
@@ -379,7 +404,8 @@ def review_history(record, record_sha256, run, run_sha256, *, task_raw, task_pin
     _check_run(record, record_sha256, run, run_sha256, task.get("id"))
     require(_is_sha(finish_sha256), "finish receipt pin required")
     report = review_inspected_task(
-        task, transition_dir, attempt_dir, expected_plan_sha256=run["plan_sha256"],
+        task, _receipt_dir(run, "transition_dir", transition_dir), _receipt_dir(run, "attempt_dir", attempt_dir),
+        expected_plan_sha256=run["plan_sha256"],
         initial_sha256=run["initial_sha256"], verifier_bytes=verifier_bytes, inspect_sha256=run["inspect_sha256"],
         context_bytes=context_bytes, current=_hashes(final, "final"), terminal=True,
         expected=[{"step_id": run["agent_step"], "attempt": 1, "start_sha256": run["start_sha256"],
@@ -427,7 +453,8 @@ def settle_projected(record, record_sha256, run, run_sha256, pack, draft, privat
                     runtime_candidate_sha256=runtime_candidate_sha256, task_raw=task_raw, task_pin=task_pin,
                     task_id=task_id, python_executable=python_executable, delivery_artifacts=delivery_artifacts,
                     delivery_pins=delivery_pins, settlement=settlement)
-    return {**report, "run_sha256": run_sha256, "history_sha256": history_sha256,
+    return {**report, "status": "settled_with_history_review_required", "history_reviewed": True,
+            "run_sha256": run_sha256, "history_sha256": history_sha256,
             "full_inventory_sha256": projection["full_inventory_sha256"],
             "unresolved": [u for u in report["unresolved"]
                            if u != "#97 pre-delivery history review and full-inventory scope projection"]

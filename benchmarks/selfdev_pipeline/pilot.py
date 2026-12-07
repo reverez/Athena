@@ -204,11 +204,12 @@ def gate(custody, *, verifier_path):
 
 def review(custody, *, verifier_path):
     s, c, g = custody.get("start"), custody.get("create"), custody.get("gate")
-    raw, task = _published(c["task_id"])
+    raw, _ = _published(c["task_id"])
     _, workspace, _ = _task_paths(c["task_id"])
     final = observe(workspace)
     context_bytes = custody.get_bytes("context", g["run"]["context_sha256"])
-    finish = pipeline.close_attempt(s["record"], s["record_sha256"], g["run"], g["run_sha256"], task,
+    finish = pipeline.close_attempt(s["record"], s["record_sha256"], g["run"], g["run_sha256"], task_raw=raw,
+                                    task_pin=sha(raw), verifier_bytes=read_plain(verifier_path),
                                     attempt_dir=custody.root / "attempts", final=final)
     hist = pipeline.review_history(s["record"], s["record_sha256"], g["run"], g["run_sha256"], task_raw=raw,
                                    task_pin=sha(raw), verifier_bytes=read_plain(verifier_path),
