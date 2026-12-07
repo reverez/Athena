@@ -1,0 +1,32 @@
+name: Self-development pipeline custody
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/selfdev_pipeline/**'
+      - 'benchmarks/selfdev_taskpack/**'
+      - 'benchmarks/selfdev_git_export/**'
+      - 'benchmarks/selfdev_settlement/**'
+      - '.github/workflows/selfdev-pipeline.yml'
+      - 'hermeslab/tasks.py'
+      - 'hermeslab/workflows.py'
+      - 'hermeslab/context.py'
+      - 'hermeslab/runner.py'
+      - 'factory/scope_*.py'
+      - 'factory/inventory.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing runtime test dependency
+        run: python -m pip install --disable-pip-version-check psutil
+      - name: Prepare, copy check, #97 history and settlement through one custody record
+        run: python -B -m unittest discover -s benchmarks/selfdev_pipeline -p "test_*.py" -v

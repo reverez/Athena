@@ -15,3 +15,7 @@
 *.pack binary
 *.exe binary
 *.dll binary
+
+# Pinned self-development pilot inputs: their exact bytes are digested, so no line-ending conversion.
+benchmarks/selfdev_pilot_packs/*/*.json -text
+benchmarks/selfdev_pilot_packs/*/verifier/** -text

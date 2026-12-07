@@ -1,0 +1,32 @@
+name: Self-development Git source export
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/selfdev_git_export/**'
+      - '.github/workflows/selfdev-git-export.yml'
+      - 'benchmarks/selfdev_taskpack/**'
+      - 'benchmarks/selfdev_settlement/**'
+      - 'hermeslab/**'
+      - 'factory/inventory.py'
+      - 'factory/scope_audit.py'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing runtime test dependency
+        run: python -m pip install --disable-pip-version-check psutil
+      - run: python -B -m unittest discover -s benchmarks/selfdev_git_export -p "test_*.py" -v
+      - name: Test combined-tree source to delivery and settlement contract
+        run: python -B benchmarks/selfdev_git_export/integration_contract.py -v

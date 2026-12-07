@@ -94,7 +94,7 @@ are ended after a run, best effort, by ownership records.
 ## 6. Open items (#11 stays open; it closes only on its acceptance criteria and an owner decision)
 
 - [ ] Owner accepts, amends or rejects the T0 scope in §3.
-- [ ] Implement EXP-12 as an offline T0 observation fixture. It records gaps and enforces nothing.
+- [x] Implement EXP-12 as an offline T0 observation fixture. It records gaps and enforces nothing: [`benchmarks/isolation_probes`](../benchmarks/isolation_probes/README.md), ten probes with positive, negative and lying controls. T0 observed 2026-12-07: file, profile-secret, unmatched-environment, held-out, lease and loopback-socket probes escape; per-process memory, process-count and both descendant probes are contained. Agent path (`hermes.run_agent` launch, probe in place of the Hermes CLI, no model) observed 2026-12-07: the same six escape, and so do memory, process count, and a descendant orphaned before the next 0.5 s poll (`survive_fast`, 7 of 7 runs); a descendant whose parent lingers past a poll is ended by the leftover cleanup (15 of 15). What the Hermes terminal tool itself does is not probed.
 - [ ] Owner decision on T2: authorize the MXC download and review its telemetry, or choose T3.
 - [ ] Run EXP-12 under the chosen tier and record which probes are blocked versus observed.
-- [ ] Decide whether the Hermes agent should also run inside a job object at T0.
+- [ ] Decide whether the Hermes agent should also run inside a job object at T0. Evidence: the agent-path observation above. A job object would contain memory, process count and both descendant probes, as it does for `sandbox.run`.
