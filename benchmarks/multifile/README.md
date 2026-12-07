@@ -10,6 +10,12 @@ small Python package with a spec (`TASK.md`) the agent must follow; visible test
 | sensor-refactor | cross-file refactor into new `sensors/convert.py` + fixes | 4 | 13 | 3 |
 | library-fines | bug fix (grace, cap, error message) + new `loans/report.py` (plural, format, tie order) | 3 | 13 | 5 |
 | ticket-quote | parser fix (comments, case, sums, exact errors) + new `tickets/pricing.py` (family deal, day price, floored group discount) | 3 | 15 | 6 |
+| meter-billing | multi-module bug fix (line-numbered parse errors and duplicates, day-ordered usage with register rollover, marginal tariff with half-up cents, sorted invoice) | 4 | 15 | 5 |
+| stock-reorder | new module (`stock/reorder.py`) + export: exact ceiling target, back-orders, pack rounding up, discontinued items, cover order with infinite cover for zero demand | 2 | 15 | 5 |
+
+`meter-billing` and `stock-reorder` were added on 2026-12-06 and have no live runs yet. Both include
+exactness traps that plausible solutions miss: float rounding of a half cent (75.635) and a float
+ceiling (29/7 × 7 days computes as 29.000000000000004).
 
 Layout per task: `fixture/` (copied into the agent's disposable workspace), `hidden_test.py` (never
 copied; reports `N/M hidden checks passed`, every check independent), `reference/` (my solution,
@@ -20,7 +26,8 @@ turn budget).
 `sensor-refactor` verifies the refactor by behaviour: the hidden check replaces `to_celsius` with a
 stand-in and requires both modules to follow it, so leftover conversion arithmetic fails.
 
-Validate without a model (must print `5/5 tasks valid`):
+Validate without a model (must print `7/7 tasks valid`; a mutant that fails the public tests makes its
+task invalid, because the hidden checks must be what catches it):
 
     python -B scripts/Test-MultiFileTask.py --task all
 
