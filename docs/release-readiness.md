@@ -8,9 +8,10 @@ and the [operational alpha review](https://github.com/reverez/Athena/issues/12).
 
 - Verify the reviewed cleanup and lease stack in portable CI, then integrate with owner approval
   ([integration, rollback and attended live sequence](release-a-integration.md)).
-- With an attended slot in the canonical checkout, verify an active interactive Hermes session
-  beyond the configured idle timeout, a genuine idle shutdown, explicit stop and retained CPU
-  scheduler progress. Link the outcomes and session receipts to [issue #4](https://github.com/reverez/Athena/issues/4).
+- Preserve the earlier attended lifecycle and CPU scheduler evidence on [issue #4](https://github.com/reverez/Athena/issues/4).
+  The remaining live check is [automatic attached-idle shutdown](release-a-integration.md#current-release-a-gate-attached-idle)
+  on an owner-authorized canonical commit containing #117. Record clean shutdown and lease release, then return
+  the exact-commit evidence for independent operational assessment.
 - Run the separate supervised Qwen safety canary. Verify that the engine, owned processes and port
   are gone and capture the released-lease receipt. Track evidence in [issue #10](https://github.com/reverez/Athena/issues/10).
 - Record the native Windows execution boundary before authorizing an operational alpha.
