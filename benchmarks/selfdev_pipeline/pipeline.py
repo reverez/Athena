@@ -38,6 +38,7 @@ Release A/T0 acceptance, retry histories (the history profile admits one agent a
 """
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -61,11 +62,13 @@ from factory.scope_plan import STEP_STATIC, freeze_plan, plan_digest  # noqa: E4
 from factory.scope_inspect import record_inspect, review_inspected_task  # noqa: E402
 from factory.scope_receipts import begin, finish  # noqa: E402
 from hermeslab.workflows import with_independent_check  # noqa: E402
+from hermeslab import tasks as native_tasks  # noqa: E402
 
 RECORD_SCHEMA = "athena.selfdev-custody-record.v1"
 PREPARED_SCHEMA = "athena.selfdev-prepared-task.v1"
 RUN_SCHEMA = "athena.selfdev-run-record.v1"
 HISTORY_SCHEMA = "athena.selfdev-history-binding.v1"
+TASK_ID = re.compile(r"t-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}")  # as hermeslab.tasks.task_dir
 DRAFT_TASK_FIELDS = ("objective", "workflow", "mode", "acceptance", "criteria", "permissions")
 POLICY_KEYS = {"source_paths", "writable_paths", "check_ids", "max_agent_turns"}
 SETTLEMENT_KEYS = {"session_raw", "session_pin", "observer_raw", "observer_pin", "receipt_path"}
@@ -254,9 +257,9 @@ def _check_prepared(record, record_sha256, prepared, prepared_sha256, task_id):
 def freeze_task(record, record_sha256, staged, task, draft, private_reference, *, verifier_bytes):
     """Right after task creation, before any step runs: bind the created task to the custody record.
 
-    The copy review runs here, on the workspace and baseline the task itself names (the runtime layout
-    <tasks>/<id>/workspace and <tasks>/<id>/baseline), so it cannot be skipped or pointed at other
-    directories. The task must be the reviewed draft with its independent check, sourced from the record's
+    The copy review runs here, on the native task directory (hermeslab.tasks.TASKS/<id>/workspace and
+    baseline, the directories native delivery reads); task.workspace must be that workspace, so the review
+    cannot be skipped or pointed at another root, even one with the same task id and identical bytes. The task must be the reviewed draft with its independent check, sourced from the record's
     stage, with one agent step limited to one attempt, and pristine (queued, no runner, no gate, every step
     pending with zero attempts). Returns the prepared-task record and its pin: the frozen static plan
     (identity, source, workspace, source_copy, steps) and the copy review. Retain both outside candidate custody.
@@ -279,16 +282,19 @@ def freeze_task(record, record_sha256, staged, task, draft, private_reference, *
     require(isinstance(task.get("source"), str)
             and Path(task["source"]).resolve() == Path(record["stage_root"]).resolve(),
             "task source is not the record's stage")
-    require(isinstance(task.get("workspace"), str) and isinstance(task.get("id"), str), "task workspace required")
-    workspace = Path(task["workspace"])
-    require(workspace.name == "workspace" and workspace.parent.name == task["id"],
-            "task workspace is outside the runtime task layout")
+    require(isinstance(task.get("id"), str) and TASK_ID.fullmatch(task["id"]), "invalid task id")
+    tasks_root = Path(native_tasks.TASKS)
+    workspace = tasks_root / task["id"] / "workspace"
+    require(isinstance(task.get("workspace"), str)
+            and Path(task["workspace"]).resolve() == workspace.resolve(),
+            "task workspace is not the native task directory")
     copy_report = check_copy(record, record_sha256, staged, workspace_root=workspace,
-                             baseline_root=workspace.parent / "baseline")
+                             baseline_root=tasks_root / task["id"] / "baseline")
     initial = manifest_digest(record["source_sha256"])
     plan = freeze_plan(task, initial_sha256=initial, verifier_bytes=verifier_bytes)
     prepared = {"schema": PREPARED_SCHEMA, "record_sha256": record_sha256, "task_id": task["id"],
                 "plan_sha256": plan, "initial_sha256": initial, "agent_step": agents[0]["id"],
+                "tasks_root": str(tasks_root.resolve()),
                 "workspace_root": copy_report["workspace_root"], "baseline_root": copy_report["baseline_root"],
                 "copy_sha256": pack_digest(copy_report)}
     return {"status": "frozen_review_required", "prepared": prepared, "prepared_sha256": pack_digest(prepared),

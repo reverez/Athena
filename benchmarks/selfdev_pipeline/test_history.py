@@ -201,14 +201,21 @@ class HistoryTests(unittest.TestCase):
         other.mkdir()
         with self.assertRaisesRegex(PipelineError, "record's stage"):
             self.freeze(prep, dict(task, source=str(other)))
-        # another directory with identical bytes, outside the task's own layout
-        elsewhere = self.tmp / "elsewhere" / "workspace"
-        elsewhere.mkdir(parents=True)
-        for rel, data in read_tree(workspace).items():
-            (elsewhere / rel).parent.mkdir(parents=True, exist_ok=True)
-            (elsewhere / rel).write_bytes(data)
-        with self.assertRaisesRegex(PipelineError, "runtime task layout"):
-            self.freeze(prep, dict(task, workspace=str(elsewhere)))
+        # another root with the same task id and identical workspace and baseline bytes: the copy review
+        # would pass there, so only the anchor to the native task root refuses it
+        for name, root in (("other name", self.tmp / "elsewhere" / "workspace"),
+                           ("same id", self.tmp / "elsewhere" / task["id"] / "workspace")):
+            with self.subTest(name):
+                for kind in ("workspace", "baseline"):
+                    src = workspace.parent / kind
+                    for rel, data in read_tree(src).items():
+                        target = root.parent / kind / rel
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
+                with self.assertRaisesRegex(PipelineError, "native task directory"):
+                    self.freeze(prep, dict(task, workspace=str(root)))
+        frozen = self.freeze(prep, task)
+        self.assertEqual(Path(frozen["prepared"]["workspace_root"]), workspace.resolve())
 
     def test_freeze_runs_the_copy_review_itself(self):
         # the copy review cannot be skipped: a workspace drifting from the record fails freeze

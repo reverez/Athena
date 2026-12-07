@@ -163,5 +163,5 @@ or delivery outside the agent's allowed files makes the attempt ineligible. `ter
 task resumable. The default (`terminal=False`) keeps the recovery profile unchanged. The Lead pipeline in
 `benchmarks/selfdev_pipeline` drives these calls; the history profile admits one agent attempt. It
 freezes the plan with `freeze_plan` right after task creation, on the pristine task, after reviewing the
-workspace and baseline copies the task names, and requires that pin at the gate; the finished-task review
+workspace and baseline copies in the native task directory (`hermeslab.tasks.TASKS/<id>`), and requires that pin at the gate; the finished-task review
 reads the exact final task receipt bytes, and settlement requires those same bytes.

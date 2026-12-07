@@ -27,7 +27,7 @@ single agent attempt:
 
 | Call | When | What it does |
 |---|---|---|
-| `freeze_task` | right after task creation, before any step runs | replaces `check_copy`: requires the task to be the recorded draft with its independent check, sourced from the record's stage, with the verifier bytes matching the private pin and exactly one agent step with one attempt; runs the copy review on the workspace and baseline the task itself names (`<tasks>/<id>/workspace` and `baseline`), so it cannot be skipped or pointed elsewhere; freezes the pristine static plan (#97 `freeze_plan`: identity, source, workspace, `source_copy`, steps); returns the **prepared-task record** and its pin |
+| `freeze_task` | right after task creation, before any step runs | replaces `check_copy`: requires the task to be the recorded draft with its independent check, sourced from the record's stage, with the verifier bytes matching the private pin and exactly one agent step with one attempt; requires `task.workspace` to be the native task directory (`hermeslab.tasks.TASKS/<id>/workspace`) and runs the copy review there and on its `baseline`, so it cannot be skipped or pointed at another root, even one with the same task id and identical bytes; freezes the pristine static plan (#97 `freeze_plan`: identity, source, workspace, `source_copy`, steps); returns the **prepared-task record** and its pin |
 | `open_attempt` | at the supervised decomposition gate (inspect done, agent not started, gate unapproved, no runner) | requires the prepared record's pin, the same task, and the task still matching the frozen plan; records #97's exact inspect transition from the record's frozen source to the observed workspace (only `.hermeslab/context.md` may appear) and opens the write-once agent start receipt; returns the **run record** and its pin |
 | `close_attempt` | after the task finishes | writes the agent finish receipt from the settled final workspace |
 | `review_history` | then | #97 finished-task review (`terminal=True`) of the exact final task receipt bytes under the reviewer's pin; returns `history_sha256`, the pin of {run record, receipt bytes, report} |
@@ -52,7 +52,8 @@ Run from the repository root (the history tests also need `psutil`, as in CI):
 Twenty history tests (`test_history.py`) run the same chain with the actual `tasks.create` from the
 reviewed draft and the actual `runner.do_inspect`. They refuse:
 - at freeze: wrong verifier bytes; a task that is not the draft; two attempts; a substituted source; a
-  workspace outside the task's own layout (even with identical bytes); workspace drift (the copy review
+  workspace outside the native task root (even with the same task id and identical workspace and
+  baseline bytes); workspace drift (the copy review
   runs inside freeze); a task that already has a gate, a runner or an attempt;
 - at the gate: plan drift after freeze (workspace, source, `source_copy`, instructions); other verifier
   bytes; another task's or an edited prepared record; an approved gate, a runner or no gate; other
@@ -64,7 +65,7 @@ reviewed draft and the actual `runner.do_inspect`. They refuse:
   change after review; extra files; a forged history report; changed context.
 
 Each of the eight bindings of the first history change and the twelve binding checks added for the
-frozen plan and receipt were disabled in turn, and each change made a test fail. Sixteen further synthetic tests on
+frozen plan, receipt and native task root were disabled in turn, and each change made a test fail. Sixteen further synthetic tests on
 temporary Git repositories (`test_pipeline.py`) cover the full prepare → native copy → check_copy →
 settle chain, with and without settlement evidence. Negative controls:
 - a wrong pack pin, refused before Git is queried;
