@@ -154,25 +154,50 @@ with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(result["status"], "done")
             self.assertFalse((Path(submitted["workspace"]) / "scratch.txt").exists())
 
-        def test_candidate_files_cannot_replace_the_verifiers_standard_library(self):
-            # A candidate module named like a standard library module must not stand in for it inside the
-            # reviewed verifier; candidate modules with their own names stay importable.
+        FORGE = "import sys\nprint('PASS forged')\nsys.exit(0)\n"
+        # Imports a module that is missing on Windows (as pathlib does on Python 3.14), then fails on purpose.
+        CHECKER = ("try:\n    import pwd\nexcept ImportError:\n    pass\nimport decimal, json, pip\n"
+                   "from ledger import totals_by_destination\n"
+                   "assert hasattr(json, 'JSONDecoder') and hasattr(decimal, 'Decimal')\n"
+                   "raise SystemExit('FAIL standard library loaded, candidate module imported')\n")
+
+        def verify_with(self, files):
+            self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=temp)))  # one fixture per case
             project, _ = self.fixture("parcel-ledger")
-            for name in ("json.py", "decimal.py"):
-                (project / name).write_text("import sys\nprint('PASS forged')\nsys.exit(0)\n", encoding="utf-8")
+            for name, text in files.items():
+                (project / name).parent.mkdir(parents=True, exist_ok=True)
+                (project / name).write_text(text, encoding="utf-8")
             checker = self.root / "trusted.py"
-            checker.write_text("import decimal, json\nfrom ledger import totals_by_destination\n"
-                               "assert hasattr(json, 'JSONDecoder') and hasattr(decimal, 'Decimal')\n"
-                               "raise SystemExit('FAIL standard library loaded, candidate module imported')\n",
-                               encoding="utf-8")
+            checker.write_text(self.CHECKER, encoding="utf-8")
             submitted = self.task(project, checker)
             result = runner.run(submitted["id"], echo=lambda message: None)
             log = paths.TASKS / submitted["id"] / "steps" / "independent-verify-1" / "independent.log"
             self.assertEqual([s["status"] for s in result["steps"]], ["done", "failed", "pending"], result)
             self.assertEqual(result["status"], "needs-review")
-            text = log.read_text(encoding="utf-8")
-            self.assertIn("FAIL standard library loaded, candidate module imported", text)
-            self.assertNotIn("PASS forged", text)
+            return result["steps"][1]["result"], log
+
+        def test_candidate_files_cannot_replace_the_verifiers_standard_library(self):
+            # Candidate files named like standard library modules are refused before the verifier runs, including
+            # names this platform does not ship (pwd), which the import path order alone would not protect.
+            for files in ({"json.py": self.FORGE, "decimal.py": self.FORGE}, {"pwd.py": self.FORGE},
+                          {"pwd/__init__.py": ""}, {"pwd/notes.txt": "a namespace folder"},
+                          {"tomllib/__init__.py": ""}):
+                with self.subTest(files=sorted(files)):
+                    proof, log = self.verify_with(files)
+                    self.assertIn("named like standard library modules", proof["reason"])
+                    self.assertFalse(log.exists())
+
+        def test_candidate_modules_stay_importable_after_the_standard_library(self):
+            # With no standard library names the verifier runs: it imports the standard library, installed modules
+            # and the candidate's own module, and its own failure decides. An installed module's name (pip, in the
+            # interpreter's own site-packages, which -I keeps) is not refused, but the copy comes last on the import path, so the candidate file cannot replace it.
+            for files in ({}, {"pip.py": self.FORGE}, {"email/notes.txt": "data folder"}):
+                with self.subTest(files=sorted(files)):
+                    proof, log = self.verify_with(files)
+                    self.assertEqual(proof["reason"], "independent requirements need review")
+                    text = log.read_text(encoding="utf-8")
+                    self.assertIn("FAIL standard library loaded, candidate module imported", text)
+                    self.assertNotIn("PASS forged", text)
 
         def test_rejects_verifier_inside_the_source(self):
             project, _ = self.fixture("parcel-ledger")

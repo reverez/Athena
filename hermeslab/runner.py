@@ -1,5 +1,7 @@
 """Execute a task's step graph: route, run, verify, correct, escalate, gate, cancel, persist."""
 import hashlib
+import importlib.machinery
+import importlib.util
 import json
 import re
 import shlex
@@ -86,6 +88,7 @@ def do_inspect(task, step, echo):
 
 
 SPEC_CHECK = f"{context.HIDDEN}/spec_check.py"
+# The agent writes its own spec check, so this is no trust boundary; independent_verify orders the path the other way.
 SPEC_RUN = ("import os, runpy, sys; sys.path.insert(0, os.getcwd()); "
             f"runpy.run_path({SPEC_CHECK!r}, run_name='__main__')")
 
@@ -93,6 +96,25 @@ SPEC_RUN = ("import os, runpy, sys; sys.path.insert(0, os.getcwd()); "
 def spec_counts(text):
     m = re.findall(r"(\d+)\s*/\s*(\d+) requirements passed", text or "")
     return (int(m[-1][0]), int(m[-1][1])) if m else None
+
+
+def stdlib_shadows(root):
+    """Top-level names in a candidate copy that would import as a standard library module.
+
+    The verifier puts the copy last on its import path, which protects names the standard library provides
+    here. Names it lists but does not ship on this platform (pwd, grp, fcntl, posix on Windows) would still
+    fall through to the copy, and pathlib imports some of them, so any such name is refused outright.
+    """
+    suffixes = tuple(importlib.machinery.all_suffixes())
+    found = set()
+    for entry in Path(root).iterdir():
+        name = entry.name.split(".", 1)[0] if entry.is_file() and entry.name.endswith(suffixes) else entry.name
+        if name not in sys.stdlib_module_names:
+            continue
+        package = entry.is_dir() and any((entry / ("__init__" + x)).is_file() for x in suffixes)
+        if entry.is_file() or package or importlib.util.find_spec(name) is None:
+            found.add(name)  # a plain folder only matters when no standard module of that name is installed
+    return sorted(found)
 
 
 def independent_verify(task, step, echo):
@@ -116,10 +138,16 @@ def independent_verify(task, step, echo):
         if tasks.candidate_digest(work) != candidate:
             return False, {**evidence, "reason": "verification copy differs from candidate bytes"}
         evidence["candidate_sha256"] = candidate
+        shadows = stdlib_shadows(work)
+        if shadows:
+            return False, {**evidence, "reason": "candidate files are named like standard library modules: "
+                           + ", ".join(shadows)}
         script = evaluation / "checks.py"
         script.write_bytes(contents)
-        # The candidate copy goes last on the import path: its own modules stay importable, but a candidate file
-        # named like a standard library or installed module (json.py, hashlib.py) cannot stand in for it.
+        # The candidate copy goes last on the import path, and stdlib_shadows refused standard library names:
+        # its own modules stay importable, but a candidate file cannot stand in for a standard library or
+        # installed module the verifier imports. This does not contain a candidate module the verifier itself
+        # imports: that code runs in the verifier's process and can end it with any exit status.
         command = ("import os, runpy, sys; sys.path.append(os.getcwd()); "
                    "path = sys.argv.pop(1); runpy.run_path(path, run_name='__main__')")
         result = sandbox.run([sys.executable, "-I", "-B", "-c", command, str(script)], cwd=work,
