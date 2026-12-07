@@ -414,7 +414,10 @@ import time
 import psutil
 
 profile = Path(sys.argv[1])
+ready = Path(sys.argv[2])
+time.sleep(float(sys.argv[4]))
 with sqlite3.connect(profile / "state.db") as db:
+    db.execute("PRAGMA journal_mode=WAL")
     db.executescript('''
         CREATE TABLE IF NOT EXISTS messages (
             id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, active INTEGER DEFAULT 1,
@@ -433,41 +436,74 @@ with sqlite3.connect(profile / "state.db") as db:
     entry = {"pid": os.getpid(), "process_start_time": psutil.Process().create_time(),
              "surface": "cli", "session_id": "stub-conversation"}
     (runtime / "active_sessions.json").write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
-    for _ in range(int(sys.argv[2])):
+    ready.touch()
+    for _ in range(int(sys.argv[3])):
         db.execute("INSERT INTO messages(session_id, role) VALUES ('stub-conversation', 'assistant')")
         db.commit()
         time.sleep(0.3)
 """
 
 
-def fake_env(profile, sess, workspace, max_turns, toolsets=("terminal",), interactive=False):
-    with patch.object(hermes, "hermes_python", return_value=Path(TMP) / "venv" / "Scripts" / "python.exe"):
-        real_env(profile, sess, workspace, max_turns, toolsets, interactive)
-    fake_env.interactive = interactive
-    return [sys.executable, "-c", FAKE_HERMES, str(profile), fake_env.n], dict(os.environ)
+def run_fake_hermes(profile, echo, *, writes, startup_delay=0, transitions=()):
+    real_env = hermes.profile_env
+    real_popen = subprocess.Popen
+    timers = []
+    with tempfile.TemporaryDirectory(dir=TMP) as handoff:
+        ready = Path(handoff) / "ready"
+
+        def fake_env(profile, sess, workspace, max_turns, toolsets=("terminal",), interactive=False):
+            with patch.object(hermes, "hermes_python", return_value=Path(TMP) / "venv" / "Scripts" / "python.exe"):
+                real_env(profile, sess, workspace, max_turns, toolsets, interactive)
+            return ([sys.executable, "-c", FAKE_HERMES, str(profile), str(ready), str(writes), str(startup_delay)],
+                    dict(os.environ))
+
+        def launch_ready(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            # Two accelerated heartbeats can elapse before a new Python child
+            # initializes its transcript. This fixture starts observation at readiness.
+            deadline = time.monotonic() + 10
+            while not ready.is_file():
+                if proc.poll() is not None:
+                    raise AssertionError(f"fake Hermes exited before readiness: {proc.returncode}")
+                if time.monotonic() >= deadline:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                    raise AssertionError("fake Hermes startup did not publish readiness")
+                time.sleep(0.01)
+            for delay, state in transitions:
+                timer = threading.Timer(delay, paths.write_json, args=(paths.SESSION, state))
+                timer.start()
+                timers.append(timer)
+            return proc
+
+        with patch.object(hermes, "profile_env", side_effect=fake_env), patch.object(
+            hermes.subprocess, "Popen", side_effect=launch_ready
+        ):
+            try:
+                return hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=echo)
+            finally:
+                for timer in timers:
+                    timer.cancel()
+                    timer.join()
 
 
-real_env = hermes.profile_env
-hermes.profile_env = fake_env
 publish_ready()
-fake_env.n = "6"
 out = []
 profile = Path(TMP) / "agent-home"
-rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=out.append)
-check("interactive Hermes runs to completion with the Hermes-tight retry profile", rc == 0 and fake_env.interactive, rc)
+rc = run_fake_hermes(profile, out.append, writes=6, startup_delay=0.6)
+cfg = json.loads((profile / "config.yaml").read_text(encoding="utf-8"))
+check("interactive Hermes runs to completion with the Hermes-tight retry profile",
+      rc == 0 and cfg["agent"]["api_max_retries"] == 1 and cfg["agent"]["auto_recovery_cycles"] == 0, rc)
 check("conversation state is kept in the profile", (profile / "state.db").exists())
-check("interactive client record is removed on exit, no recovery printed while healthy",
+check("a slow fixture startup leaves no recovery notice or client record on healthy exit",
       not list(activity.CLIENTS.glob("*.json")) and not out, out)
 
-fake_env.n = "8"
-threading.Timer(0.8, lambda: paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped",
-                                                               "reason": "supervisor abort: RAM"})).start()
 out = []
 publish_ready()
-rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=out.append)
+aborted = {**SESSION_STATE, "status": "stopped", "reason": "supervisor abort: RAM"}
+rc = run_fake_hermes(profile, out.append, writes=8, transitions=[(0.8, aborted)])
 check("loss of the session during interactive Hermes prints local recovery at once and after exit",
       len(out) == 2 and "hermeslab start" in out[0] and "supervisor abort" in out[1], out)
-hermes.profile_env = real_env
 
 # profile config: fast failure only for interactive
 cfg_dir = Path(TMP) / "cfg"
@@ -544,27 +580,19 @@ c.stop()
 clear_clients()
 
 # Interactive wrapper: lost, then ready again on the same endpoint/model/context -> attached; nothing after exit.
-hermes.profile_env = fake_env
-fake_env.n = "10"
 out = []
 publish_ready()
 S3 = {**SESSION_STATE, "receipt_dir": str(Path(TMP) / "sessions" / "s3")}
-threading.Timer(0.6, lambda: paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped",
-                                                               "reason": "idle for 3.0 min"})).start()
-threading.Timer(1.4, lambda: paths.write_json(paths.SESSION, S3)).start()
-rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=out.append)
+idle = {**SESSION_STATE, "status": "stopped", "reason": "idle for 3.0 min"}
+rc = run_fake_hermes(profile, out.append, writes=10, transitions=[(0.6, idle), (1.4, S3)])
 check("an open Hermes re-attaches after a restart and prints no stale recovery on exit",
       rc == 0 and len(out) == 2 and "idle for 3.0 min" in out[0] and "ready again" in out[1], out)
 
 # Two losses without a compatible restart: the exit notice carries the latest reason (P0-1 finding 7).
 out = []
 publish_ready()
-threading.Timer(0.5, lambda: paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped",
-                                                               "reason": "idle for 3.0 min"})).start()
-threading.Timer(1.0, lambda: paths.write_json(paths.SESSION, S3)).start()
-threading.Timer(1.8, lambda: paths.write_json(paths.SESSION, {**S3, "status": "stopped",
-                                                               "reason": "stop requested"})).start()
-rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=out.append)
+stopped = {**S3, "status": "stopped", "reason": "stop requested"}
+rc = run_fake_hermes(profile, out.append, writes=10, transitions=[(0.5, idle), (1.0, S3), (1.8, stopped)])
 check("the exit notice reports the latest stop, not the first",
       len(out) == 4 and "stop requested" in out[-1] and "idle for" not in out[-1], out)
 
@@ -583,14 +611,11 @@ def drift_on_loss(message):
         paths.write_json(paths.SESSION, S3)
 
 
-threading.Timer(0.6, lambda: paths.write_json(paths.SESSION, {**SESSION_STATE, "status": "stopped",
-                                                               "reason": "idle for 3.0 min"})).start()
-rc = hermes.interactive(SESSION_STATE, Path(TMP), profile, echo=drift_on_loss)
+rc = run_fake_hermes(profile, drift_on_loss, writes=10, transitions=[(0.6, idle)])
 check("drift during loss blocks registration and gives managed relaunch guidance",
       rc == 0 and not any("ready again" in message for message in out)
       and any("WARNING" in message and "hermeslab agent --continue" in message for message in out), out)
 lease.release(ME)
-hermes.profile_env = real_env
 clear_clients()
 
 # Telemetry consent is pre-seeded as off with the installed offer version (P0-1 finding 1).
