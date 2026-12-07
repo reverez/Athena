@@ -2,7 +2,8 @@
 
 - The committed inputs regenerate exactly from Git at the pack's base commit and pass the pack and draft reviews.
 - The verifier's hand-written answer key matches an independent scan of the same captured bytes.
-- The verifier, run the way hermeslab.runner.independent_verify runs it, passes one reference solution and fails
+- The verifier, run the ways hermeslab.runner.independent_verify has run it (before and after its import-path
+  fix), passes one reference solution and fails
   the untouched snapshot (the evaluator negative control) and each plausible wrong solution.
 """
 import hashlib
@@ -24,9 +25,13 @@ ROOT = build.ROOT
 VERIFIER = HERE / "verifier" / "checks.py"
 DOC = "docs/runtime-interfaces.md"
 HEADING = "## Receipt schema identifiers"
-# Exactly the command hermeslab.runner.independent_verify starts (checked against its source below).
-RUNNER_COMMAND = ("import os, runpy, sys; sys.path.insert(0, os.getcwd()); "
-                  "path = sys.argv.pop(1); runpy.run_path(path, run_name='__main__')")
+# The commands hermeslab.runner.independent_verify has started: before the import-path fix (workspace first on
+# sys.path) and after it (workspace last). Every control runs under both and must decide the same way.
+RUN_TAIL = "path = sys.argv.pop(1); runpy.run_path(path, run_name='__main__')"
+RUNNER_PREFIXES = {
+    "workspace first": "import os, runpy, sys; sys.path.insert(0, os.getcwd()); ",
+    "workspace last": "import os, runpy, sys; sys.path.append(os.getcwd()); ",
+}
 LITERAL = re.compile(rb"""["'](athena\.[A-Za-z0-9._/-]+)["']""")
 
 
@@ -82,10 +87,12 @@ class PilotPackTests(unittest.TestCase):
         self.assertFalse(any(p.startswith(rel.rsplit("/", 1)[0]) for p in build.SOURCE))
         compile(VERIFIER.read_bytes(), VERIFIER.name, "exec")
 
-    def test_runner_command_is_the_one_under_test(self):
+    def test_runner_command_is_one_under_test(self):
         source = (ROOT / "hermeslab" / "runner.py").read_text(encoding="utf-8")
-        self.assertIn('"import os, runpy, sys; sys.path.insert(0, os.getcwd()); "', source)
-        self.assertIn('"path = sys.argv.pop(1); runpy.run_path(path, run_name=\'__main__\')"', source)
+        start = source.index("\ndef independent_verify(")
+        source = source[start:source.index("\ndef ", start + 1)]
+        self.assertEqual(sum(f'"{prefix}"' in source for prefix in RUNNER_PREFIXES.values()), 1)
+        self.assertIn(f'"{RUN_TAIL}"', source)
         self.assertIn('[sys.executable, "-I", "-B", "-c", command, str(script)]', source)
 
     # the answer key
@@ -131,9 +138,13 @@ class PilotPackTests(unittest.TestCase):
         evaluation.mkdir()
         script = evaluation / "checks.py"
         script.write_bytes(VERIFIER.read_bytes())
-        result = subprocess.run([sys.executable, "-I", "-B", "-c", RUNNER_COMMAND, str(script)], cwd=root,
-                                capture_output=True, text=True, timeout=60)
-        return result.returncode, result.stdout + result.stderr
+        outcomes = {}
+        for name, prefix in RUNNER_PREFIXES.items():
+            result = subprocess.run([sys.executable, "-I", "-B", "-c", prefix + RUN_TAIL, str(script)], cwd=root,
+                                    capture_output=True, text=True, timeout=60)
+            outcomes[name] = (result.returncode, result.stdout + result.stderr)
+        self.assertEqual(outcomes["workspace first"], outcomes["workspace last"])
+        return outcomes["workspace first"]
 
     def public_check(self, root):
         argv = [sys.executable] + build.REGISTRY[build.CHECK_ID][1:]
