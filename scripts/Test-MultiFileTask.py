@@ -2,8 +2,9 @@
 
 Checks per task: task.json has the fields the runner needs; the fixture starts red on public tests and
 hidden checks; the reference overlay passes both with the declared number of hidden checks; every
-mutant in reference-mutants/<name>/ (a plausible partial fix, overlaid on the reference) fails the
-hidden checks. --task all validates every task directory.
+mutant in reference-mutants/<name>/ (a plausible partial fix, overlaid on the reference) passes the
+public tests and fails the hidden checks, so the hidden checks are what catch it; every protected file
+exists in the fixture. --task all validates every task directory.
 """
 import argparse
 import json
@@ -34,6 +35,10 @@ def validate(task):
     ok = all(k in meta for k in ("package", "public_test_file", "editable", "protected", "hidden_checks", "max_turns"))
     ok &= meta["id"] == task.name and (task / "fixture" / meta["public_test_file"]).is_file()
     ok &= not (task / "fixture" / "hidden_test.py").exists()
+    missing = [p for p in meta.get("protected", []) if not (task / "fixture" / p).is_file()]
+    if missing:
+        print(f"protected files missing from the fixture: {missing}")
+        ok = False
     hidden = (task / "hidden_test.py").read_text(encoding="utf-8")
     public_cmd = [sys.executable, "-B", "-m", "unittest", "-q"]
     hidden_cmd = [sys.executable, "-B", "-c", hidden]
@@ -57,8 +62,9 @@ def validate(task):
             build(task, [task / "reference", mutant], dest)
             pub, hid = run(dest, public_cmd), run(dest, hidden_cmd)
             caught = hid.returncode != 0
-            print(f"mutant {mutant.name}: public exit {pub.returncode}, hidden {'caught' if caught else 'MISSED'}")
-            ok &= caught
+            print(f"mutant {mutant.name}: public exit {pub.returncode}, hidden {'caught' if caught else 'MISSED'}"
+                  + ("" if pub.returncode == 0 else "  (INVALID: a mutant must pass the public tests)"))
+            ok &= caught and pub.returncode == 0
     print("TASK VALID" if ok else "TASK INVALID")
     return ok
 

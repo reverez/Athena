@@ -48,6 +48,9 @@ jobs:
       - name: Resource supervisor policy
         run: python -B scripts/Test-ResourceSupervisor.py
 
+      - name: Atomic state writes (sharing-violation retry)
+        run: python -B scripts/Test-StateWrite.py
+
       - name: Session activity and idle shutdown
         run: python -B scripts/Test-SessionActivity.py
 
@@ -87,8 +90,14 @@ jobs:
       - name: Supervised experiment safety (abort, cancellation, admission, identity)
         run: python -B scripts/Test-SupervisedRun.py
 
+      - name: Session lifecycle analysis (synthetic receipts)
+        run: python -B scripts/Test-SessionLifecycle.py
+
       - name: Benchmark fixture validity
         run: python -B scripts/Test-MultiFileTask.py --task all
+
+      - name: Multi-file runner prompt selection
+        run: python -B scripts/Test-MultiFileTaskPrompt.py
 
       - name: Multi-file task content pins (paired RIEF manifest)
         run: python -B scripts/Test-MultiFileTaskPins.py

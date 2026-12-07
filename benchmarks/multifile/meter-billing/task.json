@@ -1,0 +1,18 @@
+{
+  "id": "meter-billing",
+  "version": 1,
+  "created": "2026-12-06",
+  "origin": "original task written for Hermes-Lab; not derived from AstraFlow or a public benchmark",
+  "split": "held-out",
+  "kind": "multi-module bug fix",
+  "summary": "Fix readings parsing (comments, line-numbered errors, duplicates), day-ordered usage with register rollover, a marginal tariff with half-up cent rounding, and a sorted invoice",
+  "package": "billing",
+  "public_test_file": "test_billing.py",
+  "editable": ["billing/__init__.py", "billing/readings.py", "billing/usage.py", "billing/tariff.py", "billing/invoice.py"],
+  "protected": ["test_billing.py", "TASK.md"],
+  "public_tests": "python -B -m unittest -v",
+  "hidden_checks": 15,
+  "files_needing_change": 4,
+  "max_turns": 14,
+  "reference": "reference/ overlays fixture/ for validation only; never shown to the agent"
+}

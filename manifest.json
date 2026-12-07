@@ -799,5 +799,31 @@
     },
     "notLiveTested": "interactive Hermes TUI (needs a console); wrapper covered by a fake Hermes",
     "backups": "backups/*-20261206-pre-activity.py, backups/manifest-20261206-0310.json"
+  },
+  "p0_1AttendedValidation": {
+    "date": "2026-12-06",
+    "window": "14:04-15:05 UTC",
+    "issue": "#4",
+    "checkout": "3b40d79",
+    "idleMinutes": 3,
+    "result": "L1-L5 lifecycle observed; cleanup verified in all 5 sessions; warning-free acceptance NOT met",
+    "supervisorWarnings": "L2 (20261206-142646): 5 GPU temperature warnings at the 83 C threshold, max 88.66 C, min available RAM 4.687 GiB, no supervisor abort",
+    "warningCorrection": "https://github.com/reverez/Athena/issues/4#issuecomment-7460125638",
+    "workspaceIsolation": "depth-limited outside-workspace file comparison; not enforced isolation",
+    "schedulerOutput": "independently verified offline with three textbook-policy gaps: https://github.com/reverez/Athena/issues/4#issuecomment-7460262471",
+    "evidence": "https://github.com/reverez/Athena/issues/4#issuecomment-7459548085",
+    "sessions": [
+      "state/sessions/20261206-140543-qwen-flash-next",
+      "state/sessions/20261206-141756-qwen-flash-next",
+      "state/sessions/20261206-142243-qwen-flash-next",
+      "state/sessions/20261206-142646-qwen-flash-next",
+      "state/sessions/20261206-150220-qwen-flash-next"
+    ],
+    "fixes": {
+      "pr": "#103",
+      "merge": "88a8ba5",
+      "integratedCi": "47666659030"
+    },
+    "followUp": "Release A HOLD after the separate attached-idle check on 1a4dca0 (no warnings; partial lifecycle; attached-idle failed); correction #117 (e701521) awaits attended validation"
   }
 }
